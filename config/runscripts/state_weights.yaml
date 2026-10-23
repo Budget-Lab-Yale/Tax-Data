@@ -8,16 +8,16 @@
 # dependencies.csv pins a different Tax-Data vintage.
 runtime_options:
   write_locally: False
-  arm: C_10_warmB          # S39; the dry run (D4) uses B on 2022-2023
+  arm: C_10_warmB_pct      # S39's arm plus the P6 percentile targets; the dry run (D4) used B on 2022-2023
   fit_years: [2017, 2023]  # HT2 through TY2023; later years carry P_2023 (D2)
 
 dependency_info:
   Tax-Data:
-    vintage: 2026092720_filer_refit_v2
+    vintage: 2026102315_rebuild
     scenario: baseline
 
-  # Built by Tax-Simulator config/runscripts/tests/state_weights_baseline.csv
-  # on the Tax-Data vintage above (P1, 2026-09-28).
+  # Built by Tax-Simulator config/runscripts/tests/state_weights_baseline_rebuild.csv
+  # on the Tax-Data vintage above (2026-10-23; P1's original pin was 2026-09-28).
   Tax-Simulator:
-    vintage: sw_base_2026092720_filer_refit_v2
+    vintage: sw_base_2026102315_rebuild
     scenario: baseline

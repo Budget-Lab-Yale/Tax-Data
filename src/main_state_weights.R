@@ -19,7 +19,9 @@
 #   2. build_weight_inputs(): HT2 stub x series targets and prior for filers,
 #      state adult anchors and the ACS prior for non-filers
 #   3. filers by the runscript's arm (S39: C_10_warmB = A(2017) -> B chain ->
-#      C joint 2018-2023 warm from B); non-filers by exact IPF, per year
+#      C joint 2018-2023 warm from B; a `_pct` arm adds each state's top-1%/5%
+#      return count and AGI to every year's filer targets -- the P6 percentile
+#      arm, state_percentile_targets()); non-filers by exact IPF, per year
 #   4. emit_split(): long (id, state, weight), zero cells dropped, sum over
 #      states = national weight to 1e-8 relative -- asserted on the emitted
 #      weights, per year, before anything is written
@@ -60,8 +62,10 @@ arm        = Sys.getenv('SW_ARM',        unset = runscript$runtime_options$arm)
 fit_years  = if (nzchar(Sys.getenv('SW_FIT_YEARS'))) parse_years(Sys.getenv('SW_FIT_YEARS')) else
                do.call(seq, as.list(runscript$runtime_options$fit_years))
 emit_years = if (nzchar(Sys.getenv('SW_EMIT_YEARS'))) parse_years(Sys.getenv('SW_EMIT_YEARS')) else 2017L:2097L
-stopifnot(arm %in% c('A', 'B', 'C_10_warmB'), length(fit_years) >= 1,
+stopifnot(arm %in% c('A', 'B', 'C_10_warmB', 'B_pct', 'C_10_warmB_pct'), length(fit_years) >= 1,
           all(diff(fit_years) == 1), all(fit_years %in% emit_years), all(diff(emit_years) == 1))
+pct      = endsWith(arm, '_pct')         # the percentile arm: same chain, more targets
+base_arm = sub('_pct$', '', arm)
 carried_years = setdiff(emit_years, fit_years)
 stopifnot(all(carried_years > max(fit_years)))   # carry forward only, never back
 
@@ -112,6 +116,11 @@ for (y in fit_years) {
   det = validate_baseline_detail(read_baseline_detail(baseline_dir, y), tu, y)
   tu[, `:=`(agi = det$agi, eitc = det$eitc)]           # det is in tu's order
   inp = build_weight_inputs(tu, y)
+  if (pct) {
+    tu_f = tu[inp$filers$idx]
+    stopifnot(identical(tu_f$weight, inp$filers$w))
+    inp$filers$targets = c(inp$filers$targets, state_percentile_targets(tu_f, y, inp$jurisdictions))
+  }
   inp$filers$ids        = tu$id[inp$filers$idx]
   inp$filers$jurisdictions    = inp$jurisdictions
   inp$nonfilers$ids     = tu$id[inp$nonfilers$idx]
@@ -131,7 +140,7 @@ for (y in fit_years) {
 as_fit = function(f, p) list(P = f$P, theta = f$theta, ids = p$ids, jurisdictions = p$jurisdictions)
 filer_ps = lapply(inputs, `[[`, 'filers')
 t0 = Sys.time()
-filer_fits = switch(arm,
+filer_fits = switch(base_arm,
   A = lapply(filer_ps, function(p) as_fit(fit_filers_config7(p, verbose = TRUE), p)),
   B = fit_filers_chain_B(filer_ps, verbose = TRUE),
   C_10_warmB = {
@@ -142,7 +151,7 @@ filer_fits = switch(arm,
     if (length(c_years) >= 2) {
       cc = fit_filers_chain_C(filer_ps[c_years], gamma_mult = 10, warm = b[c_years], verbose = TRUE)
       b[c_years] = cc$fits
-      saveRDS(cc$loss_hist, file.path(fits_dir, 'C_10_warmB_loss_hist.rds'))
+      saveRDS(cc$loss_hist, file.path(fits_dir, paste0(arm, '_loss_hist.rds')))
     } else message('  fewer than two years from 2018: arm C stage skipped, arm B fits kept')
     b
   })
