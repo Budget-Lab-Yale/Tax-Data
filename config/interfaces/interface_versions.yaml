@@ -36,6 +36,9 @@ ASEC-Nonfilers:
 # longer reads it, but src/imputations/demographics.R still uses its sex split
 # for the filer = 1 cells. Removing the entry before that lands would break a
 # pipeline that currently runs.
+# A second live consumer arrived with the merge of origin/main (2026-10-23):
+# src/imputations/state_local_tax.R trains its state+local tax rate forest on
+# usdina2019.dta. Retiring DINA now means replacing that module's training data too.
 DINA:
   type: raw_data
   version: 1
