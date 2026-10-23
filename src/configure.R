@@ -54,8 +54,9 @@ for (cache_dir in file.path('resources/cache', c('lp', 'qrf'))) {
 }
 
 # Set output root
+source('./src/resolve_interfaces.R')
 if (runscript$runtime_options$write_locally) {
-  output_root = file.path(output_roots$local, runscript$runtime_options$user_id)
+  output_root = local_output_root()
 } else {
   output_root = output_roots$production
 }
@@ -103,7 +104,6 @@ dir.create(output_path, recursive = T, showWarnings = FALSE)
 # dependency table, each pinned interface's directory, and the guards --
 # nothing pinned that is undeclared, nothing declared that no runscript pins,
 # every pinned directory present.
-source('./src/resolve_interfaces.R')
 resolved = resolve_interfaces(runscript, runscript_id, interface_versions, output_roots,
                               own_interface   = 'Tax-Data',
                               pinned_anywhere = interfaces_pinned_anywhere())

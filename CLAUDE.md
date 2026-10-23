@@ -25,7 +25,7 @@ Read the actual files before editing. This sequence changes — don't trust this
 | `src/`                    | Pipeline code.                                                                                        | Yes.                        |
 | `src/imputations/`        | One file per imputed variable.                                                                        | Yes.                        |
 | `src/eda/`                | Diagnostic and validation scripts. **Not part of the pipeline.**                                      | Freely.                     |
-| `config/runscripts/`      | Scenario parameters (`write_locally`, `user_id`, upstream dependency vintages).                       | Yes.                        |
+| `config/runscripts/`      | Scenario parameters (`write_locally`, upstream dependency vintages).                       | Yes.                        |
 | `config/variable_guide/`  | One row per output variable: PUF name, type, `grow_with`, description.                                | Curated by hand.            |
 | `config/target_info/`     | Reweighting target schema.                                                                            | Curated by hand.            |
 | `config/interfaces/`      | Version pointers to upstream models (`Macro-Projections`, etc.).                                      | Bump per vintage.           |

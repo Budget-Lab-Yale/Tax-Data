@@ -103,3 +103,19 @@ interfaces_pinned_anywhere = function(dir = './config/runscripts') {
     unlist() %>%
     unique()
 }
+
+
+# The write_locally output root. Per-user, so it is read from TAXDATA_LOCAL_ROOT
+# in ~/.Renviron rather than committed: output_roots.yaml used to carry a
+# `local:` key naming one user's scratch folder, with runscripts' committed
+# user_id appended, so every user's local runs landed in that folder. Mirrors
+# Tax-Simulator's TAXSIM_LOCAL_ROOT.
+local_output_root = function() {
+  local_root = Sys.getenv('TAXDATA_LOCAL_ROOT')
+  if (local_root == '') {
+    stop('write_locally is true but TAXDATA_LOCAL_ROOT is unset. Set it in ',
+         '~/.Renviron, e.g.\n  TAXDATA_LOCAL_ROOT=/nfs/roberts/scratch/<group>/<your-netid>',
+         call. = FALSE)
+  }
+  local_root
+}

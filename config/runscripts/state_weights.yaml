@@ -7,7 +7,6 @@
 # contract (src/state_weights_contract.R) refuses a baseline whose own
 # dependencies.csv pins a different Tax-Data vintage.
 runtime_options:
-  user_id: ji252
   write_locally: False
   arm: C_10_warmB          # S39; the dry run (D4) uses B on 2022-2023
   fit_years: [2017, 2023]  # HT2 through TY2023; later years carry P_2023 (D2)

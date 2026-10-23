@@ -1,3 +1,6 @@
 ---
-local: /nfs/roberts/scratch/pi_nrs36/jar335
 production: /nfs/roberts/project/pi_nrs36/shared
+
+# There is deliberately no `local:` key. The write_locally root is per-user, so
+# it is read from TAXDATA_LOCAL_ROOT in ~/.Renviron -- see local_output_root()
+# in src/resolve_interfaces.R.

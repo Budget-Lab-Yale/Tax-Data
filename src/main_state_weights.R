@@ -76,7 +76,7 @@ tax_data_vintage = runscript$dependency_info$`Tax-Data`$vintage
 check_baseline_pin(baseline_dir, tax_data_vintage)
 
 output_root = if (isTRUE(runscript$runtime_options$write_locally)) {
-  file.path(output_roots$local, runscript$runtime_options$user_id)
+  local_output_root()
 } else output_roots$production
 vintage_dir = file.path(output_root, interface_versions[[OWN]]$type, OWN,
                         paste0('v', interface_versions[[OWN]]$version), vintage)
