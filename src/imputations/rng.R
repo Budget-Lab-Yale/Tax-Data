@@ -118,7 +118,9 @@ RNG_STREAMS = c(
   wealth_donor            = 130L,
   wealth_tree             = 131L,
   wealth_leaf_pre         = 132L,
-  wealth_leaf_post        = 133L
+  wealth_leaf_post        = 133L,
+  # state_local_tax.R
+  state_local_tax_quantile = 140L
 )
 stopifnot(!anyDuplicated(RNG_STREAMS), !anyDuplicated(names(RNG_STREAMS)))
 
