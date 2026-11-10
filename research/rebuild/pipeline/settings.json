@@ -2002,7 +2002,7 @@
   "newton_budget": 150
  },
  "national_income": {
-  "_what": "National income allocated to tax units, the minimum version (national_income.py). Run on finished year files with --run; not called by the reweighting step. Each component of national income is a control total for the year (tables controls) spread over the records by the rule in components; every column sums to its control with the file's weights. Choices left open are written as separate columns (NI/runs/README.md lists them).",
+  "_what": "National income allocated to tax units, the minimum version (national_income.py). Run on finished year files with --run; not called by the reweighting step. Each component of national income is a control total for the year (tables controls) spread over the records by the rule in components; every column sums to its control with the file's weights. Choices left open are written as separate columns; the README.md of the run folder lists them.",
   "tables": {
    "controls": "controls.csv",
    "sources": "sources.csv",

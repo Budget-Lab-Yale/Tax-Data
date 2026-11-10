@@ -18,7 +18,8 @@ programs: contributions are taken out, benefits are put in, and the difference b
 surplus) is spread so that the total does not change.
 
 The module runs on finished files with --run. It is not called by the reweighting step. The settings are the
-section "national_income" of settings.json. The output columns are described in NI/runs/README.md.
+section "national_income" of settings.json. The output columns are described in the run folder's README.md
+(for the first runs, /nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/2026-11-09/national_income/runs/README.md).
 """
 import argparse
 import os
