@@ -109,9 +109,10 @@ def ownership_shares(year):
     t = pd.read_csv(os.path.join(RES, S['tables']['equity_ownership']))
     t = t[(t['year'] == year) & (t['version'] == 'look_through_domestic')].set_index('holder')['share']
     assert len(t), f'no equity ownership shares for {year}'
-    out = {'household': float(t['households']), 'retirement': float(t['retirement']),
-           'nonprofit': float(t['nonprofits']) + float(t['government'])}
-    assert abs(sum(out.values()) - 1) < 1e-4, out
+    out = {'retirement': float(t['retirement']), 'nonprofit': float(t['nonprofits']) + float(t['government'])}
+    assert abs(float(t['households']) + sum(out.values()) - 1) < 1e-4, t
+    # The table's shares are rounded; the household share is set so the three sum to exactly one.
+    out['household'] = 1.0 - out['retirement'] - out['nonprofit']
     return out
 
 
@@ -269,10 +270,35 @@ def household_equity(df, cc, forbes):
 
 # ---- The Forbes overlay ----
 
-def forbes_overlay(df, cc):
+def yield_ratios(df, w, C):
+    """The economy's profit per dollar of holdings in the file: C corporation profits (dividends, retained earnings
+    and corporate taxes) over stocks and stock funds, and pass-through profits (proprietors' and S corporation
+    income) over business equity and real estate holdings."""
+    stock = float((w * positive(item(df, 'value.equities'))).sum())
+    private = float((w * positive(item(df, 'value.pass_throughs') + item(df, 'value.re_fund'))).sum())
+    ccorp = C['dividends_c'] + C['retained_c'] + sum(C[r] for r in CORP_TAX_ROWS)
+    return ccorp / stock, (C['proprietors'] + C['scorp']) / private
+
+
+def forbes_yield_scale(year, df, w, C, run):
+    """The factor on BSYZ's yields in a year other than theirs (settings forbes base_year): the economy's profit per
+    dollar of holdings in the year over the same in the base year (yield_ratios), for public stock and for private
+    holdings. BSYZ measure their yields year by year in the same way."""
+    base = int(S['forbes']['base_year'])
+    if year == base:
+        return 1.0, 1.0
+    d = pd.read_parquet(FOLDER_FILE.format(run=run, year=base), columns=['weight', 'value.equities',
+                                                                          'value.pass_throughs', 'value.re_fund'])
+    pub0, priv0 = yield_ratios(d, item(d, 'weight'), control_totals(base)[0])
+    pub, priv = yield_ratios(df, w, C)
+    return pub / pub0, priv / priv0
+
+
+def forbes_overlay(df, cc, scale):
     """The business and corporate income of each Forbes record, from BSYZ's measured yields.
 
-    1. Public corporations: pre-tax book profit is a fixed yield times the record's public stock.
+    1. Public corporations: pre-tax book profit is a yield times the record's public stock. The yield is BSYZ's in
+       their year, times the year's factor (forbes_yield_scale) in other years.
     2. Private businesses (business equity and real estate holdings): the same kind of yield times the holdings,
        split into C corporations (the C corporation share) and pass-throughs (the rest).
     3. Corporate tax: the C corporation profits times BSYZ's worldwide tax rate (public and private rates
@@ -286,9 +312,9 @@ def forbes_overlay(df, cc):
     forbes = item(df, 'billionaire') == 1
     public = positive(item(df, 'value.equities')) * forbes
     private = positive(item(df, 'value.pass_throughs') + item(df, 'value.re_fund')) * forbes
-    p_public = float(F['public_yield']) * public
-    p_ccorp = float(F['private_yield']) * cc * private
-    p_pass = float(F['private_yield']) * (1 - cc) * private
+    p_public = float(F['public_yield']) * scale[0] * public
+    p_ccorp = float(F['private_yield']) * scale[1] * cc * private
+    p_pass = float(F['private_yield']) * scale[1] * (1 - cc) * private
     t_pub, t_priv = float(F['tax_rate_public']), float(F['tax_rate_private'])
     us_pub, us_priv = 1 - float(F['foreign_tax_share_public']), 1 - float(F['foreign_tax_share_private'])
     corp_tax = t_pub * us_pub * p_public + t_priv * us_priv * p_ccorp
@@ -663,27 +689,67 @@ def production_taxes(df, w, C, ctx, cols):
 
 # ---- Pensions and social insurance (pre-tax national income) ----
 
-def pension_identity(df, w, C, ctx, cols):
-    """The pension and social insurance flows that turn factor income into pre-tax national income, after PSZ's
-    programs (build_usdina.do, the section on personal pre-tax income and the primary surplus).
-
-    1. Private pensions. Contributions out: the employer's (the employer pension column) and the employee's
-       (elective deferrals, times the wage factor). Benefits in: taxable pensions plus non-taxable pensions at a
-       weight that makes them one sixth of taxable pensions in total (PSZ's weight). IRA distributions are not
-       benefits.
-    2. Social insurance. Contributions out: Social Security and unemployment insurance, the employer's (the parts
-       kept from the employer payroll tax column), the employee's (6.2% of Social Security wages up to the wage base)
-       and the self-employed's (12.4% of net earnings up to the room left under the base). Medicare's hospital
-       insurance tax stays in income, as in PSZ. Benefits in: Social Security and unemployment benefits as drawn.
-    3. The primary surplus of each system (contributions less benefits over the file) is spread so that each
-       system's three columns sum to zero: the private one in proportion to compensation of employees, the social
-       insurance one in proportion to the post-tax income stand-in (posttax_proxy), PSZ's rules.
-    Returns the six columns and the Social Security contributions taken out (for decision D2)."""
-    k = ctx['wage_scale']
-    contrib_p = cols['ni_employer_pension'] + k * ctx['earners']['elective'].sum(1)
+def pension_bases(df, w):
+    """The record-level amounts that the pension and social insurance totals are spread over: employee pension
+    contributions (all elective deferrals), private pension benefits (taxable pensions plus non-taxable pensions at
+    a weight that makes them one sixth of taxable pensions in total, PSZ's weight; IRA distributions are not
+    benefits), Social Security benefits and unemployment benefits. Returns the amounts and the weight."""
     taxable, nontax = item(df, 'txbl_pens_dist'), item(df, 'nontxbl_pens_dist')
     lam = float(S['pensions']['nontaxable_weight']) * float((w * taxable).sum()) / float((w * nontax).sum())
-    benefit_p = taxable + lam * nontax
+    return {'pension_contrib_household': item(df, 'elective1') + item(df, 'elective2'),
+            'pension_benefits': taxable + lam * nontax,
+            'si_benefits_ss': item(df, 'gross_ss'), 'si_benefits_ui': item(df, 'ui')}, lam
+
+
+def pension_totals(year, C, bases, w, run):
+    """The national totals of the pension and social insurance flows (pensions_nipa.csv). A year the table does not
+    cover takes the last covered year's ratio: for contributions, the ratio to a control component (settings
+    pensions projection); for benefits ("file"), the ratio of the national total to the file's own total of the
+    same benefit, applied to this year's file."""
+    t = pd.read_csv(os.path.join(RES, S['tables']['pensions']))
+    have = t[t['year'] == year].set_index('item')['value_bn']
+    rules = S['pensions']['projection']
+    if len(have):
+        return {k: float(have[k]) * BN for k in rules}
+    last = int(t['year'].max())
+    then = t[t['year'] == last].set_index('item')['value_bn'] * BN
+    out = {}
+    C_last = None
+    for k, rule in rules.items():
+        if rule == 'file':
+            d = pd.read_parquet(FOLDER_FILE.format(run=run, year=last), columns=READ)
+            wl = item(d, 'weight')
+            b_last, _ = pension_bases(d, wl)
+            out[k] = float(then[k]) / float((wl * b_last[k]).sum()) * float((w * bases[k]).sum())
+        else:
+            if C_last is None:
+                C_last = control_totals(last)[0]
+            out[k] = float(then[k]) / C_last[rule] * C[rule]
+    return out
+
+
+def pension_identity(df, w, C, ctx, cols):
+    """The pension and social insurance flows that turn factor income into pre-tax national income, after PSZ's
+    programs (build_usdina.do, the section on personal pre-tax income and the primary surplus). PSZ scale each flow
+    to its national total, and so does this function (pension_totals).
+
+    1. Private pensions. Contributions out: the employer's (the employer pension column) and the households' (the
+       national total in proportion to elective deferrals). Benefits in: the national total of benefits in
+       proportion to the private pension amount of pension_bases.
+    2. Social insurance. Contributions out: Social Security and unemployment insurance, the employer's (the parts
+       kept from the employer payroll tax column), the employee's (6.2% of Social Security wages up to the wage base)
+       and the self-employed's (12.4% of net earnings up to the room left under the base), all scaled by one factor
+       to the national total. Medicare's hospital insurance tax stays in income, as in PSZ. Benefits in: Social
+       Security and unemployment benefits as drawn, each scaled to its national total.
+    3. The primary surplus of each system (contributions less benefits) is spread so that each system's three columns
+       sum to zero: the private one in proportion to compensation of employees, the social insurance one in
+       proportion to the post-tax income stand-in (posttax_proxy), PSZ's rules.
+    Returns the six columns and the Social Security contributions taken out (for decision D2)."""
+    bases, lam = pension_bases(df, w)
+    T = pension_totals(ctx['year'], C, bases, w, ctx['run'])
+    contrib_p = cols['ni_employer_pension'] + spread(T['pension_contrib_household'],
+                                                     bases['pension_contrib_household'], w, 'deferrals')
+    benefit_p = spread(T['pension_benefits'], bases['pension_benefits'], w, 'pension benefits')
     comp = sum(cols[n] for n in ['ni_wages', 'ni_employer_health', 'ni_employer_pension',
                                  'ni_employer_other_insurance', 'ni_employer_payroll_tax'])
     surplus_p = spread(float((w * contrib_p).sum()) - float((w * benefit_p).sum()), comp, w, 'compensation')
@@ -694,16 +760,21 @@ def pension_identity(df, w, C, ctx, cols):
     se = self_employment_earnings(df)
     self_emp = float(P['oasdi_rate']) * np.minimum(se, positive(base - fica))
     oasdi = ctx['employer_oasdi'] + employee.sum(1) + self_emp.sum(1)
-    contrib_s = oasdi + ctx['employer_ui']
-    benefit_s = item(df, 'gross_ss') + item(df, 'ui')
+    raw = oasdi + ctx['employer_ui']
+    factor = T['si_contrib'] / float((w * raw).sum())
+    contrib_s = factor * raw
+    benefit_s = (spread(T['si_benefits_ss'], bases['si_benefits_ss'], w, 'Social Security')
+                 + spread(T['si_benefits_ui'], bases['si_benefits_ui'], w, 'unemployment benefits'))
     posttax = posttax_proxy(df, market_income(cols) + cols['ni_dividends_gov'] + cols['ni_other'])
     surplus_s = spread(float((w * contrib_s).sum()) - float((w * benefit_s).sum()), posttax, w, 'post-tax income')
-    ctx['notes'].append(f'pensions: non-taxable pensions weighted {lam:.3f}; private primary surplus '
-                        f'{float((w * surplus_p).sum()) / BN:,.1f} bn; social insurance primary surplus '
-                        f'{float((w * surplus_s).sum()) / BN:,.1f} bn')
+    ctx['notes'].append(f'pensions: non-taxable pensions weighted {lam:.3f}; private contributions '
+                        f'{float((w * contrib_p).sum()) / BN:,.1f} bn, benefits {T["pension_benefits"] / BN:,.1f} bn; '
+                        f'social insurance contributions {T["si_contrib"] / BN:,.1f} bn (the computed ones times '
+                        f'{factor:.3f}), benefits {float((w * benefit_s).sum()) / BN:,.1f} bn (Social Security times '
+                        f'{T["si_benefits_ss"] / float((w * bases["si_benefits_ss"]).sum()):.3f})')
     return {'ni_pension_contrib': -contrib_p, 'ni_pension_benefits': benefit_p, 'ni_pension_surplus': surplus_p,
             'ni_si_contrib': -contrib_s, 'ni_si_benefits': benefit_s, 'ni_si_surplus': surplus_s,
-            'ni_payroll_addback': oasdi}
+            'ni_payroll_addback': factor * oasdi}
 
 
 # ---- Totals and realized gains ----
@@ -801,12 +872,15 @@ def checks(cols, w, C, published, year):
                            'control_bn': published / BN, 'file_bn': national / BN,
                            'difference_dollars': national - published, 'ok': True}])
     table = pd.concat([rows_table, extra], ignore_index=True)
-    # Every total equals the sum of its parts on every record.
+    # Every total equals the sum of its parts on every record. The parts are added again here in another order,
+    # so the two sums may differ by rounding: by at most a billionth of the sum of the parts' sizes.
     for loss in LOSS_WAYS:
         for p in PRODUCTION_WAYS:
-            parts = sum(cols[n] for n in parts_of(loss, p) + IDENTITY)
-            gap = np.abs(cols[f'ni_pretax_{loss}_{p}'] - parts).max()
-            assert gap <= 1e-6, f'ni_pretax_{loss}_{p} differs from the sum of its parts by {gap}'
+            parts = np.stack([cols[n] for n in parts_of(loss, p) + IDENTITY], 1)
+            gap = np.abs(cols[f'ni_pretax_{loss}_{p}'] - parts.sum(1))
+            size = np.abs(parts).sum(1)
+            assert (gap <= 1e-9 * size + 1e-6).all(), \
+                f'ni_pretax_{loss}_{p} differs from the sum of its parts by up to {gap.max()}'
     assert np.array_equal(cols['ni_pretax'], cols['ni_pretax_erase_factor'])
     for c, v in cols.items():
         assert np.isfinite(v).all(), f'{c}: a missing value'
@@ -852,7 +926,30 @@ def summary(cols, df, w, year, ctx, kind):
         per = x / adults[m]
         sh = [top_share(x, ww, ww, p) for p in (0.1, 0.01, 0.001)] + [top_share(per, ww * adults[m], ww * adults[m], 0.01)]
         lines.append(f'| {c} | ' + ' | '.join(f'{100 * s:.1f}%' for s in sh) + ' |')
+    rank = cols['ni_pretax'][m]
+    lines += ['', '## Each column: total and the shares of the top groups', '',
+              'Tax units other than dependent filers ranked by ni_pretax (dependent filers are in the total only). '
+              '"Forbes" is the Forbes records\' share.', '',
+              '| Column | Total ($ billion) | Top 1% | Top 0.1% | Forbes |', '|---|---:|---:|---:|---:|']
+    o = np.argsort(-rank, kind='stable')
+    cw = np.cumsum(w[m][o]) / w[m].sum()
     fo = ctx['forbes']['forbes']
+    for c, v in cols.items():
+        if not c.startswith(('ni_', 'tax_')):
+            continue
+        tot = float((w * v).sum())
+        if abs(tot) < 1e6:
+            lines.append(f'| {c} | {tot / BN:,.1f} | | | |')
+            continue
+        vm = (w[m] * v[m])[o]
+        sh = [float(vm[cw <= p].sum()) / tot for p in (0.01, 0.001)]
+        lines.append(f'| {c} | {tot / BN:,.1f} | {100 * sh[0]:.1f}% | {100 * sh[1]:.1f}% | '
+                     f'{100 * float((w[fo] * v[fo]).sum()) / tot:.1f}% |')
+    lines += ['', '## Units with negative pre-tax national income', '']
+    for c in ['ni_pretax_erase_factor', 'ni_pretax_keep_factor']:
+        neg = cols[c] < 0
+        lines.append(f'- {c}: {w[neg].sum() / 1e6:.2f} million units, ${float((w[neg] * cols[c][neg]).sum()) / BN:,.1f} '
+                     'billion in all')
     if fo.any():
         nw = float((w[fo] * item(df, 'net_worth')[fo]).sum())
         econ = float((w[fo] * cols['ni_factor_erase'][fo]).sum())
@@ -869,11 +966,13 @@ def build(df, year, C, memo, run):
     """Every column for one year's records. Returns the columns and the context of notes."""
     w = item(df, 'weight')
     ctx = {'notes': [], 'earners': earners(df), 'wage_base': wage_base(year, run), 'memo': memo,
-           'ownership': ownership_shares(year)}
+           'ownership': ownership_shares(year), 'year': year, 'run': run}
     ctx['cc'] = ccorp_share(df, w, 'by_wealth')
     ctx['cc_national'] = ccorp_share(df, w, 'national')
-    ctx['forbes'] = forbes_overlay(df, ctx['cc'])
+    scale = forbes_yield_scale(year, df, w, C, run)
+    ctx['forbes'] = forbes_overlay(df, ctx['cc'], scale)
     fo = ctx['forbes']
+    ctx['notes'].append(f'Forbes overlay: yields times {scale[0]:.3f} (public stock) and {scale[1]:.3f} (private holdings)')
     for k in ['public_profit', 'ccorp_profit', 'pass_profit', 'corp_tax', 'retained_c', 'dividends_c']:
         ctx['notes'].append(f'Forbes overlay {k}: {float((w * fo[k]).sum()) / BN:,.1f} bn')
     ctx['retirement'] = retirement_shares(df, w)

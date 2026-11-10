@@ -2008,7 +2008,8 @@
    "sources": "sources.csv",
    "equity_ownership": "equity_ownership.csv",
    "ccorp_share": "ccorp_share.csv",
-   "_where": "resources/national_income/. controls.csv and sources.csv: the control totals by year and component, 2015-2025 published (NIPA, BEA's S corporation accounts) and 2026-2075 projected (a 2025 ratio times a Macro-Projections series). equity_ownership.csv: the Financial Accounts' shares of corporate equity by holder. ccorp_share.csv: the C corporation share of business equity from the SCF, by net worth group and one national share.",
+  "pensions": "pensions_nipa.csv",
+   "_where": "resources/national_income/. controls.csv and sources.csv: the control totals by year and component, 2015-2025 published (NIPA, BEA's S corporation accounts) and 2026-2075 projected (a 2025 ratio times a Macro-Projections series). equity_ownership.csv: the Financial Accounts' shares of corporate equity by holder. ccorp_share.csv: the C corporation share of business equity from the SCF, by net worth group and one national share. pensions_nipa.csv: the national totals of pension and social insurance contributions and benefits (NIPA Tables 3.6, 3.12 and 7.20), built by resources_build/build_national_income_pensions.py.",
    "rounding_bn": 0.001,
    "_rounding_bn": "The components may differ from published national income by this much per component, in billions, from the table's rounding.",
    "memo": {
@@ -2282,6 +2283,8 @@
    "foreign_tax_share_public": 0.42,
    "foreign_tax_share_private": 0.11,
    "scorp_share_if_none": 0.5,
+  "base_year": 2019,
+  "_base_year": "The year of BSYZ's yields. In another year each yield is multiplied by the economy's profit per dollar of holdings in the file in that year over the same in the base year (C corporation profits over stocks; pass-through profits over business equity and real estate).",
    "_why": "BSYZ (2025): pre-tax book income is about 5% of public stock (r_e) and 5.0% of private wealth in 2019; worldwide corporate tax rates of 18.2% (listed firms) and 17.7% (private C corporations); foreign taxes are 42% and 11% of those taxes. Only the United States part of the tax is counted; retained earnings are profits after the worldwide tax less the record's dividends."
   },
   "corp_tax_tsg": {
@@ -2291,6 +2294,14 @@
    "_why": "tax-simulator-gpu's corporate.sigma_n, burden_jax.PASS_THROUGH_CAPITAL_SHARE and distribution.corp_foreign_share (config/scenarios/economy/default)."
   },
   "pensions": {
+   "projection": {
+    "si_contrib": "employer_payroll_tax",
+    "pension_contrib_household": "wages",
+    "si_benefits_ss": "file",
+    "si_benefits_ui": "file",
+    "pension_benefits": "file"
+   },
+   "_projection": "The national pension and social insurance totals (tables pensions) exist for 2015-2025. A later year takes the last year's ratio of each total to a control component, or for a benefit (file) the last year's ratio of the national total to the file's own total of that benefit, applied to the year's file.",
    "nontaxable_weight": 0.16666666666666666,
    "_nontaxable_weight": "PSZ (build_usdina.do): non-taxable pensions count as benefits at a weight that makes them one sixth of taxable pensions in total."
   },
