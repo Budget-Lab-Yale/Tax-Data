@@ -1,0 +1,1873 @@
+year,component,value_bn,source,kind,level
+2015,wages,7859.4820,NIPA 1.12 line 3 (A034RC),published,component
+2015,employer_health,671.9900,NIPA 6.11 line 32 (B4923C),published,component
+2015,employer_pension,501.8920,NIPA 6.11 line 23 (B4934C),published,component
+2015,employer_other_insurance,96.6930,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2015,employer_payroll_tax,569.3620,NIPA 1.12 line 8 (B039RC),published,component
+2015,proprietors,1347.7220,NIPA 1.12 line 9 (A041RC),published,component
+2015,rent_owner,454.7700,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2015,rent_tenant,146.5810,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2015,scorp,606.2030,"BEA S corporation prototype (May 2024 update), Table 4 line 11 less Table 2 line 29",published,component
+2015,dividends_c,525.8300,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2015,dividends_gov,131.8310,NIPA 7.10 line 13 (W065RC),published,component
+2015,retained_c,513.1390,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2015,corp_tax_federal,329.0880,NIPA 3.2 line 8 (B075RC),published,component
+2015,corp_tax_state,56.0620,NIPA 3.3 line 11 (B102RC),published,component
+2015,corp_tax_foreign,10.9750,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2015,interest,496.2550,NIPA 1.12 line 18 (W255RC),published,component
+2015,production_tax_federal,141.8640,NIPA 3.2 line 4 (W007RC),published,component
+2015,production_tax_state,1131.5890,NIPA 3.3 line 6 (W072RC),published,component
+2015,subsidies,-57.1920,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2015,other,151.0620,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2015,national_income,15685.2000,NIPA 1.12 line 1 (A032RC),published,total
+2015,supplements,1839.9370,sum of the four employer components,published,total
+2015,rent,601.3510,rent_owner + rent_tenant,published,total
+2015,corp_tax,396.1250,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2015,production_tax_net,1216.2610,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2015,corp_profits,2173.1280,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2015,scorp_distributions,471.0380,"BEA S corporation prototype, Table 2 line 39",published,memo
+2015,scorp_undistributed,135.1650,scorp less scorp_distributions,published,memo
+2015,scorp_tax,3.4790,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2015,proprietors_farm,55.4600,NIPA 1.12 line 10 (B042RC),published,memo
+2015,proprietors_nonfarm_ccadj,223.3690,NIPA 1.12 line 37 (B047RC),published,memo
+2015,proprietors_nonfarm_iva,9.6100,NIPA 1.12 line 36 (B179RC),published,memo
+2015,rent_tenant_housing,114.0430,NIPA 7.9 lines 3 and 13,published,memo
+2015,rent_nonresidential,0.8330,NIPA 7.9 line 6 (B1438C),published,memo
+2015,rent_royalties,31.7050,NIPA 7.9 line 7 (B1439C),published,memo
+2015,employer_pension_private_db,81.0990,NIPA 6.11 line 25 (Y696RC),published,memo
+2015,employer_pension_private_dc,160.3620,NIPA 6.11 line 26 (W351RC),published,memo
+2015,employer_pension_government,260.4310,NIPA 6.11 line 27 (B4935C),published,memo
+2015,dividends_fed_reserve_to_treasury,110.4430,NIPA 7.10 line 14 (LA000248),published,memo
+2015,personal_dividend_income,996.8680,NIPA 7.10 line 21 (B703RC),published,memo
+2015,retained_without_adjustments,712.7200,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2015,net_interest_strict,478.4390,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2015,personal_interest_income,1347.7220,NIPA 7.11 line 109 (A064RC),published,memo
+2015,gov_interest_net_paid,605.7990,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2015,personal_interest_payments,263.4850,NIPA 7.11 line 108 (B069RC),published,memo
+2015,interest_monetary_persons,494.9730,NIPA 7.11 line 32 (B1138C),published,memo
+2015,interest_imputed_persons,851.6950,NIPA 7.11 line 66 (A1147C),published,memo
+2015,interest_imputed_pension_plans,465.8110,NIPA 7.11 line 70 (Y394RC),published,memo
+2015,interest_imputed_life_insurance,278.5860,NIPA 7.11 line 68 (B1612C),published,memo
+2015,production_tax_gross,1273.4540,NIPA 1.12 line 19 (W056RC),published,memo
+2015,subsidies_federal,56.6780,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2015,subsidies_state,0.5140,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2016,wages,8091.2390,NIPA 1.12 line 3 (A034RC),published,component
+2016,employer_health,684.8120,NIPA 6.11 line 32 (B4923C),published,component
+2016,employer_pension,514.5980,NIPA 6.11 line 23 (B4934C),published,component
+2016,employer_other_insurance,94.5130,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2016,employer_payroll_tax,580.9460,NIPA 1.12 line 8 (B039RC),published,component
+2016,proprietors,1349.2140,NIPA 1.12 line 9 (A041RC),published,component
+2016,rent_owner,478.2990,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2016,rent_tenant,140.4240,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2016,scorp,632.4040,"BEA S corporation prototype (May 2024 update), Table 4 line 11 less Table 2 line 29",published,component
+2016,dividends_c,557.5120,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2016,dividends_gov,111.9710,NIPA 7.10 line 13 (W065RC),published,component
+2016,retained_c,466.3900,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2016,corp_tax_federal,311.8630,NIPA 3.2 line 8 (B075RC),published,component
+2016,corp_tax_state,53.1820,NIPA 3.3 line 11 (B102RC),published,component
+2016,corp_tax_foreign,10.9890,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2016,interest,489.1680,NIPA 1.12 line 18 (W255RC),published,component
+2016,production_tax_federal,137.2690,NIPA 3.2 line 4 (W007RC),published,component
+2016,production_tax_state,1171.8560,NIPA 3.3 line 6 (W072RC),published,component
+2016,subsidies,-61.7480,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2016,other,160.3580,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2016,national_income,15975.2600,NIPA 1.12 line 1 (A032RC),published,total
+2016,supplements,1874.8690,sum of the four employer components,published,total
+2016,rent,618.7230,rent_owner + rent_tenant,published,total
+2016,corp_tax,376.0340,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2016,production_tax_net,1247.3770,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2016,corp_profits,2144.3110,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2016,scorp_distributions,469.9340,"BEA S corporation prototype, Table 2 line 39",published,memo
+2016,scorp_undistributed,162.4700,scorp less scorp_distributions,published,memo
+2016,scorp_tax,3.2480,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2016,proprietors_farm,36.0240,NIPA 1.12 line 10 (B042RC),published,memo
+2016,proprietors_nonfarm_ccadj,246.2160,NIPA 1.12 line 37 (B047RC),published,memo
+2016,proprietors_nonfarm_iva,0.7340,NIPA 1.12 line 36 (B179RC),published,memo
+2016,rent_tenant_housing,115.7160,NIPA 7.9 lines 3 and 13,published,memo
+2016,rent_nonresidential,1.0560,NIPA 7.9 line 6 (B1438C),published,memo
+2016,rent_royalties,23.6530,NIPA 7.9 line 7 (B1439C),published,memo
+2016,employer_pension_private_db,80.2550,NIPA 6.11 line 25 (Y696RC),published,memo
+2016,employer_pension_private_dc,168.9520,NIPA 6.11 line 26 (W351RC),published,memo
+2016,employer_pension_government,265.3910,NIPA 6.11 line 27 (B4935C),published,memo
+2016,dividends_fed_reserve_to_treasury,91.4670,NIPA 7.10 line 14 (LA000248),published,memo
+2016,personal_dividend_income,1027.4460,NIPA 7.10 line 21 (B703RC),published,memo
+2016,retained_without_adjustments,724.5080,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2016,net_interest_strict,473.5700,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2016,personal_interest_income,1387.9730,NIPA 7.11 line 109 (A064RC),published,memo
+2016,gov_interest_net_paid,641.6380,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2016,personal_interest_payments,272.7650,NIPA 7.11 line 108 (B069RC),published,memo
+2016,interest_monetary_persons,533.0400,NIPA 7.11 line 32 (B1138C),published,memo
+2016,interest_imputed_persons,853.9690,NIPA 7.11 line 66 (A1147C),published,memo
+2016,interest_imputed_pension_plans,466.6580,NIPA 7.11 line 70 (Y394RC),published,memo
+2016,interest_imputed_life_insurance,267.0080,NIPA 7.11 line 68 (B1612C),published,memo
+2016,production_tax_gross,1309.1260,NIPA 1.12 line 19 (W056RC),published,memo
+2016,subsidies_federal,61.2140,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2016,subsidies_state,0.5340,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2017,wages,8474.4100,NIPA 1.12 line 3 (A034RC),published,component
+2017,employer_health,722.0820,NIPA 6.11 line 32 (B4923C),published,component
+2017,employer_pension,526.4880,NIPA 6.11 line 23 (B4934C),published,component
+2017,employer_other_insurance,96.7360,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2017,employer_payroll_tax,604.6560,NIPA 1.12 line 8 (B039RC),published,component
+2017,proprietors,1428.6340,NIPA 1.12 line 9 (A041RC),published,component
+2017,rent_owner,506.8450,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2017,rent_tenant,135.1830,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2017,scorp,638.3940,"BEA S corporation prototype (May 2024 update), Table 4 line 11 less Table 2 line 29",published,component
+2017,dividends_c,631.1170,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2017,dividends_gov,109.5580,NIPA 7.10 line 13 (W065RC),published,component
+2017,retained_c,549.0160,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2017,corp_tax_federal,230.3450,NIPA 3.2 line 8 (B075RC),published,component
+2017,corp_tax_state,54.4330,NIPA 3.3 line 11 (B102RC),published,component
+2017,corp_tax_foreign,12.3780,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2017,interest,525.1530,NIPA 1.12 line 18 (W255RC),published,component
+2017,production_tax_federal,131.4340,NIPA 3.2 line 4 (W007RC),published,component
+2017,production_tax_state,1232.5370,NIPA 3.3 line 6 (W072RC),published,component
+2017,subsidies,-59.8750,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2017,other,138.6720,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2017,national_income,16688.1960,NIPA 1.12 line 1 (A032RC),published,total
+2017,supplements,1949.9620,sum of the four employer components,published,total
+2017,rent,642.0280,rent_owner + rent_tenant,published,total
+2017,corp_tax,297.1560,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2017,production_tax_net,1304.0960,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2017,corp_profits,2225.2410,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2017,scorp_distributions,513.1770,"BEA S corporation prototype, Table 2 line 39",published,memo
+2017,scorp_undistributed,125.2170,scorp less scorp_distributions,published,memo
+2017,scorp_tax,3.7940,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2017,proprietors_farm,41.0050,NIPA 1.12 line 10 (B042RC),published,memo
+2017,proprietors_nonfarm_ccadj,306.7670,NIPA 1.12 line 37 (B047RC),published,memo
+2017,proprietors_nonfarm_iva,-7.2380,NIPA 1.12 line 36 (B179RC),published,memo
+2017,rent_tenant_housing,106.6490,NIPA 7.9 lines 3 and 13,published,memo
+2017,rent_nonresidential,0.0980,NIPA 7.9 line 6 (B1438C),published,memo
+2017,rent_royalties,28.4360,NIPA 7.9 line 7 (B1439C),published,memo
+2017,employer_pension_private_db,81.3740,NIPA 6.11 line 25 (Y696RC),published,memo
+2017,employer_pension_private_dc,179.5950,NIPA 6.11 line 26 (W351RC),published,memo
+2017,employer_pension_government,265.5190,NIPA 6.11 line 27 (B4935C),published,memo
+2017,dividends_fed_reserve_to_treasury,80.5600,NIPA 7.10 line 14 (LA000248),published,memo
+2017,personal_dividend_income,1144.2940,NIPA 7.10 line 21 (B703RC),published,memo
+2017,retained_without_adjustments,744.1110,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2017,net_interest_strict,508.3630,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2017,personal_interest_income,1466.6720,NIPA 7.11 line 109 (A064RC),published,memo
+2017,gov_interest_net_paid,667.9250,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2017,personal_interest_payments,290.3840,NIPA 7.11 line 108 (B069RC),published,memo
+2017,interest_monetary_persons,586.7580,NIPA 7.11 line 32 (B1138C),published,memo
+2017,interest_imputed_persons,878.9730,NIPA 7.11 line 66 (A1147C),published,memo
+2017,interest_imputed_pension_plans,475.6490,NIPA 7.11 line 70 (Y394RC),published,memo
+2017,interest_imputed_life_insurance,267.5560,NIPA 7.11 line 68 (B1612C),published,memo
+2017,production_tax_gross,1363.9710,NIPA 1.12 line 19 (W056RC),published,memo
+2017,subsidies_federal,59.3200,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2017,subsidies_state,0.5550,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2018,wages,8899.8240,NIPA 1.12 line 3 (A034RC),published,component
+2018,employer_health,786.8810,NIPA 6.11 line 32 (B4923C),published,component
+2018,employer_pension,547.6260,NIPA 6.11 line 23 (B4934C),published,component
+2018,employer_other_insurance,98.2840,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2018,employer_payroll_tax,624.7890,NIPA 1.12 line 8 (B039RC),published,component
+2018,proprietors,1495.3310,NIPA 1.12 line 9 (A041RC),published,component
+2018,rent_owner,524.3960,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2018,rent_tenant,147.0920,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2018,scorp,688.9460,"BEA S corporation prototype (May 2024 update), Table 4 line 11 less Table 2 line 29",published,component
+2018,dividends_c,686.4690,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2018,dividends_gov,85.0280,NIPA 7.10 line 13 (W065RC),published,component
+2018,retained_c,607.3010,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2018,corp_tax_federal,224.9560,NIPA 3.2 line 8 (B075RC),published,component
+2018,corp_tax_state,60.1290,NIPA 3.3 line 11 (B102RC),published,component
+2018,corp_tax_foreign,12.3380,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2018,interest,536.3970,NIPA 1.12 line 18 (W255RC),published,component
+2018,production_tax_federal,163.4540,NIPA 3.2 line 4 (W007RC),published,component
+2018,production_tax_state,1293.6390,NIPA 3.3 line 6 (W072RC),published,component
+2018,subsidies,-63.3200,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2018,other,151.2190,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2018,national_income,17570.7800,NIPA 1.12 line 1 (A032RC),published,total
+2018,supplements,2057.5800,sum of the four employer components,published,total
+2018,rent,671.4880,rent_owner + rent_tenant,published,total
+2018,corp_tax,297.4230,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2018,production_tax_net,1393.7730,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2018,corp_profits,2365.1670,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2018,scorp_distributions,548.4340,"BEA S corporation prototype, Table 2 line 39",published,memo
+2018,scorp_undistributed,140.5120,scorp less scorp_distributions,published,memo
+2018,scorp_tax,2.7770,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2018,proprietors_farm,32.1310,NIPA 1.12 line 10 (B042RC),published,memo
+2018,proprietors_nonfarm_ccadj,361.5520,NIPA 1.12 line 37 (B047RC),published,memo
+2018,proprietors_nonfarm_iva,-8.1310,NIPA 1.12 line 36 (B179RC),published,memo
+2018,rent_tenant_housing,108.6040,NIPA 7.9 lines 3 and 13,published,memo
+2018,rent_nonresidential,0.6010,NIPA 7.9 line 6 (B1438C),published,memo
+2018,rent_royalties,37.8880,NIPA 7.9 line 7 (B1439C),published,memo
+2018,employer_pension_private_db,84.2180,NIPA 6.11 line 25 (Y696RC),published,memo
+2018,employer_pension_private_dc,191.6440,NIPA 6.11 line 26 (W351RC),published,memo
+2018,employer_pension_government,271.7640,NIPA 6.11 line 27 (B4935C),published,memo
+2018,dividends_fed_reserve_to_treasury,65.3190,NIPA 7.10 line 14 (LA000248),published,memo
+2018,personal_dividend_income,1234.9030,NIPA 7.10 line 21 (B703RC),published,memo
+2018,retained_without_adjustments,700.2120,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2018,net_interest_strict,517.0410,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2018,personal_interest_income,1554.4730,NIPA 7.11 line 109 (A064RC),published,memo
+2018,gov_interest_net_paid,716.1050,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2018,personal_interest_payments,321.3270,NIPA 7.11 line 108 (B069RC),published,memo
+2018,interest_monetary_persons,638.9910,NIPA 7.11 line 32 (B1138C),published,memo
+2018,interest_imputed_persons,914.4520,NIPA 7.11 line 66 (A1147C),published,memo
+2018,interest_imputed_pension_plans,491.1680,NIPA 7.11 line 70 (Y394RC),published,memo
+2018,interest_imputed_life_insurance,274.0660,NIPA 7.11 line 68 (B1612C),published,memo
+2018,production_tax_gross,1457.0940,NIPA 1.12 line 19 (W056RC),published,memo
+2018,subsidies_federal,62.7430,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2018,subsidies_state,0.5770,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2019,wages,9325.1440,NIPA 1.12 line 3 (A034RC),published,component
+2019,employer_health,801.7270,NIPA 6.11 line 32 (B4923C),published,component
+2019,employer_pension,572.7770,NIPA 6.11 line 23 (B4934C),published,component
+2019,employer_other_insurance,96.3240,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2019,employer_payroll_tax,650.6390,NIPA 1.12 line 8 (B039RC),published,component
+2019,proprietors,1555.7750,NIPA 1.12 line 9 (A041RC),published,component
+2019,rent_owner,537.3290,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2019,rent_tenant,151.1030,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2019,scorp,716.8690,"BEA S corporation prototype (May 2024 update), Table 4 line 11 less Table 2 line 29",published,component
+2019,dividends_c,773.2420,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2019,dividends_gov,70.3320,NIPA 7.10 line 13 (W065RC),published,component
+2019,retained_c,613.6840,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2019,corp_tax_federal,210.4510,NIPA 3.2 line 8 (B075RC),published,component
+2019,corp_tax_state,73.2500,NIPA 3.3 line 11 (B102RC),published,component
+2019,corp_tax_foreign,13.4940,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2019,interest,515.2520,NIPA 1.12 line 18 (W255RC),published,component
+2019,production_tax_federal,174.9160,NIPA 3.2 line 4 (W007RC),published,component
+2019,production_tax_state,1358.7160,NIPA 3.3 line 6 (W072RC),published,component
+2019,subsidies,-72.9560,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2019,other,149.2550,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2019,national_income,18287.3220,NIPA 1.12 line 1 (A032RC),published,total
+2019,supplements,2121.4670,sum of the four employer components,published,total
+2019,rent,688.4320,rent_owner + rent_tenant,published,total
+2019,corp_tax,297.1950,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2019,production_tax_net,1460.6760,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2019,corp_profits,2471.3220,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2019,scorp_distributions,573.2620,"BEA S corporation prototype, Table 2 line 39",published,memo
+2019,scorp_undistributed,143.6070,scorp less scorp_distributions,published,memo
+2019,scorp_tax,2.8330,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2019,proprietors_farm,33.7850,NIPA 1.12 line 10 (B042RC),published,memo
+2019,proprietors_nonfarm_ccadj,374.4760,NIPA 1.12 line 37 (B047RC),published,memo
+2019,proprietors_nonfarm_iva,-0.4530,NIPA 1.12 line 36 (B179RC),published,memo
+2019,rent_tenant_housing,115.6770,NIPA 7.9 lines 3 and 13,published,memo
+2019,rent_nonresidential,0.6480,NIPA 7.9 line 6 (B1438C),published,memo
+2019,rent_royalties,34.7780,NIPA 7.9 line 7 (B1439C),published,memo
+2019,employer_pension_private_db,88.7980,NIPA 6.11 line 25 (Y696RC),published,memo
+2019,employer_pension_private_dc,203.4960,NIPA 6.11 line 26 (W351RC),published,memo
+2019,employer_pension_government,280.4830,NIPA 6.11 line 27 (B4935C),published,memo
+2019,dividends_fed_reserve_to_treasury,54.8930,NIPA 7.10 line 14 (LA000248),published,memo
+2019,personal_dividend_income,1346.5030,NIPA 7.10 line 21 (B703RC),published,memo
+2019,retained_without_adjustments,661.4520,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2019,net_interest_strict,495.2970,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2019,personal_interest_income,1603.5180,NIPA 7.11 line 109 (A064RC),published,memo
+2019,gov_interest_net_paid,767.0210,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2019,personal_interest_payments,341.2000,NIPA 7.11 line 108 (B069RC),published,memo
+2019,interest_monetary_persons,675.0140,NIPA 7.11 line 32 (B1138C),published,memo
+2019,interest_imputed_persons,927.4220,NIPA 7.11 line 66 (A1147C),published,memo
+2019,interest_imputed_pension_plans,499.2150,NIPA 7.11 line 70 (Y394RC),published,memo
+2019,interest_imputed_life_insurance,274.8950,NIPA 7.11 line 68 (B1612C),published,memo
+2019,production_tax_gross,1533.6320,NIPA 1.12 line 19 (W056RC),published,memo
+2019,subsidies_federal,72.3570,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2019,subsidies_state,0.5990,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2020,wages,9465.3430,NIPA 1.12 line 3 (A034RC),published,component
+2020,employer_health,796.6120,NIPA 6.11 line 32 (B4923C),published,component
+2020,employer_pension,588.0190,NIPA 6.11 line 23 (B4934C),published,component
+2020,employer_other_insurance,89.3560,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2020,employer_payroll_tax,658.8080,NIPA 1.12 line 8 (B039RC),published,component
+2020,proprietors,1599.5070,NIPA 1.12 line 9 (A041RC),published,component
+2020,rent_owner,599.9650,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2020,rent_tenant,143.4630,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2020,scorp,724.0700,"BEA S corporation prototype (May 2024 update), Table 4 line 11 less Table 2 line 29",published,component
+2020,dividends_c,753.9800,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2020,dividends_gov,93.2610,NIPA 7.10 line 13 (W065RC),published,component
+2020,retained_c,529.1510,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2020,corp_tax_federal,225.2340,NIPA 3.2 line 8 (B075RC),published,component
+2020,corp_tax_state,72.9510,NIPA 3.3 line 11 (B102RC),published,component
+2020,corp_tax_foreign,12.8740,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2020,interest,525.0740,NIPA 1.12 line 18 (W255RC),published,component
+2020,production_tax_federal,155.3490,NIPA 3.2 line 4 (W007RC),published,component
+2020,production_tax_state,1365.9160,NIPA 3.3 line 6 (W072RC),published,component
+2020,subsidies,-698.5070,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2020,other,143.0170,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2020,national_income,17843.4430,NIPA 1.12 line 1 (A032RC),published,total
+2020,supplements,2132.7950,sum of the four employer components,published,total
+2020,rent,743.4280,rent_owner + rent_tenant,published,total
+2020,corp_tax,311.0590,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2020,production_tax_net,822.7580,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2020,corp_profits,2411.5210,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2020,scorp_distributions,645.0900,"BEA S corporation prototype, Table 2 line 39",published,memo
+2020,scorp_undistributed,78.9800,scorp less scorp_distributions,published,memo
+2020,scorp_tax,3.6210,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2020,proprietors_farm,51.0580,NIPA 1.12 line 10 (B042RC),published,memo
+2020,proprietors_nonfarm_ccadj,407.9610,NIPA 1.12 line 37 (B047RC),published,memo
+2020,proprietors_nonfarm_iva,-2.9970,NIPA 1.12 line 36 (B179RC),published,memo
+2020,rent_tenant_housing,117.7450,NIPA 7.9 lines 3 and 13,published,memo
+2020,rent_nonresidential,-0.1060,NIPA 7.9 line 6 (B1438C),published,memo
+2020,rent_royalties,25.8240,NIPA 7.9 line 7 (B1439C),published,memo
+2020,employer_pension_private_db,87.0950,NIPA 6.11 line 25 (Y696RC),published,memo
+2020,employer_pension_private_dc,205.0980,NIPA 6.11 line 26 (W351RC),published,memo
+2020,employer_pension_government,295.8260,NIPA 6.11 line 27 (B4935C),published,memo
+2020,dividends_fed_reserve_to_treasury,86.8900,NIPA 7.10 line 14 (LA000248),published,memo
+2020,personal_dividend_income,1399.0700,NIPA 7.10 line 21 (B703RC),published,memo
+2020,retained_without_adjustments,719.5340,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2020,net_interest_strict,508.7320,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2020,personal_interest_income,1505.9070,NIPA 7.11 line 109 (A064RC),published,memo
+2020,gov_interest_net_paid,709.5230,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2020,personal_interest_payments,287.6520,NIPA 7.11 line 108 (B069RC),published,memo
+2020,interest_monetary_persons,630.9590,NIPA 7.11 line 32 (B1138C),published,memo
+2020,interest_imputed_persons,873.8170,NIPA 7.11 line 66 (A1147C),published,memo
+2020,interest_imputed_pension_plans,460.7320,NIPA 7.11 line 70 (Y394RC),published,memo
+2020,interest_imputed_life_insurance,274.3060,NIPA 7.11 line 68 (B1612C),published,memo
+2020,production_tax_gross,1521.2650,NIPA 1.12 line 19 (W056RC),published,memo
+2020,subsidies_federal,697.8840,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2020,subsidies_state,0.6230,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2021,wages,10314.8850,NIPA 1.12 line 3 (A034RC),published,component
+2021,employer_health,823.1300,NIPA 6.11 line 32 (B4923C),published,component
+2021,employer_pension,625.7740,NIPA 6.11 line 23 (B4934C),published,component
+2021,employer_other_insurance,90.9500,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2021,employer_payroll_tax,706.7820,NIPA 1.12 line 8 (B039RC),published,component
+2021,proprietors,1820.1220,NIPA 1.12 line 9 (A041RC),published,component
+2021,rent_owner,610.7160,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2021,rent_tenant,166.4150,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2021,scorp,892.7762,"NIPA 1.12 line 15 times 0.3396, the 2015-2020 average S corporation share in BEA's prototype (BEA has not published S corporation profits after 2020)",published,component
+2021,dividends_c,1055.6475,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2021,dividends_gov,115.5590,NIPA 7.10 line 13 (W065RC),published,component
+2021,retained_c,565.0344,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2021,corp_tax_federal,335.4760,NIPA 3.2 line 8 (B075RC),published,component
+2021,corp_tax_state,121.3020,NIPA 3.3 line 11 (B102RC),published,component
+2021,corp_tax_foreign,13.8330,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2021,interest,464.5810,NIPA 1.12 line 18 (W255RC),published,component
+2021,production_tax_federal,180.5640,NIPA 3.2 line 4 (W007RC),published,component
+2021,production_tax_state,1519.1990,NIPA 3.3 line 6 (W072RC),published,component
+2021,subsidies,-626.0610,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2021,other,187.6400,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2021,national_income,19984.3240,NIPA 1.12 line 1 (A032RC),published,total
+2021,supplements,2246.6360,sum of the four employer components,published,total
+2021,rent,777.1310,rent_owner + rent_tenant,published,total
+2021,corp_tax,470.6110,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2021,production_tax_net,1073.7020,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2021,corp_profits,3099.6280,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2021,scorp_distributions,715.8015,"S corporation profits times 0.8018, the 2015-2020 average payout in BEA's prototype",published,memo
+2021,scorp_undistributed,176.9746,scorp less scorp_distributions,published,memo
+2021,scorp_tax,,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2021,proprietors_farm,74.4660,NIPA 1.12 line 10 (B042RC),published,memo
+2021,proprietors_nonfarm_ccadj,422.7510,NIPA 1.12 line 37 (B047RC),published,memo
+2021,proprietors_nonfarm_iva,-42.6500,NIPA 1.12 line 36 (B179RC),published,memo
+2021,rent_tenant_housing,124.8180,NIPA 7.9 lines 3 and 13,published,memo
+2021,rent_nonresidential,-0.1580,NIPA 7.9 line 6 (B1438C),published,memo
+2021,rent_royalties,41.7550,NIPA 7.9 line 7 (B1439C),published,memo
+2021,employer_pension_private_db,87.8750,NIPA 6.11 line 25 (Y696RC),published,memo
+2021,employer_pension_private_dc,222.2270,NIPA 6.11 line 26 (W351RC),published,memo
+2021,employer_pension_government,315.6720,NIPA 6.11 line 27 (B4935C),published,memo
+2021,dividends_fed_reserve_to_treasury,109.0250,NIPA 7.10 line 14 (LA000248),published,memo
+2021,personal_dividend_income,1771.4490,NIPA 7.10 line 21 (B703RC),published,memo
+2021,retained_without_adjustments,1011.0400,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2021,net_interest_strict,441.6240,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2021,personal_interest_income,1475.2740,NIPA 7.11 line 109 (A064RC),published,memo
+2021,gov_interest_net_paid,756.7500,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2021,personal_interest_payments,276.8990,NIPA 7.11 line 108 (B069RC),published,memo
+2021,interest_monetary_persons,609.4540,NIPA 7.11 line 32 (B1138C),published,memo
+2021,interest_imputed_persons,864.6240,NIPA 7.11 line 66 (A1147C),published,memo
+2021,interest_imputed_pension_plans,449.2620,NIPA 7.11 line 70 (Y394RC),published,memo
+2021,interest_imputed_life_insurance,274.9410,NIPA 7.11 line 68 (B1612C),published,memo
+2021,production_tax_gross,1699.7630,NIPA 1.12 line 19 (W056RC),published,memo
+2021,subsidies_federal,622.9460,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2021,subsidies_state,3.1160,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2022,wages,11123.8330,NIPA 1.12 line 3 (A034RC),published,component
+2022,employer_health,842.0000,NIPA 6.11 line 32 (B4923C),published,component
+2022,employer_pension,617.6630,NIPA 6.11 line 23 (B4934C),published,component
+2022,employer_other_insurance,99.0830,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2022,employer_payroll_tax,765.2550,NIPA 1.12 line 8 (B039RC),published,component
+2022,proprietors,1868.6760,NIPA 1.12 line 9 (A041RC),published,component
+2022,rent_owner,671.9630,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2022,rent_tenant,202.6150,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2022,scorp,938.8807,"NIPA 1.12 line 15 times 0.3396, the 2015-2020 average S corporation share in BEA's prototype (BEA has not published S corporation profits after 2020)",published,component
+2022,dividends_c,1203.9162,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2022,dividends_gov,66.1530,NIPA 7.10 line 13 (W065RC),published,component
+2022,retained_c,555.8341,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2022,corp_tax_federal,411.7080,NIPA 3.2 line 8 (B075RC),published,component
+2022,corp_tax_state,174.4130,NIPA 3.3 line 11 (B102RC),published,component
+2022,corp_tax_foreign,13.7530,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2022,interest,411.4160,NIPA 1.12 line 18 (W255RC),published,component
+2022,production_tax_federal,201.3800,NIPA 3.2 line 4 (W007RC),published,component
+2022,production_tax_state,1634.7940,NIPA 3.3 line 6 (W072RC),published,component
+2022,subsidies,-128.0330,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2022,other,237.0330,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2022,national_income,21912.3360,NIPA 1.12 line 1 (A032RC),published,total
+2022,supplements,2324.0010,sum of the four employer components,published,total
+2022,rent,874.5780,rent_owner + rent_tenant,published,total
+2022,corp_tax,599.8740,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2022,production_tax_net,1708.1410,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2022,corp_profits,3364.6580,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2022,scorp_distributions,752.7668,"S corporation profits times 0.8018, the 2015-2020 average payout in BEA's prototype",published,memo
+2022,scorp_undistributed,186.1139,scorp less scorp_distributions,published,memo
+2022,scorp_tax,,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2022,proprietors_farm,94.3730,NIPA 1.12 line 10 (B042RC),published,memo
+2022,proprietors_nonfarm_ccadj,457.7120,NIPA 1.12 line 37 (B047RC),published,memo
+2022,proprietors_nonfarm_iva,-29.6250,NIPA 1.12 line 36 (B179RC),published,memo
+2022,rent_tenant_housing,136.8360,NIPA 7.9 lines 3 and 13,published,memo
+2022,rent_nonresidential,-0.3340,NIPA 7.9 line 6 (B1438C),published,memo
+2022,rent_royalties,66.1120,NIPA 7.9 line 7 (B1439C),published,memo
+2022,employer_pension_private_db,79.9640,NIPA 6.11 line 25 (Y696RC),published,memo
+2022,employer_pension_private_dc,247.4680,NIPA 6.11 line 26 (W351RC),published,memo
+2022,employer_pension_government,290.2310,NIPA 6.11 line 27 (B4935C),published,memo
+2022,dividends_fed_reserve_to_treasury,59.4460,NIPA 7.10 line 14 (LA000248),published,memo
+2022,personal_dividend_income,1956.6830,NIPA 7.10 line 21 (B703RC),published,memo
+2022,retained_without_adjustments,987.8420,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2022,net_interest_strict,376.7100,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2022,personal_interest_income,1572.5640,NIPA 7.11 line 109 (A064RC),published,memo
+2022,gov_interest_net_paid,864.1620,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2022,personal_interest_payments,331.6920,NIPA 7.11 line 108 (B069RC),published,memo
+2022,interest_monetary_persons,680.7950,NIPA 7.11 line 32 (B1138C),published,memo
+2022,interest_imputed_persons,890.5270,NIPA 7.11 line 66 (A1147C),published,memo
+2022,interest_imputed_pension_plans,450.8170,NIPA 7.11 line 70 (Y394RC),published,memo
+2022,interest_imputed_life_insurance,276.5250,NIPA 7.11 line 68 (B1612C),published,memo
+2022,production_tax_gross,1836.1740,NIPA 1.12 line 19 (W056RC),published,memo
+2022,subsidies_federal,127.3640,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2022,subsidies_state,0.6680,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2023,wages,11735.0970,NIPA 1.12 line 3 (A034RC),published,component
+2023,employer_health,923.1950,NIPA 6.11 line 32 (B4923C),published,component
+2023,employer_pension,659.2790,NIPA 6.11 line 23 (B4934C),published,component
+2023,employer_other_insurance,102.5010,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2023,employer_payroll_tax,814.3970,NIPA 1.12 line 8 (B039RC),published,component
+2023,proprietors,1842.5670,NIPA 1.12 line 9 (A041RC),published,component
+2023,rent_owner,795.7470,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2023,rent_tenant,206.8300,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2023,scorp,1004.9406,"NIPA 1.12 line 15 times 0.3396, the 2015-2020 average S corporation share in BEA's prototype (BEA has not published S corporation profits after 2020)",published,component
+2023,dividends_c,1225.6423,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2023,dividends_gov,7.0730,NIPA 7.10 line 13 (W065RC),published,component
+2023,retained_c,721.6590,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2023,corp_tax_federal,436.4740,NIPA 3.2 line 8 (B075RC),published,component
+2023,corp_tax_state,171.7460,NIPA 3.3 line 11 (B102RC),published,component
+2023,corp_tax_foreign,12.9880,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2023,interest,561.9310,NIPA 1.12 line 18 (W255RC),published,component
+2023,production_tax_federal,175.2600,NIPA 3.2 line 4 (W007RC),published,component
+2023,production_tax_state,1687.4480,NIPA 3.3 line 6 (W072RC),published,component
+2023,subsidies,-102.3970,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2023,other,215.5460,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2023,national_income,23197.9240,NIPA 1.12 line 1 (A032RC),published,total
+2023,supplements,2499.3720,sum of the four employer components,published,total
+2023,rent,1002.5770,rent_owner + rent_tenant,published,total
+2023,corp_tax,621.2080,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2023,production_tax_net,1760.3110,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2023,corp_profits,3580.5230,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2023,scorp_distributions,805.7317,"S corporation profits times 0.8018, the 2015-2020 average payout in BEA's prototype",published,memo
+2023,scorp_undistributed,199.2090,scorp less scorp_distributions,published,memo
+2023,scorp_tax,,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2023,proprietors_farm,70.5550,NIPA 1.12 line 10 (B042RC),published,memo
+2023,proprietors_nonfarm_ccadj,401.3100,NIPA 1.12 line 37 (B047RC),published,memo
+2023,proprietors_nonfarm_iva,5.9300,NIPA 1.12 line 36 (B179RC),published,memo
+2023,rent_tenant_housing,160.2140,NIPA 7.9 lines 3 and 13,published,memo
+2023,rent_nonresidential,-0.2290,NIPA 7.9 line 6 (B1438C),published,memo
+2023,rent_royalties,46.8450,NIPA 7.9 line 7 (B1439C),published,memo
+2023,employer_pension_private_db,88.6820,NIPA 6.11 line 25 (Y696RC),published,memo
+2023,employer_pension_private_dc,269.6970,NIPA 6.11 line 26 (W351RC),published,memo
+2023,employer_pension_government,300.8990,NIPA 6.11 line 27 (B4935C),published,memo
+2023,dividends_fed_reserve_to_treasury,0.0000,NIPA 7.10 line 14 (LA000248),published,memo
+2023,personal_dividend_income,2031.3730,NIPA 7.10 line 21 (B703RC),published,memo
+2023,retained_without_adjustments,1133.5590,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2023,net_interest_strict,528.7780,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2023,personal_interest_income,2079.3520,NIPA 7.11 line 109 (A064RC),published,memo
+2023,gov_interest_net_paid,1062.4290,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2023,personal_interest_payments,488.1440,NIPA 7.11 line 108 (B069RC),published,memo
+2023,interest_monetary_persons,1075.9790,NIPA 7.11 line 32 (B1138C),published,memo
+2023,interest_imputed_persons,1002.1900,NIPA 7.11 line 66 (A1147C),published,memo
+2023,interest_imputed_pension_plans,516.4310,NIPA 7.11 line 70 (Y394RC),published,memo
+2023,interest_imputed_life_insurance,298.8050,NIPA 7.11 line 68 (B1612C),published,memo
+2023,production_tax_gross,1862.7070,NIPA 1.12 line 19 (W056RC),published,memo
+2023,subsidies_federal,101.4080,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2023,subsidies_state,0.9900,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2024,wages,12410.6010,NIPA 1.12 line 3 (A034RC),published,component
+2024,employer_health,977.0340,NIPA 6.11 line 32 (B4923C),published,component
+2024,employer_pension,690.6970,NIPA 6.11 line 23 (B4934C),published,component
+2024,employer_other_insurance,105.5980,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2024,employer_payroll_tax,857.7570,NIPA 1.12 line 8 (B039RC),published,component
+2024,proprietors,1915.9590,NIPA 1.12 line 9 (A041RC),published,component
+2024,rent_owner,847.9420,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2024,rent_tenant,219.6220,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2024,scorp,1044.2571,"NIPA 1.12 line 15 times 0.3396, the 2015-2020 average S corporation share in BEA's prototype (BEA has not published S corporation profits after 2020)",published,component
+2024,dividends_c,1297.6745,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2024,dividends_gov,6.9960,NIPA 7.10 line 13 (W065RC),published,component
+2024,retained_c,726.1653,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2024,corp_tax_federal,472.0690,NIPA 3.2 line 8 (B075RC),published,component
+2024,corp_tax_state,174.6880,NIPA 3.3 line 11 (B102RC),published,component
+2024,corp_tax_foreign,14.1510,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2024,interest,568.9950,NIPA 1.12 line 18 (W255RC),published,component
+2024,production_tax_federal,180.7420,NIPA 3.2 line 4 (W007RC),published,component
+2024,production_tax_state,1792.2670,NIPA 3.3 line 6 (W072RC),published,component
+2024,subsidies,-96.0540,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2024,other,248.2560,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2024,national_income,24455.4190,NIPA 1.12 line 1 (A032RC),published,total
+2024,supplements,2631.0860,sum of the four employer components,published,total
+2024,rent,1067.5640,rent_owner + rent_tenant,published,total
+2024,corp_tax,660.9080,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2024,production_tax_net,1876.9550,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2024,corp_profits,3736.0010,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2024,scorp_distributions,837.2545,"S corporation profits times 0.8018, the 2015-2020 average payout in BEA's prototype",published,memo
+2024,scorp_undistributed,207.0027,scorp less scorp_distributions,published,memo
+2024,scorp_tax,,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2024,proprietors_farm,54.9270,NIPA 1.12 line 10 (B042RC),published,memo
+2024,proprietors_nonfarm_ccadj,413.6860,NIPA 1.12 line 37 (B047RC),published,memo
+2024,proprietors_nonfarm_iva,-1.5440,NIPA 1.12 line 36 (B179RC),published,memo
+2024,rent_tenant_housing,175.0090,NIPA 7.9 lines 3 and 13,published,memo
+2024,rent_nonresidential,-0.5160,NIPA 7.9 line 6 (B1438C),published,memo
+2024,rent_royalties,45.1300,NIPA 7.9 line 7 (B1439C),published,memo
+2024,employer_pension_private_db,86.4690,NIPA 6.11 line 25 (Y696RC),published,memo
+2024,employer_pension_private_dc,284.2140,NIPA 6.11 line 26 (W351RC),published,memo
+2024,employer_pension_government,320.0140,NIPA 6.11 line 27 (B4935C),published,memo
+2024,dividends_fed_reserve_to_treasury,0.0000,NIPA 7.10 line 14 (LA000248),published,memo
+2024,personal_dividend_income,2134.9290,NIPA 7.10 line 21 (B703RC),published,memo
+2024,retained_without_adjustments,1290.8410,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2024,net_interest_strict,537.8150,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2024,personal_interest_income,2241.1380,NIPA 7.11 line 109 (A064RC),published,memo
+2024,gov_interest_net_paid,1157.7240,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2024,personal_interest_payments,545.5990,NIPA 7.11 line 108 (B069RC),published,memo
+2024,interest_monetary_persons,1188.2170,NIPA 7.11 line 32 (B1138C),published,memo
+2024,interest_imputed_persons,1051.7580,NIPA 7.11 line 66 (A1147C),published,memo
+2024,interest_imputed_pension_plans,537.9540,NIPA 7.11 line 70 (Y394RC),published,memo
+2024,interest_imputed_life_insurance,311.9080,NIPA 7.11 line 68 (B1612C),published,memo
+2024,production_tax_gross,1973.0090,NIPA 1.12 line 19 (W056RC),published,memo
+2024,subsidies_federal,94.9480,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2024,subsidies_state,1.1060,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2025,wages,12976.3030,NIPA 1.12 line 3 (A034RC),published,component
+2025,employer_health,1027.9290,NIPA 6.11 line 32 (B4923C),published,component
+2025,employer_pension,694.5720,NIPA 6.11 line 23 (B4934C),published,component
+2025,employer_other_insurance,109.3070,NIPA 6.11 lines 30 less 32 plus 36 (B4936C - B4923C + Y390RC),published,component
+2025,employer_payroll_tax,888.1170,NIPA 1.12 line 8 (B039RC),published,component
+2025,proprietors,2017.0320,NIPA 1.12 line 9 (A041RC),published,component
+2025,rent_owner,913.1340,NIPA 7.9 lines 9 and 12 (A2217C + W158RC),published,component
+2025,rent_tenant,226.6980,NIPA 1.12 line 12 less rent_owner (A048RC - A2217C - W158RC),published,component
+2025,scorp,1149.8873,"NIPA 1.12 line 15 times 0.3396, the 2015-2020 average S corporation share in BEA's prototype (BEA has not published S corporation profits after 2020)",published,component
+2025,dividends_c,1229.0814,NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (B056RC - W065RC - scorp_distributions),published,component
+2025,dividends_gov,7.9340,NIPA 7.10 line 13 (W065RC),published,component
+2025,retained_c,999.2463,NIPA 1.12 line 17 less S corporation undistributed profits (A127RC - scorp_undistributed),published,component
+2025,corp_tax_federal,446.2640,NIPA 3.2 line 8 (B075RC),published,component
+2025,corp_tax_state,177.0380,NIPA 3.3 line 11 (B102RC),published,component
+2025,corp_tax_foreign,15.5110,NIPA 1.12 line 14 less 3.2 line 8 less 3.3 line 11,published,component
+2025,interest,613.3520,NIPA 1.12 line 18 (W255RC),published,component
+2025,production_tax_federal,372.3570,NIPA 3.2 line 4 (W007RC),published,component
+2025,production_tax_state,1860.7030,NIPA 3.3 line 6 (W072RC),published,component
+2025,subsidies,-121.9800,minus NIPA 1.12 line 20 (A107RC); negative by construction,published,component
+2025,other,234.5800,NIPA 1.12 lines 21 and 25 (B029RC + A108RC),published,component
+2025,national_income,25837.0650,NIPA 1.12 line 1 (A032RC),published,total
+2025,supplements,2719.9250,sum of the four employer components,published,total
+2025,rent,1139.8320,rent_owner + rent_tenant,published,total
+2025,corp_tax,638.8130,sum of the three corporate tax components (= NIPA 1.12 line 14),published,total
+2025,production_tax_net,2111.0800,the two production tax components plus subsidies (= NIPA 1.12 lines 19 less 20),published,total
+2025,corp_profits,4024.9620,S and C corporation profits and corporate taxes (= NIPA 1.12 line 13),published,total
+2025,scorp_distributions,921.9456,"S corporation profits times 0.8018, the 2015-2020 average payout in BEA's prototype",published,memo
+2025,scorp_undistributed,227.9417,scorp less scorp_distributions,published,memo
+2025,scorp_tax,,"BEA S corporation prototype, Table 2 line 29 (left inside the corporate tax components); not published after 2020",published,memo
+2025,proprietors_farm,72.7560,NIPA 1.12 line 10 (B042RC),published,memo
+2025,proprietors_nonfarm_ccadj,571.6730,NIPA 1.12 line 37 (B047RC),published,memo
+2025,proprietors_nonfarm_iva,-7.9290,NIPA 1.12 line 36 (B179RC),published,memo
+2025,rent_tenant_housing,183.0360,NIPA 7.9 lines 3 and 13,published,memo
+2025,rent_nonresidential,-0.8370,NIPA 7.9 line 6 (B1438C),published,memo
+2025,rent_royalties,44.4980,NIPA 7.9 line 7 (B1439C),published,memo
+2025,employer_pension_private_db,85.6350,NIPA 6.11 line 25 (Y696RC),published,memo
+2025,employer_pension_private_dc,297.8790,NIPA 6.11 line 26 (W351RC),published,memo
+2025,employer_pension_government,311.0580,NIPA 6.11 line 27 (B4935C),published,memo
+2025,dividends_fed_reserve_to_treasury,0.8700,NIPA 7.10 line 14 (LA000248),published,memo
+2025,personal_dividend_income,2151.0270,NIPA 7.10 line 21 (B703RC),published,memo
+2025,retained_without_adjustments,1369.5960,"NIPA 1.12 line 47 (B057RC), all corporations",published,memo
+2025,net_interest_strict,582.8830,"NIPA 7.11 line 99 (B060RC), net interest without miscellaneous payments",published,memo
+2025,personal_interest_income,2389.5930,NIPA 7.11 line 109 (A064RC),published,memo
+2025,gov_interest_net_paid,1233.5970,"NIPA 7.11 line 107 (A085RC), net interest paid by government",published,memo
+2025,personal_interest_payments,573.1120,NIPA 7.11 line 108 (B069RC),published,memo
+2025,interest_monetary_persons,1266.0430,NIPA 7.11 line 32 (B1138C),published,memo
+2025,interest_imputed_persons,1122.2770,NIPA 7.11 line 66 (A1147C),published,memo
+2025,interest_imputed_pension_plans,567.9680,NIPA 7.11 line 70 (Y394RC),published,memo
+2025,interest_imputed_life_insurance,322.1040,NIPA 7.11 line 68 (B1612C),published,memo
+2025,production_tax_gross,2233.0600,NIPA 1.12 line 19 (W056RC),published,memo
+2025,subsidies_federal,120.8440,"NIPA 3.2 line 36 (B096RC), positive",published,memo
+2025,subsidies_state,1.1350,"NIPA 3.3 line 31 (B114RC), positive",published,memo
+2026,wages,13526.7866,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2026,employer_health,1084.4938,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2026,employer_pension,732.7928,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2026,employer_other_insurance,115.3219,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2026,employer_payroll_tax,936.9882,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2026,proprietors,2107.0095,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2026,rent_owner,933.4558,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2026,rent_tenant,231.7432,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2026,scorp,1205.9501,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2026,dividends_c,1308.1959,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2026,dividends_gov,8.4447,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2026,retained_c,1083.1151,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2026,corp_tax_federal,413.5567,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2026,corp_tax_state,185.6695,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2026,corp_tax_foreign,16.2672,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2026,interest,682.1024,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2026,production_tax_federal,549.6217,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2026,production_tax_state,1955.7820,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2026,subsidies,-128.2130,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2026,other,246.5667,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2026,national_income,27195.6508,sum of the components,projected,total
+2026,supplements,2869.5967,sum of the four employer components,projected,total
+2026,rent,1165.1990,rent_owner + rent_tenant,projected,total
+2026,corp_tax,615.4934,sum of the three corporate tax components,projected,total
+2026,production_tax_net,2377.1907,the two production tax components plus subsidies,projected,total
+2026,corp_profits,4221.1992,S and C corporation profits and corporate taxes,projected,total
+2027,wages,14108.9327,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2027,employer_health,1140.3331,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2027,employer_pension,770.5235,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2027,employer_other_insurance,121.2597,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2027,employer_payroll_tax,985.2327,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2027,proprietors,2203.4793,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2027,rent_owner,964.9418,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2027,rent_tenant,239.5600,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2027,scorp,1207.2598,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2027,dividends_c,1309.4199,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2027,dividends_gov,8.4526,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2027,retained_c,1069.9318,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2027,corp_tax_federal,428.5635,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2027,corp_tax_state,185.8711,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2027,corp_tax_foreign,16.2849,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2027,interest,735.4163,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2027,production_tax_federal,551.8921,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2027,production_tax_state,2039.2449,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2027,subsidies,-133.6845,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2027,other,257.0889,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2027,national_income,28210.0041,sum of the components,projected,total
+2027,supplements,3017.3491,sum of the four employer components,projected,total
+2027,rent,1204.5017,rent_owner + rent_tenant,projected,total
+2027,corp_tax,630.7195,sum of the three corporate tax components,projected,total
+2027,production_tax_net,2457.4525,the two production tax components plus subsidies,projected,total
+2027,corp_profits,4225.7836,S and C corporation profits and corporate taxes,projected,total
+2028,wages,14693.3666,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2028,employer_health,1192.9361,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2028,employer_pension,806.0674,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2028,employer_other_insurance,126.8534,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2028,employer_payroll_tax,1030.6810,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2028,proprietors,2302.6597,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2028,rent_owner,989.7442,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2028,rent_tenant,245.7175,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2028,scorp,1207.6179,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2028,dividends_c,1308.7706,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2028,dividends_gov,8.4484,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2028,retained_c,1056.5356,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2028,corp_tax_federal,443.4486,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2028,corp_tax_state,185.9263,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2028,corp_tax_foreign,16.2897,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2028,interest,804.6595,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2028,production_tax_federal,551.4265,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2028,production_tax_state,2121.0771,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2028,subsidies,-139.0490,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2028,other,267.4055,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2028,national_income,29220.5823,sum of the components,projected,total
+2028,supplements,3156.5378,sum of the four employer components,projected,total
+2028,rent,1235.4617,rent_owner + rent_tenant,projected,total
+2028,corp_tax,645.6646,sum of the three corporate tax components,projected,total
+2028,production_tax_net,2533.4545,the two production tax components plus subsidies,projected,total
+2028,corp_profits,4227.0370,S and C corporation profits and corporate taxes,projected,total
+2029,wages,15280.3837,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2029,employer_health,1245.7297,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2029,employer_pension,841.7400,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2029,employer_other_insurance,132.4673,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2029,employer_payroll_tax,1076.2939,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2029,proprietors,2404.9098,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2029,rent_owner,1011.1081,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2029,rent_tenant,251.0214,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2029,scorp,1215.9084,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2029,dividends_c,1306.3324,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2029,dividends_gov,8.4327,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2029,retained_c,1057.3342,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2029,corp_tax_federal,464.4444,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2029,corp_tax_state,187.2027,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2029,corp_tax_foreign,16.4016,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2029,interest,871.4674,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2029,production_tax_federal,546.8607,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2029,production_tax_state,2202.8161,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2029,subsidies,-144.4075,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2029,other,277.7104,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2029,national_income,30254.1572,sum of the components,projected,total
+2029,supplements,3296.2308,sum of the four employer components,projected,total
+2029,rent,1262.1295,rent_owner + rent_tenant,projected,total
+2029,corp_tax,668.0487,sum of the three corporate tax components,projected,total
+2029,production_tax_net,2605.2693,the two production tax components plus subsidies,projected,total
+2029,corp_profits,4256.0563,S and C corporation profits and corporate taxes,projected,total
+2030,wages,15882.6434,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2030,employer_health,1299.6660,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2030,employer_pension,878.1848,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2030,employer_other_insurance,138.2027,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2030,employer_payroll_tax,1122.8941,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2030,proprietors,2511.0602,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2030,rent_owner,1027.9894,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2030,rent_tenant,255.2124,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2030,scorp,1245.5790,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2030,dividends_c,1332.2545,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2030,dividends_gov,8.6000,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2030,retained_c,1076.7506,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2030,corp_tax_federal,488.1560,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2030,corp_tax_state,191.7708,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2030,corp_tax_foreign,16.8018,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2030,interest,925.0193,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2030,production_tax_federal,542.4887,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2030,production_tax_state,2287.1568,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2030,subsidies,-149.9366,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2030,other,288.3433,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2030,national_income,31368.8372,sum of the components,projected,total
+2030,supplements,3438.9476,sum of the four employer components,projected,total
+2030,rent,1283.2018,rent_owner + rent_tenant,projected,total
+2030,corp_tax,696.7286,sum of the three corporate tax components,projected,total
+2030,production_tax_net,2679.7090,the two production tax components plus subsidies,projected,total
+2030,corp_profits,4359.9127,S and C corporation profits and corporate taxes,projected,total
+2031,wages,16494.8882,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2031,employer_health,1356.3886,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2031,employer_pension,916.5123,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2031,employer_other_insurance,144.2344,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2031,employer_payroll_tax,1171.9017,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2031,proprietors,2619.7892,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2031,rent_owner,1048.4520,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2031,rent_tenant,260.2925,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2031,scorp,1289.2221,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2031,dividends_c,1378.5925,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2031,dividends_gov,8.8991,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2031,retained_c,1115.4801,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2031,corp_tax_federal,504.6026,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2031,corp_tax_state,198.4901,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2031,corp_tax_foreign,17.3905,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2031,interest,978.9060,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2031,production_tax_federal,532.6958,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2031,production_tax_state,2373.9508,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2031,subsidies,-155.6264,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2031,other,299.2855,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2031,national_income,32554.3476,sum of the components,projected,total
+2031,supplements,3589.0370,sum of the four employer components,projected,total
+2031,rent,1308.7445,rent_owner + rent_tenant,projected,total
+2031,corp_tax,720.4832,sum of the three corporate tax components,projected,total
+2031,production_tax_net,2751.0202,the two production tax components plus subsidies,projected,total
+2031,corp_profits,4512.6770,S and C corporation profits and corporate taxes,projected,total
+2032,wages,17114.4796,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2032,employer_health,1416.0192,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2032,employer_pension,956.8047,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2032,employer_other_insurance,150.5754,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2032,employer_payroll_tax,1223.4218,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2032,proprietors,2729.4457,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2032,rent_owner,1073.3627,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2032,rent_tenant,266.4770,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2032,scorp,1342.3602,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2032,dividends_c,1438.3704,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2032,dividends_gov,9.2850,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2032,retained_c,1162.6864,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2032,corp_tax_federal,521.1962,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2032,corp_tax_state,206.6714,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2032,corp_tax_foreign,18.1073,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2032,interest,1033.1458,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2032,production_tax_federal,519.8350,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2032,production_tax_state,2463.3746,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2032,subsidies,-161.4887,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2032,other,310.5592,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2032,national_income,33794.6888,sum of the components,projected,total
+2032,supplements,3746.8210,sum of the four employer components,projected,total
+2032,rent,1339.8397,rent_owner + rent_tenant,projected,total
+2032,corp_tax,745.9749,sum of the three corporate tax components,projected,total
+2032,production_tax_net,2821.7209,the two production tax components plus subsidies,projected,total
+2032,corp_profits,4698.6768,S and C corporation profits and corporate taxes,projected,total
+2033,wages,17750.1014,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2033,employer_health,1477.5578,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2033,employer_pension,998.3863,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2033,employer_other_insurance,157.1192,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2033,employer_payroll_tax,1276.5903,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2033,proprietors,2840.6364,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2033,rent_owner,1105.0780,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2033,rent_tenant,274.3507,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2033,scorp,1399.1521,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2033,dividends_c,1505.9152,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2033,dividends_gov,9.7210,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2033,retained_c,1211.7213,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2033,corp_tax_federal,536.6680,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2033,corp_tax_state,215.4151,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2033,corp_tax_foreign,18.8734,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2033,interest,1082.7129,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2033,production_tax_federal,515.5675,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2033,production_tax_state,2556.3940,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2033,subsidies,-167.5866,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2033,other,322.2862,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2033,national_income,35086.6602,sum of the components,projected,total
+2033,supplements,3909.6536,sum of the four employer components,projected,total
+2033,rent,1379.4287,rent_owner + rent_tenant,projected,total
+2033,corp_tax,770.9565,sum of the three corporate tax components,projected,total
+2033,production_tax_net,2904.3748,the two production tax components plus subsidies,projected,total
+2033,corp_profits,4897.4661,S and C corporation profits and corporate taxes,projected,total
+2034,wages,18406.1633,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2034,employer_health,1539.9554,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2034,employer_pension,1040.5484,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2034,employer_other_insurance,163.7544,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2034,employer_payroll_tax,1330.5010,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2034,proprietors,2954.9214,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2034,rent_owner,1140.6664,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2034,rent_tenant,283.1860,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2034,scorp,1459.4917,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2034,dividends_c,1578.0829,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2034,dividends_gov,10.1869,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2034,retained_c,1266.5997,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2034,corp_tax_federal,549.9199,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2034,corp_tax_state,224.7051,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2034,corp_tax_foreign,19.6873,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2034,interest,1137.3656,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2034,production_tax_federal,518.5017,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2034,production_tax_state,2652.8161,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2034,subsidies,-173.9077,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2034,other,334.4422,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2034,national_income,36437.5877,sum of the components,projected,total
+2034,supplements,4074.7591,sum of the four employer components,projected,total
+2034,rent,1423.8524,rent_owner + rent_tenant,projected,total
+2034,corp_tax,794.3123,sum of the three corporate tax components,projected,total
+2034,production_tax_net,2997.4102,the two production tax components plus subsidies,projected,total
+2034,corp_profits,5108.6734,S and C corporation profits and corporate taxes,projected,total
+2035,wages,19085.7930,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2035,employer_health,1603.1791,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2035,employer_pension,1083.2687,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2035,employer_other_insurance,170.4774,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2035,employer_payroll_tax,1385.1255,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2035,proprietors,3072.9377,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2035,rent_owner,1179.3974,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2035,rent_tenant,292.8015,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2035,scorp,1523.5591,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2035,dividends_c,1654.7331,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2035,dividends_gov,10.6817,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2035,retained_c,1323.1317,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2035,corp_tax_federal,565.7033,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2035,corp_tax_state,234.5690,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2035,corp_tax_foreign,20.5515,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2035,interest,1186.3868,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2035,production_tax_federal,531.6377,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2035,production_tax_state,2753.0655,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2035,subsidies,-180.4796,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2035,other,347.0807,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2035,national_income,37843.6008,sum of the components,projected,total
+2035,supplements,4242.0507,sum of the four employer components,projected,total
+2035,rent,1472.1989,rent_owner + rent_tenant,projected,total
+2035,corp_tax,820.8238,sum of the three corporate tax components,projected,total
+2035,production_tax_net,3104.2236,the two production tax components plus subsidies,projected,total
+2035,corp_profits,5332.9293,S and C corporation profits and corporate taxes,projected,total
+2036,wages,19792.2122,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2036,employer_health,1667.6687,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2036,employer_pension,1126.8443,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2036,employer_other_insurance,177.3351,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2036,employer_payroll_tax,1440.8436,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2036,proprietors,3194.3526,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2036,rent_owner,1220.8884,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2036,rent_tenant,303.1022,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2036,scorp,1589.0990,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2036,dividends_c,1732.7524,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2036,dividends_gov,11.1853,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2036,retained_c,1373.9499,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2036,corp_tax_federal,589.2575,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2036,corp_tax_state,244.6596,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2036,corp_tax_foreign,21.4356,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2036,interest,1234.5369,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2036,production_tax_federal,548.0918,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2036,production_tax_state,2857.0407,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2036,subsidies,-187.2958,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2036,other,360.1889,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2036,national_income,39298.1487,sum of the components,projected,total
+2036,supplements,4412.6916,sum of the four employer components,projected,total
+2036,rent,1523.9906,rent_owner + rent_tenant,projected,total
+2036,corp_tax,855.3527,sum of the three corporate tax components,projected,total
+2036,production_tax_net,3217.8367,the two production tax components plus subsidies,projected,total
+2036,corp_profits,5562.3392,S and C corporation profits and corporate taxes,projected,total
+2037,wages,20553.2647,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2037,employer_health,1726.0914,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2037,employer_pension,1166.3206,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2037,employer_other_insurance,183.5476,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2037,employer_payroll_tax,1491.3200,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2037,proprietors,3308.8820,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2037,rent_owner,1270.4754,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2037,rent_tenant,315.4129,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2037,scorp,1640.4638,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2037,dividends_c,1781.6203,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2037,dividends_gov,11.5008,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2037,retained_c,1422.3826,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2037,corp_tax_federal,611.4683,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2037,corp_tax_state,252.5677,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2037,corp_tax_foreign,22.1285,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2037,interest,1282.8059,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2037,production_tax_federal,568.7509,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2037,production_tax_state,2964.6940,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2037,subsidies,-194.3531,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2037,other,373.7608,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2037,national_income,40753.1051,sum of the components,projected,total
+2037,supplements,4567.2796,sum of the four employer components,projected,total
+2037,rent,1585.8883,rent_owner + rent_tenant,projected,total
+2037,corp_tax,886.1645,sum of the three corporate tax components,projected,total
+2037,production_tax_net,3339.0919,the two production tax components plus subsidies,projected,total
+2037,corp_profits,5742.1320,S and C corporation profits and corporate taxes,projected,total
+2038,wages,21328.7393,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2038,employer_health,1791.2168,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2038,employer_pension,1210.3259,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2038,employer_other_insurance,190.4728,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2038,employer_payroll_tax,1547.5875,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2038,proprietors,3433.7262,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2038,rent_owner,1318.4105,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2038,rent_tenant,327.3134,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2038,scorp,1702.3585,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2038,dividends_c,1848.8409,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2038,dividends_gov,11.9347,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2038,retained_c,1476.0632,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2038,corp_tax_federal,634.5249,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2038,corp_tax_state,262.0971,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2038,corp_tax_foreign,22.9634,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2038,interest,1332.4180,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2038,production_tax_federal,590.1968,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2038,production_tax_state,3076.5519,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2038,subsidies,-201.6860,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2038,other,387.8628,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2038,national_income,42291.9185,sum of the components,projected,total
+2038,supplements,4739.6030,sum of the four employer components,projected,total
+2038,rent,1645.7239,rent_owner + rent_tenant,projected,total
+2038,corp_tax,919.5853,sum of the three corporate tax components,projected,total
+2038,production_tax_net,3465.0626,the two production tax components plus subsidies,projected,total
+2038,corp_profits,5958.7826,S and C corporation profits and corporate taxes,projected,total
+2039,wages,22131.5531,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2039,employer_health,1858.6382,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2039,employer_pension,1255.8825,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2039,employer_other_insurance,197.6422,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2039,employer_payroll_tax,1605.8387,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2039,proprietors,3562.9716,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2039,rent_owner,1368.0354,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2039,rent_tenant,339.6335,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2039,scorp,1766.4353,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2039,dividends_c,1918.4312,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2039,dividends_gov,12.3839,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2039,retained_c,1531.5912,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2039,corp_tax_federal,658.4394,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2039,corp_tax_state,271.9625,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2039,corp_tax_foreign,23.8277,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2039,interest,1383.8277,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2039,production_tax_federal,612.4406,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2039,production_tax_state,3192.3533,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2039,subsidies,-209.2775,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2039,other,402.4620,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2039,national_income,43885.0726,sum of the components,projected,total
+2039,supplements,4918.0017,sum of the four employer components,projected,total
+2039,rent,1707.6689,rent_owner + rent_tenant,projected,total
+2039,corp_tax,954.2295,sum of the three corporate tax components,projected,total
+2039,production_tax_net,3595.5164,the two production tax components plus subsidies,projected,total
+2039,corp_profits,6183.0712,S and C corporation profits and corporate taxes,projected,total
+2040,wages,22968.7897,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2040,employer_health,1928.9505,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2040,employer_pension,1303.3926,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2040,employer_other_insurance,205.1190,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2040,employer_payroll_tax,1666.5876,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2040,proprietors,3697.7588,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2040,rent_owner,1419.7882,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2040,rent_tenant,352.4818,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2040,scorp,1833.2595,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2040,dividends_c,1991.0055,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2040,dividends_gov,12.8524,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2040,retained_c,1589.5500,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2040,corp_tax_federal,683.3295,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2040,corp_tax_state,282.2508,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2040,corp_tax_foreign,24.7291,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2040,interest,1436.5041,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2040,production_tax_federal,635.5919,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2040,production_tax_state,3313.1200,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2040,subsidies,-217.1945,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2040,other,417.6871,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2040,national_income,45545.5538,sum of the components,projected,total
+2040,supplements,5104.0497,sum of the four employer components,projected,total
+2040,rent,1772.2700,rent_owner + rent_tenant,projected,total
+2040,corp_tax,990.3094,sum of the three corporate tax components,projected,total
+2040,production_tax_net,3731.5175,the two production tax components plus subsidies,projected,total
+2040,corp_profits,6416.9768,S and C corporation profits and corporate taxes,projected,total
+2041,wages,23835.1725,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2041,employer_health,2001.7105,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2041,employer_pension,1352.5565,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2041,employer_other_insurance,212.8561,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2041,employer_payroll_tax,1729.4513,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2041,proprietors,3837.2383,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2041,rent_owner,1473.3426,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2041,rent_tenant,365.7774,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2041,scorp,1902.4101,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2041,dividends_c,2066.1062,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2041,dividends_gov,13.3372,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2041,retained_c,1649.5482,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2041,corp_tax_federal,709.0643,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2041,corp_tax_state,292.8973,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2041,corp_tax_foreign,25.6619,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2041,interest,1491.0276,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2041,production_tax_federal,659.5289,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2041,production_tax_state,3438.0909,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2041,subsidies,-225.3870,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2041,other,433.4423,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2041,national_income,47263.8331,sum of the components,projected,total
+2041,supplements,5296.5744,sum of the four employer components,projected,total
+2041,rent,1839.1201,rent_owner + rent_tenant,projected,total
+2041,corp_tax,1027.6235,sum of the three corporate tax components,projected,total
+2041,production_tax_net,3872.2328,the two production tax components plus subsidies,projected,total
+2041,corp_profits,6659.0251,S and C corporation profits and corporate taxes,projected,total
+2042,wages,24728.7531,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2042,employer_health,2076.7546,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2042,employer_pension,1403.2639,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2042,employer_other_insurance,220.8361,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2042,employer_payroll_tax,1794.2884,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2042,proprietors,3981.0964,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2042,rent_owner,1528.5782,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2042,rent_tenant,379.4904,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2042,scorp,1973.7314,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2042,dividends_c,2143.5645,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2042,dividends_gov,13.8372,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2042,retained_c,1711.4043,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2042,corp_tax_federal,735.6325,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2042,corp_tax_state,303.8780,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2042,corp_tax_foreign,26.6240,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2042,interest,1546.2237,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2042,production_tax_federal,684.2410,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2042,production_tax_state,3566.9850,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2042,subsidies,-233.8368,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2042,other,449.6920,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2042,national_income,49035.0381,sum of the components,projected,total
+2042,supplements,5495.1430,sum of the four employer components,projected,total
+2042,rent,1908.0687,rent_owner + rent_tenant,projected,total
+2042,corp_tax,1066.1345,sum of the three corporate tax components,projected,total
+2042,production_tax_net,4017.3892,the two production tax components plus subsidies,projected,total
+2042,corp_profits,6908.6720,S and C corporation profits and corporate taxes,projected,total
+2043,wages,25653.8558,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2043,employer_health,2154.4460,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2043,employer_pension,1455.7600,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2043,employer_other_insurance,229.0976,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2043,employer_payroll_tax,1861.4128,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2043,proprietors,4130.0292,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2043,rent_owner,1585.7623,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2043,rent_tenant,393.6872,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2043,scorp,2047.5687,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2043,dividends_c,2223.7553,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2043,dividends_gov,14.3548,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2043,retained_c,1775.4544,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2043,corp_tax_federal,763.1261,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2043,corp_tax_state,315.2461,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2043,corp_tax_foreign,27.6200,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2043,interest,1603.3392,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2043,production_tax_federal,709.8139,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2043,production_tax_state,3700.4259,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2043,subsidies,-242.5846,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2043,other,466.5150,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2043,national_income,50868.6855,sum of the components,projected,total
+2043,supplements,5700.7163,sum of the four employer components,projected,total
+2043,rent,1979.4495,rent_owner + rent_tenant,projected,total
+2043,corp_tax,1105.9921,sum of the three corporate tax components,projected,total
+2043,production_tax_net,4167.6551,the two production tax components plus subsidies,projected,total
+2043,corp_profits,7167.1254,S and C corporation profits and corporate taxes,projected,total
+2044,wages,26609.9750,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2044,employer_health,2234.7422,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2044,employer_pension,1510.0161,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2044,employer_other_insurance,237.6360,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2044,employer_payroll_tax,1930.7876,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2044,proprietors,4283.9554,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2044,rent_owner,1644.8637,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2044,rent_tenant,408.3599,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2044,scorp,2123.8816,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2044,dividends_c,2306.6346,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2044,dividends_gov,14.8899,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2044,retained_c,1841.7197,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2044,corp_tax_federal,791.4737,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2044,corp_tax_state,326.9953,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2044,corp_tax_foreign,28.6494,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2044,interest,1661.9617,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2044,production_tax_federal,736.1811,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2044,production_tax_state,3838.3407,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2044,subsidies,-251.6258,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2044,other,483.9020,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2044,national_income,52763.3399,sum of the components,projected,total
+2044,supplements,5913.1820,sum of the four employer components,projected,total
+2044,rent,2053.2236,rent_owner + rent_tenant,projected,total
+2044,corp_tax,1147.1184,sum of the three corporate tax components,projected,total
+2044,production_tax_net,4322.8961,the two production tax components plus subsidies,projected,total
+2044,corp_profits,7434.2442,S and C corporation profits and corporate taxes,projected,total
+2045,wages,27588.9559,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2045,employer_health,2316.9584,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2045,employer_pension,1565.5696,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2045,employer_other_insurance,246.3787,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2045,employer_payroll_tax,2001.8213,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2045,proprietors,4441.5621,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2045,rent_owner,1705.3782,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2045,rent_tenant,423.3835,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2045,scorp,2202.0192,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2045,dividends_c,2391.4957,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2045,dividends_gov,15.4376,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2045,retained_c,1909.5538,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2045,corp_tax_federal,820.5148,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2045,corp_tax_state,339.0255,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2045,corp_tax_foreign,29.7034,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2045,interest,1721.5377,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2045,production_tax_federal,763.1934,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2045,production_tax_state,3979.5533,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2045,subsidies,-260.8831,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2045,other,501.7048,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2045,national_income,54702.8638,sum of the components,projected,total
+2045,supplements,6130.7280,sum of the four employer components,projected,total
+2045,rent,2128.7617,rent_owner + rent_tenant,projected,total
+2045,corp_tax,1189.2436,sum of the three corporate tax components,projected,total
+2045,production_tax_net,4481.8636,the two production tax components plus subsidies,projected,total
+2045,corp_profits,7707.7500,S and C corporation profits and corporate taxes,projected,total
+2046,wages,28593.4698,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2046,employer_health,2401.3189,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2046,employer_pension,1622.5720,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2046,employer_other_insurance,255.3493,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2046,employer_payroll_tax,2074.7076,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2046,proprietors,4603.2794,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2046,rent_owner,1767.4711,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2046,rent_tenant,438.7989,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2046,scorp,2282.1947,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2046,dividends_c,2478.5701,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2046,dividends_gov,15.9997,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2046,retained_c,1979.1207,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2046,corp_tax_federal,850.3497,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2046,corp_tax_state,351.3694,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2046,corp_tax_foreign,30.7849,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2046,interest,1783.0005,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2046,production_tax_federal,790.9440,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2046,production_tax_state,4124.4488,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2046,subsidies,-270.3818,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2046,other,519.9719,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2046,national_income,56693.3394,sum of the components,projected,total
+2046,supplements,6353.9478,sum of the four employer components,projected,total
+2046,rent,2206.2699,rent_owner + rent_tenant,projected,total
+2046,corp_tax,1232.5039,sum of the three corporate tax components,projected,total
+2046,production_tax_net,4645.0110,the two production tax components plus subsidies,projected,total
+2046,corp_profits,7988.3892,S and C corporation profits and corporate taxes,projected,total
+2047,wages,29629.1253,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2047,employer_health,2488.2946,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2047,employer_pension,1681.3416,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2047,employer_other_insurance,264.5981,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2047,employer_payroll_tax,2149.8535,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2047,proprietors,4770.0101,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2047,rent_owner,1831.4889,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2047,rent_tenant,454.6921,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2047,scorp,2364.8558,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2047,dividends_c,2568.3439,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2047,dividends_gov,16.5792,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2047,retained_c,2050.8416,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2047,corp_tax_federal,881.1122,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2047,corp_tax_state,364.0960,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2047,corp_tax_foreign,31.8999,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2047,interest,1846.3182,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2047,production_tax_federal,819.5575,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2047,production_tax_state,4273.8364,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2047,subsidies,-280.1751,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2047,other,538.8052,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2047,national_income,58745.4751,sum of the components,projected,total
+2047,supplements,6584.0878,sum of the four employer components,projected,total
+2047,rent,2286.1810,rent_owner + rent_tenant,projected,total
+2047,corp_tax,1277.1081,sum of the three corporate tax components,projected,total
+2047,production_tax_net,4813.2188,the two production tax components plus subsidies,projected,total
+2047,corp_profits,8277.7286,S and C corporation profits and corporate taxes,projected,total
+2048,wages,30697.2553,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2048,employer_health,2577.9976,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2048,employer_pension,1741.9540,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2048,employer_other_insurance,274.1368,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2048,employer_payroll_tax,2227.3557,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2048,proprietors,4941.9690,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2048,rent_owner,1897.5140,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2048,rent_tenant,471.0838,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2048,scorp,2450.1089,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2048,dividends_c,2660.9327,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2048,dividends_gov,17.1769,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2048,retained_c,2124.8129,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2048,corp_tax_federal,912.8379,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2048,corp_tax_state,377.2216,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2048,corp_tax_foreign,33.0499,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2048,interest,1912.4419,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2048,production_tax_federal,849.0667,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2048,production_tax_state,4427.9082,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2048,subsidies,-290.2754,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2048,other,558.2292,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2048,national_income,60862.7776,sum of the components,projected,total
+2048,supplements,6821.4441,sum of the four employer components,projected,total
+2048,rent,2368.5978,rent_owner + rent_tenant,projected,total
+2048,corp_tax,1323.1094,sum of the three corporate tax components,projected,total
+2048,production_tax_net,4986.6996,the two production tax components plus subsidies,projected,total
+2048,corp_profits,8576.1407,S and C corporation profits and corporate taxes,projected,total
+2049,wages,31798.6728,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2049,employer_health,2670.4962,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2049,employer_pension,1804.4553,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2049,employer_other_insurance,283.9729,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2049,employer_payroll_tax,2307.2732,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2049,proprietors,5119.2869,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2049,rent_owner,1965.5968,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2049,rent_tenant,487.9863,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2049,scorp,2538.0188,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2049,dividends_c,2756.4070,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2049,dividends_gov,17.7932,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2049,retained_c,2201.1097,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2049,corp_tax_federal,945.5319,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2049,corp_tax_state,390.7564,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2049,corp_tax_foreign,34.2357,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2049,interest,1981.0603,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2049,production_tax_federal,879.4768,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2049,production_tax_state,4586.7815,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2049,subsidies,-300.6904,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2049,other,578.2584,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2049,national_income,63046.4796,sum of the components,projected,total
+2049,supplements,7066.1976,sum of the four employer components,projected,total
+2049,rent,2453.5831,rent_owner + rent_tenant,projected,total
+2049,corp_tax,1370.5240,sum of the three corporate tax components,projected,total
+2049,production_tax_net,5165.5679,the two production tax components plus subsidies,projected,total
+2049,corp_profits,8883.8527,S and C corporation profits and corporate taxes,projected,total
+2050,wages,32931.6595,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2050,employer_health,2765.6460,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2050,employer_pension,1868.7480,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2050,employer_other_insurance,294.0908,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2050,employer_payroll_tax,2389.4814,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2050,proprietors,5301.6870,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2050,rent_owner,2035.6311,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2050,rent_tenant,505.3732,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2050,scorp,2628.4484,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2050,dividends_c,2854.6177,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2050,dividends_gov,18.4272,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2050,retained_c,2279.5789,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2050,corp_tax_federal,979.1775,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2050,corp_tax_state,404.6790,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2050,corp_tax_foreign,35.4555,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2050,interest,2052.5810,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2050,production_tax_federal,910.7719,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2050,production_tax_state,4750.2085,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2050,subsidies,-311.4040,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2050,other,598.8618,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2050,national_income,65293.7206,sum of the components,projected,total
+2050,supplements,7317.9662,sum of the four employer components,projected,total
+2050,rent,2541.0043,rent_owner + rent_tenant,projected,total
+2050,corp_tax,1419.3121,sum of the three corporate tax components,projected,total
+2050,production_tax_net,5349.5764,the two production tax components plus subsidies,projected,total
+2050,corp_profits,9200.3844,S and C corporation profits and corporate taxes,projected,total
+2051,wages,34099.0868,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2051,employer_health,2863.6881,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2051,employer_pension,1934.9951,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2051,employer_other_insurance,304.5163,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2051,employer_payroll_tax,2474.1885,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2051,proprietors,5489.6318,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2051,rent_owner,2107.7942,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2051,rent_tenant,523.2887,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2051,scorp,2721.6269,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2051,dividends_c,2955.8139,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2051,dividends_gov,19.0805,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2051,retained_c,2360.4227,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2051,corp_tax_federal,1013.8567,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2051,corp_tax_state,419.0249,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2051,corp_tax_foreign,36.7124,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2051,interest,2127.2825,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2051,production_tax_federal,943.0284,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2051,production_tax_state,4918.6034,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2051,subsidies,-322.4433,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2051,other,620.0914,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2051,national_income,67610.2900,sum of the components,projected,total
+2051,supplements,7577.3881,sum of the four employer components,projected,total
+2051,rent,2631.0829,rent_owner + rent_tenant,projected,total
+2051,corp_tax,1469.5940,sum of the three corporate tax components,projected,total
+2051,production_tax_net,5539.1885,the two production tax components plus subsidies,projected,total
+2051,corp_profits,9526.5380,S and C corporation profits and corporate taxes,projected,total
+2052,wages,35303.4666,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2052,employer_health,2964.8336,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2052,employer_pension,2003.3391,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2052,employer_other_insurance,315.2718,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2052,employer_payroll_tax,2561.5768,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2052,proprietors,5683.5256,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2052,rent_owner,2182.2415,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2052,rent_tenant,541.7713,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2052,scorp,2817.7547,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2052,dividends_c,3060.2133,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2052,dividends_gov,19.7544,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2052,retained_c,2443.8084,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2052,corp_tax_federal,1049.6505,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2052,corp_tax_state,433.8248,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2052,corp_tax_foreign,38.0091,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2052,interest,2205.4268,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2052,production_tax_federal,976.3216,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2052,production_tax_state,5092.3285,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2052,subsidies,-333.8320,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2052,other,641.9931,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2052,national_income,70001.2797,sum of the components,projected,total
+2052,supplements,7845.0214,sum of the four employer components,projected,total
+2052,rent,2724.0127,rent_owner + rent_tenant,projected,total
+2052,corp_tax,1521.4845,sum of the three corporate tax components,projected,total
+2052,production_tax_net,5734.8181,the two production tax components plus subsidies,projected,total
+2052,corp_profits,9863.0153,S and C corporation profits and corporate taxes,projected,total
+2053,wages,36548.2668,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2053,employer_health,3069.3736,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2053,employer_pension,2073.9769,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2053,employer_other_insurance,326.3883,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2053,employer_payroll_tax,2651.8980,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2053,proprietors,5883.9268,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2053,rent_owner,2259.1873,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2053,rent_tenant,560.8741,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2053,scorp,2917.1088,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2053,dividends_c,3168.1164,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2053,dividends_gov,20.4509,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2053,retained_c,2529.9905,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2053,corp_tax_federal,1086.6477,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2053,corp_tax_state,449.1215,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2053,corp_tax_foreign,39.3493,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2053,interest,2286.8242,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2053,production_tax_federal,1010.7342,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2053,production_tax_state,5271.8840,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2053,subsidies,-345.6029,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2053,other,664.6297,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2053,national_income,72473.1463,sum of the components,projected,total
+2053,supplements,8121.6369,sum of the four employer components,projected,total
+2053,rent,2820.0614,rent_owner + rent_tenant,projected,total
+2053,corp_tax,1575.1186,sum of the three corporate tax components,projected,total
+2053,production_tax_net,5937.0153,the two production tax components plus subsidies,projected,total
+2053,corp_profits,10210.7852,S and C corporation profits and corporate taxes,projected,total
+2054,wages,37835.1313,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2054,employer_health,3177.4463,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2054,employer_pension,2147.0016,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2054,employer_other_insurance,337.8805,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2054,employer_payroll_tax,2745.2714,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2054,proprietors,6091.0998,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2054,rent_owner,2338.7333,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2054,rent_tenant,580.6225,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2054,scorp,3019.8202,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2054,dividends_c,3279.6658,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2054,dividends_gov,21.1710,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2054,retained_c,2619.0743,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2054,corp_tax_federal,1124.9058,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2054,corp_tax_state,464.9351,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2054,corp_tax_foreign,40.7348,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2054,interest,2372.1801,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2054,production_tax_federal,1046.3196,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2054,production_tax_state,5457.5070,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2054,subsidies,-357.7716,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2054,other,688.0314,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2054,national_income,75029.7600,sum of the components,projected,total
+2054,supplements,8407.5997,sum of the four employer components,projected,total
+2054,rent,2919.3558,rent_owner + rent_tenant,projected,total
+2054,corp_tax,1630.5757,sum of the three corporate tax components,projected,total
+2054,production_tax_net,6146.0550,the two production tax components plus subsidies,projected,total
+2054,corp_profits,10570.3070,S and C corporation profits and corporate taxes,projected,total
+2055,wages,39166.9279,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2055,employer_health,3289.2924,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2055,employer_pension,2222.5761,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2055,employer_other_insurance,349.7738,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2055,employer_payroll_tax,2841.9049,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2055,proprietors,6305.5065,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2055,rent_owner,2421.0567,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2055,rent_tenant,601.0604,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2055,scorp,3126.1178,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2055,dividends_c,3395.1100,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2055,dividends_gov,21.9162,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2055,retained_c,2711.2599,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2055,corp_tax_federal,1164.5083,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2055,corp_tax_state,481.3008,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2055,corp_tax_foreign,42.1687,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2055,interest,2460.6879,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2055,production_tax_federal,1083.1554,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2055,production_tax_state,5649.6113,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2055,subsidies,-370.3652,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2055,other,712.2501,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2055,national_income,77675.8200,sum of the components,projected,total
+2055,supplements,8703.5472,sum of the four employer components,projected,total
+2055,rent,3022.1171,rent_owner + rent_tenant,projected,total
+2055,corp_tax,1687.9777,sum of the three corporate tax components,projected,total
+2055,production_tax_net,6362.4015,the two production tax components plus subsidies,projected,total
+2055,corp_profits,10942.3818,S and C corporation profits and corporate taxes,projected,total
+2056,wages,40546.3871,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2056,employer_health,3405.1413,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2056,employer_pension,2300.8552,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2056,employer_other_insurance,362.0929,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2056,employer_payroll_tax,2941.9968,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2056,proprietors,6527.5865,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2056,rent_owner,2506.3263,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2056,rent_tenant,622.2298,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2056,scorp,3236.2197,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2056,dividends_c,3514.6858,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2056,dividends_gov,22.6881,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2056,retained_c,2806.7505,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2056,corp_tax_federal,1205.5223,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2056,corp_tax_state,498.2522,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2056,corp_tax_foreign,43.6538,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2056,interest,2552.5367,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2056,production_tax_federal,1121.3041,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2056,production_tax_state,5848.5906,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2056,subsidies,-383.4094,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2056,other,737.3355,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2056,national_income,80416.7458,sum of the components,projected,total
+2056,supplements,9010.0862,sum of the four employer components,projected,total
+2056,rent,3128.5561,rent_owner + rent_tenant,projected,total
+2056,corp_tax,1747.4283,sum of the three corporate tax components,projected,total
+2056,production_tax_net,6586.4853,the two production tax components plus subsidies,projected,total
+2056,corp_profits,11327.7725,S and C corporation profits and corporate taxes,projected,total
+2057,wages,41974.4308,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2057,employer_health,3525.0703,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2057,employer_pension,2381.8913,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2057,employer_other_insurance,374.8458,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2057,employer_payroll_tax,3045.6139,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2057,proprietors,6757.4881,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2057,rent_owner,2594.5991,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2057,rent_tenant,644.1447,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2057,scorp,3350.1994,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2057,dividends_c,3638.4730,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2057,dividends_gov,23.4872,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2057,retained_c,2905.6043,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2057,corp_tax_federal,1247.9808,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2057,corp_tax_state,515.8006,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2057,corp_tax_foreign,45.1913,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2057,interest,2642.4370,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2057,production_tax_federal,1160.7965,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2057,production_tax_state,6054.5780,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2057,subsidies,-396.9131,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2057,other,763.3045,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2057,national_income,83249.0235,sum of the components,projected,total
+2057,supplements,9327.4214,sum of the four employer components,projected,total
+2057,rent,3238.7438,rent_owner + rent_tenant,projected,total
+2057,corp_tax,1808.9727,sum of the three corporate tax components,projected,total
+2057,production_tax_net,6818.4613,the two production tax components plus subsidies,projected,total
+2057,corp_profits,11726.7366,S and C corporation profits and corporate taxes,projected,total
+2058,wages,43452.7703,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2058,employer_health,3649.2233,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2058,employer_pension,2465.7815,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2058,employer_other_insurance,388.0479,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2058,employer_payroll_tax,3152.8805,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2058,proprietors,6995.4868,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2058,rent_owner,2685.9809,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2058,rent_tenant,666.8315,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2058,scorp,3468.1934,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2058,dividends_c,3766.6201,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2058,dividends_gov,24.3144,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2058,retained_c,3007.9397,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2058,corp_tax_federal,1291.9346,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2058,corp_tax_state,533.9671,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2058,corp_tax_foreign,46.7830,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2058,interest,2735.5037,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2058,production_tax_federal,1201.6797,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2058,production_tax_state,6267.8202,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2058,subsidies,-410.8924,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2058,other,790.1880,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2058,national_income,86181.0542,sum of the components,projected,total
+2058,supplements,9655.9332,sum of the four employer components,projected,total
+2058,rent,3352.8124,rent_owner + rent_tenant,projected,total
+2058,corp_tax,1872.6848,sum of the three corporate tax components,projected,total
+2058,production_tax_net,7058.6075,the two production tax components plus subsidies,projected,total
+2058,corp_profits,12139.7523,S and C corporation profits and corporate taxes,projected,total
+2059,wages,44983.1769,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2059,employer_health,3777.7490,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2059,employer_pension,2552.6264,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2059,employer_other_insurance,401.7149,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2059,employer_payroll_tax,3263.9249,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2059,proprietors,7241.8678,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2059,rent_owner,2780.5812,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2059,rent_tenant,690.3173,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2059,scorp,3590.3432,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2059,dividends_c,3899.2804,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2059,dividends_gov,25.1707,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2059,retained_c,3113.8793,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2059,corp_tax_federal,1337.4366,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2059,corp_tax_state,552.7735,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2059,corp_tax_foreign,48.4307,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2059,interest,2831.8481,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2059,production_tax_federal,1244.0029,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2059,production_tax_state,6488.5728,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2059,subsidies,-425.3640,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2059,other,818.0185,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2059,national_income,89216.3509,sum of the components,projected,total
+2059,supplements,9996.0151,sum of the four employer components,projected,total
+2059,rent,3470.8984,rent_owner + rent_tenant,projected,total
+2059,corp_tax,1938.6407,sum of the three corporate tax components,projected,total
+2059,production_tax_net,7307.2117,the two production tax components plus subsidies,projected,total
+2059,corp_profits,12567.3143,S and C corporation profits and corporate taxes,projected,total
+2060,wages,46567.4844,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2060,employer_health,3910.8013,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2060,employer_pension,2642.5299,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2060,employer_other_insurance,415.8633,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2060,employer_payroll_tax,3378.8804,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2060,proprietors,7496.9264,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2060,rent_owner,2878.5132,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2060,rent_tenant,714.6303,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2060,scorp,3716.7951,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2060,dividends_c,4036.6131,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2060,dividends_gov,26.0573,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2060,retained_c,3223.5501,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2060,corp_tax_federal,1384.5411,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2060,corp_tax_state,572.2421,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2060,corp_tax_foreign,50.1364,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2060,interest,2931.5858,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2060,production_tax_federal,1287.8167,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2060,production_tax_state,6717.1004,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2060,subsidies,-440.3453,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2060,other,846.8291,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2060,national_income,92358.5508,sum of the components,projected,total
+2060,supplements,10348.0748,sum of the four employer components,projected,total
+2060,rent,3593.1435,rent_owner + rent_tenant,projected,total
+2060,corp_tax,2006.9196,sum of the three corporate tax components,projected,total
+2060,production_tax_net,7564.5717,the two production tax components plus subsidies,projected,total
+2060,corp_profits,13009.9352,S and C corporation profits and corporate taxes,projected,total
+2061,wages,48207.5912,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2061,employer_health,4048.5397,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2061,employer_pension,2735.5998,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2061,employer_other_insurance,430.5100,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2061,employer_payroll_tax,3497.8845,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2061,proprietors,7760.9682,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2061,rent_owner,2979.8945,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2061,rent_tenant,739.7995,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2061,scorp,3847.7006,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2061,dividends_c,4178.7826,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2061,dividends_gov,26.9750,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2061,retained_c,3337.0836,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2061,corp_tax_federal,1433.3046,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2061,corp_tax_state,592.3965,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2061,corp_tax_foreign,51.9022,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2061,interest,3034.8362,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2061,production_tax_federal,1333.1736,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2061,production_tax_state,6953.6766,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2061,subsidies,-455.8543,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2061,other,876.6544,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2061,national_income,95611.4189,sum of the components,projected,total
+2061,supplements,10712.5340,sum of the four employer components,projected,total
+2061,rent,3719.6940,rent_owner + rent_tenant,projected,total
+2061,corp_tax,2077.6034,sum of the three corporate tax components,projected,total
+2061,production_tax_net,7830.9959,the two production tax components plus subsidies,projected,total
+2061,corp_profits,13468.1451,S and C corporation profits and corporate taxes,projected,total
+2062,wages,49905.4625,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2062,employer_health,4191.1293,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2062,employer_pension,2831.9476,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2062,employer_other_insurance,445.6726,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2062,employer_payroll_tax,3621.0800,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2062,proprietors,8034.3095,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2062,rent_owner,3084.8463,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2062,rent_tenant,765.8553,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2062,scorp,3983.2166,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2062,dividends_c,4325.9593,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2062,dividends_gov,27.9251,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2062,retained_c,3454.6156,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2062,corp_tax_federal,1483.7856,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2062,corp_tax_state,613.2607,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2062,corp_tax_foreign,53.7302,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2062,interest,3141.7232,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2062,production_tax_federal,1380.1279,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2062,production_tax_state,7198.5851,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2062,subsidies,-471.9095,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2062,other,907.5302,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2062,national_income,98978.8531,sum of the components,projected,total
+2062,supplements,11089.8294,sum of the four employer components,projected,total
+2062,rent,3850.7016,rent_owner + rent_tenant,projected,total
+2062,corp_tax,2150.7765,sum of the three corporate tax components,projected,total
+2062,production_tax_net,8106.8036,the two production tax components plus subsidies,projected,total
+2062,corp_profits,13942.4931,S and C corporation profits and corporate taxes,projected,total
+2063,wages,51663.1329,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2063,employer_health,4338.7408,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2063,employer_pension,2931.6888,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2063,employer_other_insurance,461.3692,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2063,employer_payroll_tax,3748.6144,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2063,proprietors,8317.2779,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2063,rent_owner,3193.4946,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2063,rent_tenant,792.8287,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2063,scorp,4123.5055,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2063,dividends_c,4478.3196,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2063,dividends_gov,28.9086,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2063,retained_c,3576.2872,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2063,corp_tax_federal,1536.0446,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2063,corp_tax_state,634.8598,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2063,corp_tax_foreign,55.6226,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2063,interest,3252.3747,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2063,production_tax_federal,1428.7360,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2063,production_tax_state,7452.1193,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2063,subsidies,-488.5301,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2063,other,939.4934,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2063,national_income,102464.8883,sum of the components,projected,total
+2063,supplements,11480.4132,sum of the four employer components,projected,total
+2063,rent,3986.3233,rent_owner + rent_tenant,projected,total
+2063,corp_tax,2226.5269,sum of the three corporate tax components,projected,total
+2063,production_tax_net,8392.3252,the two production tax components plus subsidies,projected,total
+2063,corp_profits,14433.5477,S and C corporation profits and corporate taxes,projected,total
+2064,wages,53482.7085,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2064,employer_health,4491.5513,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2064,employer_pension,3034.9428,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2064,employer_other_insurance,477.6186,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2064,employer_payroll_tax,3880.6407,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2064,proprietors,8610.2124,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2064,rent_owner,3305.9695,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2064,rent_tenant,820.7521,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2064,scorp,4268.7353,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2064,dividends_c,4636.0460,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2064,dividends_gov,29.9267,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2064,retained_c,3702.2440,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2064,corp_tax_federal,1590.1440,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2064,corp_tax_state,657.2195,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2064,corp_tax_foreign,57.5816,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2064,interest,3366.9233,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2064,production_tax_federal,1479.0561,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2064,production_tax_state,7714.5829,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2064,subsidies,-505.7362,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2064,other,972.5823,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2064,national_income,106073.7017,sum of the components,projected,total
+2064,supplements,11884.7534,sum of the four employer components,projected,total
+2064,rent,4126.7216,rent_owner + rent_tenant,projected,total
+2064,corp_tax,2304.9452,sum of the three corporate tax components,projected,total
+2064,production_tax_net,8687.9029,the two production tax components plus subsidies,projected,total
+2064,corp_profits,14941.8973,S and C corporation profits and corporate taxes,projected,total
+2065,wages,55366.3694,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2065,employer_health,4649.7437,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2065,employer_pension,3141.8335,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2065,employer_other_insurance,494.4403,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2065,employer_payroll_tax,4017.3168,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2065,proprietors,8913.4641,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2065,rent_owner,3422.4058,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2065,rent_tenant,849.6590,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2065,scorp,4419.0802,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2065,dividends_c,4799.3276,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2065,dividends_gov,30.9808,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2065,retained_c,3832.6371,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2065,corp_tax_federal,1646.1489,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2065,corp_tax_state,680.3668,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2065,corp_tax_foreign,59.6096,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2065,interest,3485.5063,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2065,production_tax_federal,1531.1485,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2065,production_tax_state,7986.2905,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2065,subsidies,-523.5482,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2065,other,1006.8367,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2065,national_income,109809.6174,sum of the components,projected,total
+2065,supplements,12303.3344,sum of the four employer components,projected,total
+2065,rent,4272.0648,rent_owner + rent_tenant,projected,total
+2065,corp_tax,2386.1253,sum of the three corporate tax components,projected,total
+2065,production_tax_net,8993.8908,the two production tax components plus subsidies,projected,total
+2065,corp_profits,15468.1509,S and C corporation profits and corporate taxes,projected,total
+2066,wages,57316.3730,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2066,employer_health,4813.5077,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2066,employer_pension,3252.4889,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2066,employer_other_insurance,511.8545,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2066,employer_payroll_tax,4158.8067,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2066,proprietors,9227.3963,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2066,rent_owner,3542.9429,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2066,rent_tenant,879.5840,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2066,scorp,4574.7202,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2066,dividends_c,4968.3599,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2066,dividends_gov,32.0719,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2066,retained_c,3967.6225,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2066,corp_tax_federal,1704.1263,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2066,corp_tax_state,704.3293,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2066,corp_tax_foreign,61.7091,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2066,interest,3608.2659,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2066,production_tax_federal,1585.0755,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2066,production_tax_state,8267.5677,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2066,subsidies,-541.9876,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2066,other,1042.2975,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2066,national_income,113677.1122,sum of the components,projected,total
+2066,supplements,12736.6578,sum of the four employer components,projected,total
+2066,rent,4422.5269,rent_owner + rent_tenant,projected,total
+2066,corp_tax,2470.1647,sum of the three corporate tax components,projected,total
+2066,production_tax_net,9310.6557,the two production tax components plus subsidies,projected,total
+2066,corp_profits,16012.9392,S and C corporation profits and corporate taxes,projected,total
+2067,wages,59335.0556,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2067,employer_health,4983.0394,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2067,employer_pension,3367.0416,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2067,employer_other_insurance,529.8820,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2067,employer_payroll_tax,4305.2799,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2067,proprietors,9552.3852,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2067,rent_owner,3667.7253,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2067,rent_tenant,910.5630,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2067,scorp,4735.8418,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2067,dividends_c,5143.3455,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2067,dividends_gov,33.2015,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2067,retained_c,4107.3622,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2067,corp_tax_federal,1764.1456,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2067,corp_tax_state,729.1358,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2067,corp_tax_foreign,63.8825,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2067,interest,3735.3490,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2067,production_tax_federal,1640.9019,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2067,production_tax_state,8558.7514,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2067,subsidies,-561.0764,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2067,other,1079.0072,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2067,national_income,117680.8201,sum of the components,projected,total
+2067,supplements,13185.2429,sum of the four employer components,projected,total
+2067,rent,4578.2883,rent_owner + rent_tenant,projected,total
+2067,corp_tax,2557.1639,sum of the three corporate tax components,projected,total
+2067,production_tax_net,9638.5769,the two production tax components plus subsidies,projected,total
+2067,corp_profits,16576.9149,S and C corporation profits and corporate taxes,projected,total
+2068,wages,61424.8363,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2068,employer_health,5158.5421,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2068,employer_pension,3485.6288,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2068,employer_other_insurance,548.5445,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2068,employer_payroll_tax,4456.9118,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2068,proprietors,9888.8202,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2068,rent_owner,3796.9026,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2068,rent_tenant,942.6330,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2068,scorp,4902.6382,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2068,dividends_c,5324.4941,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2068,dividends_gov,34.3708,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2068,retained_c,4252.0235,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2068,corp_tax_federal,1826.2788,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2068,corp_tax_state,754.8160,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2068,corp_tax_foreign,66.1324,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2068,interest,3866.9080,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2068,production_tax_federal,1698.6945,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2068,production_tax_state,8860.1907,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2068,subsidies,-580.8375,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2068,other,1117.0098,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2068,national_income,121825.5385,sum of the components,projected,total
+2068,supplements,13649.6272,sum of the four employer components,projected,total
+2068,rent,4739.5356,rent_owner + rent_tenant,projected,total
+2068,corp_tax,2647.2272,sum of the three corporate tax components,projected,total
+2068,production_tax_net,9978.0476,the two production tax components plus subsidies,projected,total
+2068,corp_profits,17160.7539,S and C corporation profits and corporate taxes,projected,total
+2069,wages,63588.2190,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2069,employer_health,5340.2260,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2069,employer_pension,3608.3926,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2069,employer_other_insurance,567.8642,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2069,employer_payroll_tax,4613.8843,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2069,proprietors,10237.1044,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2069,rent_owner,3930.6295,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2069,rent_tenant,975.8325,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2069,scorp,5075.3091,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2069,dividends_c,5512.0228,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2069,dividends_gov,35.5814,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2069,retained_c,4401.7798,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2069,corp_tax_federal,1890.6004,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2069,corp_tax_state,781.4006,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2069,corp_tax_foreign,68.4616,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2069,interest,4003.1005,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2069,production_tax_federal,1758.5225,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2069,production_tax_state,9172.2466,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2069,subsidies,-601.2946,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2069,other,1156.3509,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2069,national_income,126116.2340,sum of the components,projected,total
+2069,supplements,14130.3670,sum of the four employer components,projected,total
+2069,rent,4906.4620,rent_owner + rent_tenant,projected,total
+2069,corp_tax,2740.4625,sum of the three corporate tax components,projected,total
+2069,production_tax_net,10329.4745,the two production tax components plus subsidies,projected,total
+2069,corp_profits,17765.1556,S and C corporation profits and corporate taxes,projected,total
+2070,wages,65827.7961,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2070,employer_health,5528.3087,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2070,employer_pension,3735.4802,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2070,employer_other_insurance,587.8644,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2070,employer_payroll_tax,4776.3853,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2070,proprietors,10597.6552,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2070,rent_owner,4069.0663,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2070,rent_tenant,1010.2013,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2070,scorp,5254.0615,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2070,dividends_c,5706.1563,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2070,dividends_gov,36.8345,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2070,retained_c,4556.8105,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2070,corp_tax_federal,1957.1873,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2070,corp_tax_state,808.9215,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2070,corp_tax_foreign,70.8728,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2070,interest,4144.0897,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2070,production_tax_federal,1820.4576,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2070,production_tax_state,9495.2931,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2070,subsidies,-622.4722,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2070,other,1197.0776,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2070,national_income,130558.0478,sum of the components,projected,total
+2070,supplements,14628.0386,sum of the four employer components,projected,total
+2070,rent,5079.2676,rent_owner + rent_tenant,projected,total
+2070,corp_tax,2836.9816,sum of the three corporate tax components,projected,total
+2070,production_tax_net,10693.2786,the two production tax components plus subsidies,projected,total
+2070,corp_profits,18390.8444,S and C corporation profits and corporate taxes,projected,total
+2071,wages,68146.2511,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2071,employer_health,5723.0157,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2071,employer_pension,3867.0438,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2071,employer_other_insurance,608.5690,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2071,employer_payroll_tax,4944.6096,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2071,proprietors,10970.9047,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2071,rent_owner,4212.3788,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2071,rent_tenant,1045.7806,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2071,scorp,5439.1095,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2071,dividends_c,5907.1271,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2071,dividends_gov,38.1318,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2071,retained_c,4717.3013,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2071,corp_tax_federal,2026.1194,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2071,corp_tax_state,837.4117,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2071,corp_tax_foreign,73.3690,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2071,interest,4290.0445,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2071,production_tax_federal,1884.5742,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2071,production_tax_state,9829.7173,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2071,subsidies,-644.3956,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2071,other,1239.2387,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2071,national_income,135156.3022,sum of the components,projected,total
+2071,supplements,15143.2381,sum of the four employer components,projected,total
+2071,rent,5258.1594,rent_owner + rent_tenant,projected,total
+2071,corp_tax,2936.9001,sum of the three corporate tax components,projected,total
+2071,production_tax_net,11069.8958,the two production tax components plus subsidies,projected,total
+2071,corp_profits,19038.5699,S and C corporation profits and corporate taxes,projected,total
+2072,wages,70546.3620,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2072,employer_health,5924.5804,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2072,employer_pension,4003.2411,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2072,employer_other_insurance,630.0028,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2072,employer_payroll_tax,5118.7587,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2072,proprietors,11357.2999,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2072,rent_owner,4360.7388,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2072,rent_tenant,1082.6130,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2072,scorp,5630.6750,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2072,dividends_c,6115.1761,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2072,dividends_gov,39.4749,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2072,retained_c,4883.4447,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2072,corp_tax_federal,2097.4794,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2072,corp_tax_state,866.9054,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2072,corp_tax_foreign,75.9530,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2072,interest,4441.1399,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2072,production_tax_federal,1950.9489,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2072,production_tax_state,10175.9200,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2072,subsidies,-667.0913,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2072,other,1282.8846,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2072,national_income,139916.5072,sum of the components,projected,total
+2072,supplements,15676.5829,sum of the four employer components,projected,total
+2072,rent,5443.3518,rent_owner + rent_tenant,projected,total
+2072,corp_tax,3040.3377,sum of the three corporate tax components,projected,total
+2072,production_tax_net,11459.7776,the two production tax components plus subsidies,projected,total
+2072,corp_profits,19709.1084,S and C corporation profits and corporate taxes,projected,total
+2073,wages,73031.0049,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2073,employer_health,6133.2441,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2073,employer_pension,4144.2353,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2073,employer_other_insurance,652.1915,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2073,employer_payroll_tax,5299.0414,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2073,proprietors,11757.3040,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2073,rent_owner,4514.3240,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2073,rent_tenant,1120.7427,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2073,scorp,5828.9874,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2073,dividends_c,6330.5526,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2073,dividends_gov,40.8652,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2073,retained_c,5055.4396,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2073,corp_tax_federal,2171.3526,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2073,corp_tax_state,897.4378,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2073,corp_tax_foreign,78.6281,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2073,interest,4597.5568,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2073,production_tax_federal,2019.6613,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2073,production_tax_state,10534.3159,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2073,subsidies,-690.5862,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2073,other,1328.0678,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2073,national_income,144844.3666,sum of the components,projected,total
+2073,supplements,16228.7122,sum of the four employer components,projected,total
+2073,rent,5635.0667,rent_owner + rent_tenant,projected,total
+2073,corp_tax,3147.4184,sum of the three corporate tax components,projected,total
+2073,production_tax_net,11863.3909,the two production tax components plus subsidies,projected,total
+2073,corp_profits,20403.2632,S and C corporation profits and corporate taxes,projected,total
+2074,wages,75603.1569,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2074,employer_health,6349.2569,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2074,employer_pension,4290.1952,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2074,employer_other_insurance,675.1616,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2074,employer_payroll_tax,5485.6736,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2074,proprietors,12171.3963,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2074,rent_owner,4673.3185,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2074,rent_tenant,1160.2152,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2074,scorp,6034.2843,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2074,dividends_c,6553.5147,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2074,dividends_gov,42.3044,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2074,retained_c,5233.4922,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2074,corp_tax_federal,2247.8276,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2074,corp_tax_state,929.0455,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2074,corp_tax_foreign,81.3974,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2074,interest,4759.4828,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2074,production_tax_federal,2090.7937,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2074,production_tax_state,10905.3345,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2074,subsidies,-714.9087,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2074,other,1374.8424,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2074,national_income,149945.7851,sum of the components,projected,total
+2074,supplements,16800.2874,sum of the four employer components,projected,total
+2074,rent,5833.5337,rent_owner + rent_tenant,projected,total
+2074,corp_tax,3258.2705,sum of the three corporate tax components,projected,total
+2074,production_tax_net,12281.2195,the two production tax components plus subsidies,projected,total
+2074,corp_profits,21121.8661,S and C corporation profits and corporate taxes,projected,total
+2075,wages,78265.9001,2025 ratio 0.99815 times Macro-Projections gdp_wages,projected,component
+2075,employer_health,6572.8778,2025 ratio 0.37053 times Macro-Projections gdp_supplements,projected,component
+2075,employer_pension,4441.2959,2025 ratio 0.25037 times Macro-Projections gdp_supplements,projected,component
+2075,employer_other_insurance,698.9408,2025 ratio 0.03940 times Macro-Projections gdp_supplements,projected,component
+2075,employer_payroll_tax,5678.8791,2025 ratio 0.32014 times Macro-Projections gdp_supplements,projected,component
+2075,proprietors,12600.0728,2025 ratio 0.94987 times Macro-Projections gdp_proprietors,projected,component
+2075,rent_owner,4837.9128,2025 ratio 0.81347 times Macro-Projections gdp_rent,projected,component
+2075,rent_tenant,1201.0780,2025 ratio 0.20196 times Macro-Projections gdp_rent,projected,component
+2075,scorp,6246.8118,2025 ratio 0.28806 times Macro-Projections gdp_corp,projected,component
+2075,dividends_c,6784.3295,2025 ratio 0.53869 times Macro-Projections gdp_div,projected,component
+2075,dividends_gov,43.7944,2025 ratio 0.00348 times Macro-Projections gdp_div,projected,component
+2075,retained_c,5417.8158,"corporate profits at their 2025 ratio to gdp_corp (1.0083) times gdp_corp, less the other corporate components",projected,component
+2075,corp_tax_federal,2326.9961,2025 ratio 1.01409 times Macro-Projections rev_corp_cy,projected,component
+2075,corp_tax_state,961.7665,2025 ratio 0.04435 times Macro-Projections gdp_corp,projected,component
+2075,corp_tax_foreign,84.2642,2025 ratio 0.00389 times Macro-Projections gdp_corp,projected,component
+2075,interest,4927.1118,2025 ratio 0.30143 times Macro-Projections gdp_interest,projected,component
+2075,production_tax_federal,2164.4315,2025 ratio 1.04219 times Macro-Projections rev_excise_customs_cy,projected,component
+2075,production_tax_state,11289.4204,2025 ratio 0.06060 times Macro-Projections gdp,projected,component
+2075,subsidies,-740.0877,2025 ratio -0.00397 times Macro-Projections gdp,projected,component
+2075,other,1423.2643,2025 ratio 0.00764 times Macro-Projections gdp,projected,component
+2075,national_income,155226.8757,sum of the components,projected,total
+2075,supplements,17391.9936,sum of the four employer components,projected,total
+2075,rent,6038.9908,rent_owner + rent_tenant,projected,total
+2075,corp_tax,3373.0268,sum of the three corporate tax components,projected,total
+2075,production_tax_net,12713.7641,the two production tax components plus subsidies,projected,total
+2075,corp_profits,21865.7782,S and C corporation profits and corporate taxes,projected,total
