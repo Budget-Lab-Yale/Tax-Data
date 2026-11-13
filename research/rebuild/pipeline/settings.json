@@ -2342,6 +2342,7 @@
     "amounts": "switch_amounts.csv",
     "as_ownership": "as_ownership.csv",
     "business_split": "psz_business_split.csv",
+    "retirement_db_shares": "retirement_db_shares.csv",
     "_where": "resources/national_income/, built by resources_build/build_national_income_switches.py."
    },
    "presets": {
@@ -2491,7 +2492,8 @@
      "values": {
       "scf_accounts_mixed_standins": "Ours: 70% by the retirement accounts in the file; 30% (ownership db_share, NOT VERIFIED) by a stand-in for defined benefit claims, PSZ's for dividends, retained earnings and interest (with wages counted only above the median) and AS's for the corporate tax.",
       "psz_pension_wealth": "PSZ since 2020 (update log p. 8): all of it 60% by taxable pension distributions, 30% by wages and 10% by non-taxable distributions.",
-      "as_accounts_and_earned_income": "AS (2024, pp. 2195 and 2198; appendix pp. 12-14): defined contribution wealth by account balances, defined benefit plans by AS's earned income, with AS's defined benefit share of pension-held equity (46.5% in 2019, workbook sheet C12). APPROXIMATION: the account balances are the file's (drawn from the SCF), where AS use Forms 5498 and the SCF by income and age. PENDING: this workbook value is disputed against a direct reading of the Financial Accounts (stress/STRESS.md) and is being reconciled in loose_ends/; the as preset uses AS's workbook value until then."
+      "as_accounts_and_earned_income": "AS (2024, pp. 2195 and 2198; appendix pp. 12-14): defined contribution wealth by account balances, defined benefit plans by AS's earned income. The defined benefit part is measured by year (retirement_db_shares.csv): 20.9% of retirement-held corporate equity in 2019 (Financial Accounts), used for dividends, retained earnings and the corporate tax, and 89.4% of pension plans' interest (NIPA Tables 7.20 and 7.21), used for interest. APPROXIMATION: the account balances are the file's (drawn from the SCF), where AS use Forms 5498 and the SCF by income and age.",
+      "as_workbook_employer_plan_share": "A sensitivity, not AS's stated rule: as the value above, with 46.5% (2019) of every retirement-held asset by AS's earned income. 46.5% is the column headed 'Defined benefit' in AS's 2024 workbook, sheet C12, block 5; the sheet's formulas show it is employer plans (defined benefit and 401(k)) against IRAs (loose_ends, 13 November 2026)."
      },
      "psz": "psz_pension_wealth",
      "as": "as_accounts_and_earned_income",

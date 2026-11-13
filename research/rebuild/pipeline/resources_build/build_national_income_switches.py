@@ -1,4 +1,4 @@
-"""Builds the three tables that the national income switches read (resources/national_income/).
+"""Builds the four tables that the national income switches read (resources/national_income/).
 
 switch_amounts.csv: the yearly national amounts that a switch moves from one rule to another.
   - misreporting_wages, misreporting_proprietors: BEA's allowances for income missing from tax returns, in wages (NIPA
@@ -26,6 +26,14 @@ psz_business_split.csv: sole proprietors' share of proprietors' income in PSZ's 
   behind their Tables B2b and B2f): capital and labor income of sole proprietors (mixk_s, mixl_s) over all
   proprietors' income (mixk, mixl), all adults. The same source and method as explore/2026-11-13/national_income/
   gap_psz/GAP.md, whose extract of the sheet (tables/psz_components.csv) is read here.
+
+retirement_db_shares.csv: defined benefit plans' share of what retirement plans hold, by year, measured two ways.
+  - db_share_equity: corporate equity of private, state and local, and federal railroad defined benefit plans over
+    all retirement-held corporate equity (Financial Accounts; the retirement total is equity_ownership.csv's).
+  - db_share_interest: interest received by defined benefit plans (NIPA Table 7.21 line 11) over interest received
+    by all pension plans (NIPA Table 7.20 line 12).
+  Both were computed on 13 November 2026 in explore/2026-11-13/national_income/loose_ends/ (scripts q1_shares.py and
+  q1_nipa_interest.py, which name the series); their two output tables are read here.
 
 Usage: python3 build_national_income_switches.py <folder of extracts> <resources/national_income folder>
 The folder of extracts holds nipa_series_for_switches.csv (lines of BEA's annual flat file NipaDataA.txt, release of
@@ -127,3 +135,15 @@ with open(os.path.join(out, 'psz_business_split.csv'), 'w', newline='') as f:
     wr.writeheader()
     wr.writerows(split)
 print('psz_business_split.csv', len(split), 'rows')
+
+# 5. Defined benefit plans' share of retirement-held equity and of pension plans' interest, by year.
+with open(os.path.join(src, 'loose_ends__q1_shares_by_year.csv')) as f:
+    eq = {int(r['year']): float(r['db_share_of_retirement_equity']) for r in csv.DictReader(f)}
+with open(os.path.join(src, 'loose_ends__q1_db_share_of_pension_interest.csv')) as f:
+    it = {int(r['year']): float(r['db_share']) for r in csv.DictReader(f)}
+assert sorted(eq) == sorted(it)
+with open(os.path.join(out, 'retirement_db_shares.csv'), 'w', newline='') as f:
+    wr = csv.DictWriter(f, fieldnames=['year', 'db_share_equity', 'db_share_interest'])
+    wr.writeheader()
+    wr.writerows({'year': y, 'db_share_equity': eq[y], 'db_share_interest': it[y]} for y in sorted(eq))
+print('retirement_db_shares.csv', len(eq), 'rows')

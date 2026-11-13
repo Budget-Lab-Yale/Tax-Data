@@ -275,7 +275,10 @@ def retirement_shares(df, w, value, base):
     - psz_pension_wealth (PSZ update log page 8): all of it 60% by taxable pensions, 30% by wages, 10% by non-taxable
       pensions.
     - as_accounts_and_earned_income (AS 2024 pages 2195 and 2198): defined contribution accounts by the accounts in
-      the file, defined benefit plans by AS's earned income, with AS's defined benefit share of the year."""
+      the file, defined benefit plans by AS's earned income. The defined benefit part is the measured one of the
+      year (retirement_db_shares.csv): one share for corporate equity, another for interest-bearing assets.
+    - as_workbook_employer_plan_share: the same with the share that AS's workbook heads "defined benefit" (46.5% in
+      2019), which is employer plans against IRAs; a sensitivity."""
     legacy = base['retirement_legacy']
     if value == 'scf_accounts_mixed_standins':
         return legacy
@@ -285,12 +288,16 @@ def retirement_shares(df, w, value, base):
              + 0.1 * share(item(df, 'nontxbl_pens_dist'), w, 'non-taxable pensions'))
         return {'equity': v, 'other': v, 'equity_as': v, 'db_proxy': legacy['db_proxy'],
                 'db_proxy_as': legacy['db_proxy_as']}
-    assert value == 'as_accounts_and_earned_income', value
-    f = float(base['as_ownership']['db_share'])
+    if value == 'as_accounts_and_earned_income':
+        f_equity, f_other = base['db_shares']['db_share_equity'], base['db_shares']['db_share_interest']
+    else:
+        assert value == 'as_workbook_employer_plan_share', value
+        f_equity = f_other = float(base['as_ownership']['db_share'])
     dc = positive(item(df, 'value.dc') + item(df, 'value.db'))
     stock = dc * item(df, 'w_dc_stock_share')
-    equity = (1 - f) * share(stock, w, 'retirement stock') + f * legacy['db_proxy_as']
-    other = (1 - f) * share(dc - stock, w, 'retirement assets other than stock') + f * legacy['db_proxy_as']
+    equity = (1 - f_equity) * share(stock, w, 'retirement stock') + f_equity * legacy['db_proxy_as']
+    other = ((1 - f_other) * share(dc - stock, w, 'retirement assets other than stock')
+             + f_other * legacy['db_proxy_as'])
     return {'equity': equity, 'other': other, 'equity_as': equity, 'db_proxy': legacy['db_proxy'],
             'db_proxy_as': legacy['db_proxy_as']}
 
@@ -321,6 +328,8 @@ def year_base(df, year, C, memo, run):
     base['amounts'] = yearly_amounts(year, C)
     base['as_ownership'] = as_ownership(year)
     base['psz_sole_share'] = psz_sole_share(year)
+    t = pd.read_csv(os.path.join(NI.RES, SW['tables']['retirement_db_shares'])).set_index('year')
+    base['db_shares'] = t.loc[min(year, int(t.index.max()))].to_dict()
     base['fiscal'] = fiscal_income(df)
     base['nonprofit_as'] = NI.nonprofit_share(df, w, ctx['pay'].sum(1))
     base['forbes_records'] = item(df, 'billionaire') == 1
