@@ -2422,8 +2422,8 @@
      "corporate_tax_capital_split": "as_asset_shares",
      "tax_exempt_partners": "as_ten_percent",
      "top_tail_forbes": "none",
-     "nonprofit_and_small_items": "as_persons_and_wages",
-     "subsidies": "as_persons_and_wages",
+     "nonprofit_and_small_items": "as_transfers_with_sales_taxes",
+     "subsidies": "as_with_sales_taxes",
      "fiduciary_retained_income": "as_by_trust_income",
      "property_taxes": "as_capital_and_imputed_rent",
      "employer_health": "as_w2_groups",
@@ -2474,7 +2474,7 @@
      "description": "Who receives, in pre-tax income, the taxes on products: sales and excise taxes and customs duties ($865 billion in 2019).",
      "values": {
       "factor_income": "PSZ since February 2022 (update log p. 2; 2026, pp. 15-16): in proportion to factor income, so they leave shares unchanged.",
-      "as_saving_rates": "AS (2024, p. 2200; appendix p. 24), as their program applies it (SAS lines 4822-4833): in proportion to disposable income less saving. Disposable income is income on the return without realized gains, plus Social Security and unemployment benefits and the employer's payroll tax, less the federal income tax, payroll taxes and real estate taxes (AS also take out state income taxes, which the file lacks). Saving is 10% of it up to $136,000 (2019), 24% up to $200,000, 37% up to $500,000 and 51% above; above $1,780,000 a further 80% of what is left (90% in all); filers in the bottom half of filers by AGI save a further 5%; non-filers save 10%. The cut-offs are the program's own by year for 2015-2019; later years move 2019's with the Social Security wage base. The paper's text gives 5% for the bottom half and none for non-filers; the program is followed. Under this value the other taxes on production (licenses, severance taxes and the like, $80 billion in 2019) go the same way, because AS's item is every tax on production other than property taxes (workbook sheet C10, 'Remaining indirect taxes'). AS leave fuel taxes out as user fees, which is not done here.",
+      "as_saving_rates": "AS (2024, p. 2200; appendix p. 24), as their program applies it (SAS lines 4822-4833): in proportion to disposable income less saving. Disposable income is income on the return without realized gains (Schedule D gains, capital gain distributions and other gains, AS's CGSD, CGDS and CGOTH), plus Social Security and unemployment benefits and the employer's payroll tax, less the federal income tax, payroll taxes and real estate taxes (AS also take out state income taxes, which the file lacks). Saving is 10% of it up to $136,000 (2019), 24% up to $200,000, 37% up to $500,000 and 51% above; above $1,780,000 a further 80% of what is left (90% in all); filers in the bottom half of filers by AGI save a further 5% (dependent filers are not counted among the filers, as AS leave them out); non-filers save 10%. The cut-offs are the program's own by year for 2015-2019; later years move 2019's with the Social Security wage base. The paper's text gives 5% for the bottom half and none for non-filers; the program is followed. Under this value the other taxes on production (licenses, severance taxes and the like, $80 billion in 2019) go the same way, because AS's item is every tax on production other than property taxes (workbook sheet C10, 'Remaining indirect taxes'). AS leave fuel taxes out as user fees, which is not done here.",
       "cex_consumption": "Neither paper: in proportion to the consumption drawn from the Consumer Expenditure Survey (national_income.py's way 'mixed')."
      },
      "psz": "factor_income",
@@ -2536,7 +2536,7 @@
      "description": "Who receives the rental income of owner-occupied homes ($537 billion in 2019).",
      "values": {
       "home_equity": "Ours, close to PSZ (2018, p. 568; update log p. 7), who use housing wealth times a yield less mortgage interest: in proportion to the home's value less its mortgage.",
-      "as_real_estate_taxes": "AS (2024, p. 2200; appendix p. 22 and footnote 41), as their program applies it (SAS lines 5024-5026, 5122-5126, 5305-5307, 5536). Non-filers: 5%, in proportion to their Social Security benefits. Filers through 2017: itemizers share the part of real estate taxes that returns deduct (80.7%, 81.3% and 87.3% in 2015-2017) in proportion to the real estate taxes on the record, and non-itemizing filers share the rest in proportion to positive fiscal income plus non-taxable Social Security, above $40,000 (2015 dollars) if under 65. Filers from 2018, when the deduction was capped and the deducted part fell to 39%: AS's program stops using the deductions and splits the 95% among eight groups of units ranked by AGI with fixed shares taken from 2017 (7%, 42%, 17%, 21%, 4%, 5%, 2%, 2% from the bottom half to the top 0.01%), within a group in proportion to positive AGI. Every year after 2017, projection years included, uses these shares."
+      "as_real_estate_taxes": "AS (2024, p. 2200; appendix p. 22 and footnote 41), as their program applies it (SAS lines 5024-5026, 5122-5126, 5305-5307, 5536). Non-filers: 5%, in proportion to their Social Security benefits. Filers through 2017: itemizers share the part of real estate taxes that returns deduct (80.7%, 81.3% and 87.3% in 2015-2017) in proportion to the real estate taxes on the record, and non-itemizing filers share the rest in proportion to positive fiscal income plus non-taxable Social Security, above $40,000 (2015 dollars) if under 65. Filers from 2018, when the deduction was capped and the deducted part fell to 39%: AS's program stops using the deductions and splits the 95% among eight groups of filers ranked by AGI (AS cut the groups on the tax-return file, SAS line 4407; dependent filers are left out) with fixed shares taken from 2017 (7%, 42%, 17%, 21%, 4%, 5%, 2%, 2% from the bottom half to the top 0.01%), within a group in proportion to positive AGI. Every year after 2017, projection years included, uses these shares."
      },
      "psz": "home_equity",
      "as": "as_real_estate_taxes",
@@ -2594,7 +2594,7 @@
      "description": "Who receives the corporate income tax in pre-tax income ($297 billion in 2019).",
      "values": {
       "as_wages_and_capital": "AS (2024, p. 2197; appendix pp. 14-15), and John's decision 6: a quarter by wages, three quarters by ownership of corporate capital (household equity by dividends and gains, household bonds, retirement plans, nonprofits).",
-      "psz_shareholders": "PSZ since October 2019 (update log p. 10; 2026, p. 18): all of it to owners of C corporation equity, here with the same record shares as retained earnings. CONTRADICTS DECISION 6; a value for comparisons only."
+      "psz_shareholders": "PSZ since October 2019 (update log p. 10; 2026, p. 18): all of it to owners of C corporation equity, here with the same record shares as retained earnings. With the Forbes overlay on, the Forbes records keep the overlay's measured corporate tax and the rest goes to the other owners in proportion to their retained earnings. CONTRADICTS DECISION 6; a value for comparisons only."
      },
      "psz": "psz_shareholders",
      "as": "as_wages_and_capital",
@@ -2628,8 +2628,10 @@
      "inventory_row": "14",
      "description": "The business and corporate income of the Forbes records.",
      "values": {
-      "bsyz_overlay": "Ours: BSYZ's measured yields give each Forbes record its corporate profit, corporate tax, retained earnings and pass-through profit (national_income.py, forbes_overlay). The Forbes records then take no part of a business amount that another switch spreads by a general rule (misreported income, excess depreciation, S corporation exempt income).",
-      "psz_forbes_wealth": "PSZ (update log pp. 1 and 6-7; 2026, p. 14; build_usdina.do lines 916-997): the equity of the richest 400 is raised to Forbes wealth and retained earnings follow. Here the 400 richest records on the Forbes list take their share of all household corporate equity in the file; their business income, and the other Forbes records (605 in all in 2019), follow the general rules.",
+      "bsyz_overlay": "Ours: BSYZ's measured yields give each Forbes record its corporate profit, corporate tax, retained earnings and pass-through profit (national_income.py, forbes_overlay). The Forbes records then take no part of a business amount that another switch spreads by a general rule (misreported income, excess depreciation, S corporation exempt income). The overlay keeps its own measurements under every other switch: its split of private profit between C corporations and pass-throughs uses the C corporation share by net worth group whatever private_ccorp_share is, and the Forbes records keep the overlay's corporate tax, with its split between the United States and abroad, whatever corporate_tax_incidence is (under psz_shareholders the rest of the tax goes to the other owners in proportion to their retained earnings).",
+      "psz_forbes_wealth": "PSZ (update log pp. 1 and 6-7; 2026, p. 14), as their programs apply it (build_usdina.do lines 916-997): the whole gap between the Forbes wealth of the 400 richest and the wealth that their other income capitalizes to is put into their C corporation equity, and everyone else's C corporation equity is scaled down so that the total is unchanged; C corporation income (dividends, retained earnings, the corporate tax) then follows that equity. Here: each of the 400 richest records on the Forbes list has C corporation equity equal to its net worth less its other wealth, and the 400 take the share that this is of all household corporate equity in the file. Other wealth is the record's interest divided by PSZ's fixed-income yield plus its positive S corporation income divided by PSZ's S corporation yield (4.77% and 20.85% in 2019; psz_owner_and_partnership_shares.csv, by year 2015-2019, later years keep 2019's). So the private business wealth of the 400 counts as C corporation equity, as in PSZ, where it is part of the gap. In 2019 the 400 hold $2,813 billion, of which $2,662 billion is C corporation equity by this rule, 16.0% of household equity. APPROXIMATION: PSZ spread the gap within the 400 in proportion to the equity their dividends and gains capitalize to, because they do not see each person's Forbes wealth; the file has it record by record and uses it. PSZ's other wealth also holds homes, pensions and unincorporated business less debts, which are small for the 400 and left out. The other Forbes records of the file (605 in all in 2019) follow the general rules.",
+      "psz_forbes_wealth_psz_totals": "The same rule with the 400's share taken from PSZ's own totals instead of the file's: PSZ's Forbes 400 wealth (top400, $2,955 billion in 2019) less the 400's other wealth in the file, over PSZ's household C corporation equity (ttdivw, $13,314 billion in 2019), which gives 21.1% in 2019. For 2015-2019 only, the years of PSZ's totals (psz_owner_and_partnership_shares.csv).",
+      "psz_forbes_public_stock": "The value of the builds before the final review, kept for comparison: the 400 take the share of household corporate equity that their stocks and 60% of their trusts are (9.8% in 2019). It leaves out the 400's private business wealth and so applies about half of PSZ's adjustment (review2/REVIEW.md, finding 1).",
       "none": "AS (2026 reply, p. 12): no adjustment; the Forbes records follow the general rules."
      },
      "psz": "psz_forbes_wealth",
@@ -2638,14 +2640,15 @@
     },
     "nonprofit_and_small_items": {
      "inventory_row": "16",
-     "description": "Who receives the corporate income of nonprofits and government, government's dividends, business transfers and the surplus of government enterprises ($220 billion outside corporate income in 2019).",
+     "description": "Who receives the corporate income of nonprofits and government, government's dividends, business transfers ($161 billion in 2019) and the surplus of government enterprises (-$12 billion); $220 billion outside corporate income in 2019.",
      "values": {
       "mixed": "Ours: the nonprofits' part of corporate income by AS's rule (half per person, half by wages); the other items in proportion to positive factor income.",
       "psz_in_proportion_to_income": "PSZ (2026, p. 18): in proportion to income, which leaves shares unchanged.",
-      "as_persons_and_wages": "AS (2024, p. 2200; appendix pp. 24-25): half per person and half by wages; the Federal Reserve's payments to the Treasury by the absolute value of fiscal income."
+      "as_transfers_with_sales_taxes": "AS, as their program applies it (SAS lines 5133-5135): business transfers (NIPA Table 1.12 line 21; switch_amounts.csv) go with sales taxes, in proportion to disposable income less saving; the Federal Reserve's payments to the Treasury by the absolute value of fiscal income; the rest (nonprofits' and government's corporate income, government's other dividends, the surplus of government enterprises) half per person and half by wages.",
+      "as_persons_and_wages": "AS's appendix text for business transfers, which differs from their program (2024, p. 2200; appendix pp. 24-25): every item half per person and half by wages, except the Federal Reserve's payments to the Treasury, which go by the absolute value of fiscal income."
      },
      "psz": "psz_in_proportion_to_income",
-     "as": "as_persons_and_wages",
+     "as": "as_transfers_with_sales_taxes",
      "ours": "mixed"
     },
     "subsidies": {
@@ -2653,10 +2656,11 @@
      "description": "Who bears, in pre-tax income, the subsidies that national income subtracts ($73 billion in 2019).",
      "values": {
       "factor_income": "Ours, and PSZ (2026, pp. 15-16), who net subsidies against taxes on products: in proportion to factor income.",
-      "as_persons_and_wages": "AS (appendix p. 24; workbook sheet C10, 'Business subsidies and current transfer payments', NIPA Table 1.12 lines 20 and 21): half per person and half by wages."
+      "as_with_sales_taxes": "AS's program (SAS line 5133: OTAX = (otx + subtr) x DISP_INC / totdis, where subtr is business transfers less subsidies): subsidies are netted against the other indirect taxes and spread like sales taxes, in proportion to disposable income less saving (consumption_taxes, as_saving_rates).",
+      "as_persons_and_wages": "AS's appendix text, which differs from their program (appendix p. 24; workbook sheet C10, 'Business subsidies and current transfer payments', NIPA Table 1.12 lines 20 and 21): half per person and half by wages."
      },
      "psz": "factor_income",
-     "as": "as_persons_and_wages",
+     "as": "as_with_sales_taxes",
      "ours": "factor_income"
     },
     "fiduciary_retained_income": {
@@ -2734,7 +2738,7 @@
      "description": "Whether retained earnings and the corporate tax also reach owners of private C corporations through business equity (John's decision 10).",
      "values": {
       "by_net_worth_group": "Ours: business equity times the C corporation share of the unit's net worth group (SCF).",
-      "none": "PSZ and AS: no separate base; private C corporations are seen only through dividends and realized gains."
+      "none": "PSZ and AS: no separate base; private C corporations are seen only through dividends and realized gains. (The Forbes overlay, when it is on, keeps its own split of private profit; see top_tail_forbes.)"
      },
      "psz": "none",
      "as": "none",
@@ -2778,6 +2782,7 @@
      "as_gap_rents": "rent_tenant",
      "as_gap_farm": "proprietors",
      "fsa_contributions": "wages",
+     "business_transfers": "other",
      "_what": "The amounts of switch_amounts.csv, each with the control component it is tied to in a year the table does not cover (the last covered year's ratio)."
     },
     "business_types": {
@@ -2892,7 +2897,7 @@
        1780000
       ]
      },
-     "_source": "AS's SAS program, lines 4822-4833 (saving rates) and 380-384 and 442-446 (the cut-offs at90cut, at95cut, at99cut and at999cut, dollars of disposable income per tax unit). The program's second cut-off for 2016 reads 1794904, taken here as a misplaced decimal point for 179,490.4. The further 5% is for filers below the median AGI of filers."
+     "_source": "AS's SAS program, lines 4822-4833 (saving rates) and 380-384 and 442-446 (the cut-offs at90cut, at95cut, at99cut and at999cut, dollars of disposable income per tax unit). The program's second cut-off for 2016 reads 1794904, taken here as a misplaced decimal point for 179,490.4. The further 5% is for filers below the median AGI of filers, dependent filers not counted."
     },
     "as_imputed_rent": {
      "nonfiler_share": 0.05,
@@ -2919,7 +2924,7 @@
       0.02,
       0.02
      ],
-     "_source": "AS appendix p. 22 and AS's SAS program: 5% to non-filers (line 5536); the floor for likely renters (lines 5024-5026), moved to other years with the Social Security wage base; from 2018 the fixed shares of eight AGI groups (line 5295, p_2017_1 to p_2017_8, and lines 5305-5307). The share that itemizers take through 2017 is in as_ownership.csv."
+     "_source": "AS appendix p. 22 and AS's SAS program: 5% to non-filers (line 5536); the floor for likely renters (lines 5024-5026), moved to other years with the Social Security wage base; from 2018 the fixed shares of eight AGI groups of filers (the groups are cut on the tax-return file, line 4407, macro at lines 1639-1673) (line 5295, p_2017_1 to p_2017_8, and lines 5305-5307). The share that itemizers take through 2017 is in as_ownership.csv."
     },
     "as_health": {
      "agi_group_upper": [
