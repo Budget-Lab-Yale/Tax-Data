@@ -609,6 +609,22 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R, state):
     return out, np_dollars
 
 
+def interest_rule(df, w, C, ctx, sw, view, R):
+    """Net interest.
+    - psz_received_less_paid (ours, PSZ): national_income.py's rule: interest received, less government interest in
+      proportion to post-tax income, less consumer interest by consumer debts.
+    - as_reported_and_retirement (AS 2024, pages 2195 and 2199): taxable and tax-exempt interest as reported, and the
+      rest of the control by the retirement shares. AS do not say how they treat government and consumer interest;
+      giving the rest to retirement accounts is our reading of their totals."""
+    if sw['interest_flows'] == 'psz_received_less_paid':
+        return NI.interest(df, w, C, ctx, view)['ni_interest']
+    reported = item(df, 'txbl_int') + item(df, 'exempt_int')
+    on_returns = float((w * reported).sum())
+    if on_returns >= C['interest']:
+        return reported * C['interest'] / on_returns
+    return reported + (C['interest'] - on_returns) * R['other']
+
+
 def other_items_rule(df, w, C, base, sw, view):
     """Net dividends received by government, and business transfers plus the surplus of government enterprises.
     - mixed (ours) and psz_in_proportion_to_income (PSZ 2026 page 18): in proportion to positive factor income.
@@ -740,7 +756,7 @@ def allocate(df, base, sw, pieces=None):
     view = {'ni_' + k: v for k, v in cols.items()}
     view['ni_proprietors_erase'], view['ni_scorp_erase'] = cols['proprietors'], cols['scorp']
     view['ni_rent_tenant_erase'] = cols['rent_tenant']
-    cols['interest'] = view['ni_interest'] = NI.interest(df, w, C, ctx, view)['ni_interest']
+    cols['interest'] = view['ni_interest'] = interest_rule(df, w, C, ctx, sw, view, R)
     cols['dividends_gov'], cols['other'] = other_items_rule(df, w, C, base, sw, view)
     view['ni_dividends_gov'], view['ni_other'] = cols['dividends_gov'], cols['other']
     parts = business_parts(df)

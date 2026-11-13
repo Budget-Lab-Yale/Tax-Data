@@ -2366,6 +2366,7 @@
      "fiduciary_retained_income": "inside_dividends",
      "property_taxes": "factor_income",
      "employer_health": "pay_up_to_median",
+     "interest_flows": "psz_received_less_paid",
      "private_ccorp_share": "by_net_worth_group",
      "business_types": "pooled"
     },
@@ -2389,6 +2390,7 @@
      "fiduciary_retained_income": "inside_dividends",
      "property_taxes": "psz_capital_and_homes",
      "employer_health": "psz_per_worker",
+     "interest_flows": "psz_received_less_paid",
      "private_ccorp_share": "none",
      "business_types": "by_type"
     },
@@ -2412,6 +2414,7 @@
      "fiduciary_retained_income": "as_by_trust_income",
      "property_taxes": "as_capital_and_imputed_rent",
      "employer_health": "as_w2_groups",
+     "interest_flows": "as_reported_and_retirement",
      "private_ccorp_share": "none",
      "business_types": "pooled"
     },
@@ -2421,7 +2424,6 @@
     "1 unit and ranking; 22 dependent filers": "A choice of the report, not of the allocation: the scripts in explore/2026-11-13/national_income/switches/scripts/ build tax units, PSZ's equal-split adults aged 20 and over, and AS's size-adjusted groups from any allocation.",
     "7 corrections to tax-return income": "Not needed: units are ranked by national income, so loss carryovers, gambling losses and refunds never enter.",
     "15 inflation correction of interest": "Not built: AS's rule needs the corporate bond yields and business net interest paid, which are not in our tables.",
-    "20 interest": "Not switched: AS do not describe how they take out government interest.",
     "21 non-filers": "The non-filing units are the rebuild's own. AS's 5% of underreported income to non-filers is inside underreported_income.",
     "24, 25, 27 government consumption, deficit, estate tax": "Post-tax income only; not built.",
     "26 realized gains in the tax rate denominator": "No effect on shares; national_income.py writes both versions."
@@ -2651,6 +2653,17 @@
      "psz": "psz_per_worker",
      "as": "as_w2_groups",
      "ours": "pay_up_to_median"
+    },
+    "interest_flows": {
+     "inventory_row": "20",
+     "description": "Who receives net interest ($515 billion in 2019).",
+     "values": {
+      "psz_received_less_paid": "PSZ (update log pp. 2-3; 2018, footnote 35), and ours: interest received (pension plans by retirement assets, life insurance by policies, the rest as reported and then by deposits and bonds), less government interest in proportion to post-tax income, less consumer interest by consumer debts. The top 1% receive 59% of net interest this way in 2019, because the two subtractions fall mostly below the top.",
+      "as_reported_and_retirement": "AS (2024, pp. 2195 and 2199; workbook sheet C4, where household interest is $226 billion in 2019, the amount on returns): taxable and tax-exempt interest as reported; the rest of net interest by retirement wealth. NOT VERIFIED: AS do not describe how they treat government interest and consumer interest, so giving the rest of the control to retirement accounts is our reading of their totals. AS's inflation correction (inventory row 15) is not built."
+     },
+     "psz": "psz_received_less_paid",
+     "as": "as_reported_and_retirement",
+     "ours": "psz_received_less_paid"
     },
     "private_ccorp_share": {
      "inventory_row": "23",
