@@ -2343,6 +2343,7 @@
     "as_ownership": "as_ownership.csv",
     "business_split": "psz_business_split.csv",
     "retirement_db_shares": "retirement_db_shares.csv",
+    "psz_shares": "psz_owner_and_partnership_shares.csv",
     "_where": "resources/national_income/, built by resources_build/build_national_income_switches.py."
    },
    "presets": {
@@ -2357,6 +2358,7 @@
      "imputed_rent": "home_equity",
      "social_insurance_in_pretax": "benefits_in",
      "retained_earnings_owners": "holdings",
+     "household_dividends": "reported_dividends",
      "corporate_owner_shares": "financial_accounts",
      "corporate_tax_incidence": "as_wages_and_capital",
      "corporate_tax_capital_split": "owner_shares_bond_9pct",
@@ -2371,7 +2373,8 @@
      "interest_flows": "psz_received_less_paid",
      "nonfilers_in_business_gap": "share_the_gap",
      "private_ccorp_share": "by_net_worth_group",
-     "business_types": "pooled"
+     "business_types": "pooled",
+     "partnership_income_split": "positive_income"
     },
     "psz": {
      "partnership_excess_depreciation": "with_the_gap",
@@ -2380,11 +2383,12 @@
      "scorp_exempt_income": "scorp_owners",
      "passthrough_losses": "erase",
      "retirement_income": "psz_pension_wealth",
-     "private_pension_surplus": "by_compensation",
+     "private_pension_surplus": "psz_by_compensation",
      "imputed_rent": "home_equity",
      "social_insurance_in_pretax": "benefits_in",
      "retained_earnings_owners": "psz_dividends_and_smoothed_gains",
-     "corporate_owner_shares": "financial_accounts",
+     "household_dividends": "psz_equity_standin",
+     "corporate_owner_shares": "psz_equal_yield",
      "corporate_tax_incidence": "psz_shareholders",
      "corporate_tax_capital_split": "owner_shares_bond_9pct",
      "tax_exempt_partners": "none",
@@ -2398,7 +2402,8 @@
      "interest_flows": "psz_received_less_paid",
      "nonfilers_in_business_gap": "share_the_gap",
      "private_ccorp_share": "none",
-     "business_types": "by_type"
+     "business_types": "by_type",
+     "partnership_income_split": "psz_capital_and_labor"
     },
     "as": {
      "partnership_excess_depreciation": "as_2025_linked",
@@ -2411,6 +2416,7 @@
      "imputed_rent": "as_real_estate_taxes",
      "social_insurance_in_pretax": "left_out",
      "retained_earnings_owners": "as_dividends_and_gains",
+     "household_dividends": "reported_dividends",
      "corporate_owner_shares": "as_workbook",
      "corporate_tax_incidence": "as_wages_and_capital",
      "corporate_tax_capital_split": "as_asset_shares",
@@ -2425,7 +2431,8 @@
      "interest_flows": "as_reported_retirement_nonprofit",
      "nonfilers_in_business_gap": "as_keep_own_income",
      "private_ccorp_share": "none",
-     "business_types": "pooled"
+     "business_types": "pooled",
+     "partnership_income_split": "positive_income"
     },
     "_what": "ours reproduces national_income.py; psz and as put every switch at the paper's rule. They repeat the psz, as and ours entries of each switch; the program stops if the two disagree."
    },
@@ -2467,7 +2474,7 @@
      "description": "Who receives, in pre-tax income, the taxes on products: sales and excise taxes and customs duties ($865 billion in 2019).",
      "values": {
       "factor_income": "PSZ since February 2022 (update log p. 2; 2026, pp. 15-16): in proportion to factor income, so they leave shares unchanged.",
-      "as_saving_rates": "AS (2024, p. 2200; appendix p. 24): in proportion to disposable income less saving, with saving rates of 5% (bottom 50% of filers by AGI), 10% (P50-90), 24% (P90-95), 37% (P95-99), 51% (P99-99.9), 80% (top 0.1%) and none for non-filers. Under this value the other taxes on production (licenses, severance taxes and the like, $80 billion in 2019) go the same way, because AS's item is every tax on production other than property taxes (workbook sheet C10, 'Remaining indirect taxes'). APPROXIMATION: disposable income is factor income plus Social Security, unemployment and pension benefits less the federal income and payroll taxes (other transfers and state taxes are not in the file); AS leave fuel taxes out as user fees, which is not done here.",
+      "as_saving_rates": "AS (2024, p. 2200; appendix p. 24), as their program applies it (SAS lines 4825-4833): in proportion to disposable income less saving. Saving is 10% in the bottom 90% of units by disposable income, 24% in P90-95, 37% in P95-99 and 51% in the top 1%; the top 0.1% save 80% of what the 51% leaves (90% in all); filers in the bottom half of filers by AGI save a further 5%; non-filers save 10%. The paper's text gives 5% for the bottom half and none for non-filers; the program is followed. Under this value the other taxes on production (licenses, severance taxes and the like, $80 billion in 2019) go the same way, because AS's item is every tax on production other than property taxes (workbook sheet C10, 'Remaining indirect taxes'). APPROXIMATION: disposable income is factor income plus Social Security, unemployment and pension benefits less the federal income and payroll taxes (other transfers and state taxes are not in the file), and the groups are cut on its own distribution, where AS's program compares it with dollar cut-offs written in year by year; AS leave fuel taxes out as user fees, which is not done here.",
       "cex_consumption": "Neither paper: in proportion to the consumption drawn from the Consumer Expenditure Survey (national_income.py's way 'mixed')."
      },
      "psz": "factor_income",
@@ -2503,23 +2510,24 @@
      "description": "Who holds the assets of pension plans and retirement accounts, and so receives their share of dividends, retained earnings, interest and the corporate tax.",
      "values": {
       "scf_accounts_mixed_standins": "Ours: 70% by the retirement accounts in the file; 30% (ownership db_share, NOT VERIFIED) by a stand-in for defined benefit claims, PSZ's for dividends, retained earnings and interest (with wages counted only above the median) and AS's for the corporate tax.",
-      "psz_pension_wealth": "PSZ since 2020 (update log p. 8): all of it 60% by taxable pension distributions, 30% by wages and 10% by non-taxable distributions.",
-      "as_accounts_and_earned_income": "AS (2024, pp. 2195 and 2198; appendix pp. 12-14 and 24; 2026 reply, p. 13): defined contribution wealth by account balances, defined benefit plans by AS's earned income. The defined benefit part is AS's own share by year, one share for every kind of retirement income: 46.5% in 2019 (the input frdb of AS's program; 2024 workbook sheet C12, block 5). Years after 2019 keep 46.5%. APPROXIMATION: the account balances are the file's (drawn from the SCF), where AS use Forms 5498 and the SCF by income and age. A note on the 46.5%: the workbook's formulas divide all pension funds' equity (defined benefit plans, 401(k) plans, the Thrift Savings Plan) by that plus IRAs' equity, so the share measures employer plans against IRAs, although AS's text puts 401(k) plans with defined contribution wealth (loose_ends/FINDINGS.md, 13 November 2026). The preset does what AS's program does.",
+      "psz_pension_wealth": "PSZ since 2020 (update log p. 8), as their programs apply it (build_usdina.do lines 511-548): all of it 60% by taxable pensions and taxable IRA withdrawals, 30% by the unit's wages above the median wage, and 10% by non-taxable pensions. The median is over every record with wages, non-filers included (PSZ rank filers' wages after allowing for non-filers).",
+      "as_accounts_and_earned_income": "AS (2024, pp. 2195 and 2198; appendix pp. 12-14 and 24; 2026 reply, p. 13): defined contribution wealth by account balances, defined benefit plans by AS's earned income. The defined benefit part is AS's own share by year, one share for every retirement allocation (retained earnings, the corporate tax, business property taxes, undistributed retirement income, which holds the interest, and the retirement adjustment): 0.477, 0.465, 0.475, 0.483 and 0.465 for 2015-2019 (the input frdb of AS's program, SAS lines 855-861 and 5129-5140). Years after 2019 keep 0.465. APPROXIMATION: the account balances are the file's (drawn from the SCF), where AS use Forms 5498 and the SCF by income and age. A note on the share: the workbook's formulas (sheet C12) divide all pension funds' equity, 401(k) plans included, by that plus IRAs' equity, so it measures employer plans against IRAs, while AS's program counts 401(k) balances in the defined contribution base (SAS lines 4948-4953). The preset does what AS's program does (loose_ends/FINDINGS.md and replication/FINDINGS.md).",
       "as_rule_measured_db_shares": "No preset; the proposal for ours. AS's rule with the defined benefit part measured: 20.9% of retirement-held corporate equity in 2019 (Financial Accounts), used for dividends, retained earnings and the corporate tax, and 89.4% of pension plans' interest (NIPA Tables 7.20 and 7.21), used for interest (retirement_db_shares.csv, by year)."
      },
      "psz": "psz_pension_wealth",
      "as": "as_accounts_and_earned_income",
      "ours": "scf_accounts_mixed_standins",
-     "note": "PSZ 2018 put a larger weight on non-taxable distributions (update log p. 8); not built."
+     "note": "PSZ 2018 put a larger weight on non-taxable distributions (update log p. 8); not built. AS's program also draws at random which units have a defined benefit claim, by AGI group, and treats single filers by a slightly different formula (SAS lines 4967-4989); not built, effect -0.02 point on the top 1% share (replication/FINDINGS.md)."
     },
     "private_pension_surplus": {
      "inventory_row": "8",
      "description": "How private pensions enter pre-tax income.",
      "values": {
-      "by_compensation": "PSZ (2018, p. 565 and footnote 15): contributions out, benefits in (each scaled to its national total), and the difference spread in proportion to compensation.",
+      "by_compensation": "Ours, after PSZ (2018, p. 565 and footnote 15): contributions out, benefits in (each scaled to its national total), and the difference spread in proportion to compensation. Benefits are spread over taxable pensions and, at one sixth of their total, non-taxable pensions.",
+      "psz_by_compensation": "PSZ's programs (build_small.do lines 148 and 958; build_usdina.do lines 1912-1925 and 2229): the same, with taxable IRA withdrawals counted with taxable pensions in the base that benefits are spread over.",
       "as_by_retirement_wealth": "AS (2024, pp. 2195 and 2198; appendix p. 24): contributions out, taxable pension and IRA distributions in as reported, and the difference (contributions and inside build-up not yet paid out) spread like retirement-held equity."
      },
-     "psz": "by_compensation",
+     "psz": "psz_by_compensation",
      "as": "as_by_retirement_wealth",
      "ours": "by_compensation"
     },
@@ -2528,7 +2536,7 @@
      "description": "Who receives the rental income of owner-occupied homes ($537 billion in 2019).",
      "values": {
       "home_equity": "Ours, close to PSZ (2018, p. 568; update log p. 7), who use housing wealth times a yield less mortgage interest: in proportion to the home's value less its mortgage.",
-      "as_real_estate_taxes": "AS (2024, p. 2200; appendix p. 22): in proportion to real estate taxes. AS see only itemizers' taxes (eight tenths of the total), give 5% to non-filers and spread the rest over non-itemizing filers by income. The file carries real estate taxes for every filing owner (36 million units, $214 billion in 2019), so here filers share 95% in proportion to the real estate taxes on the record and non-filers share 5% by home value (AS do not say how). The first build gave 15% to filers without real estate taxes, who in the file are mostly renters."
+      "as_real_estate_taxes": "AS (2024, p. 2200; appendix p. 22 and footnote 41), as their program applies it (SAS lines 5024-5026, 5122-5126, 5305-5307, 5536). Non-filers: 5%, in proportion to their Social Security benefits. Filers through 2017: itemizers share the part of real estate taxes that returns deduct (80.7%, 81.3% and 87.3% in 2015-2017) in proportion to the real estate taxes on the record, and non-itemizing filers share the rest in proportion to positive fiscal income plus non-taxable Social Security, above $40,000 (2015 dollars) if under 65. Filers from 2018, when the deduction was capped and the deducted part fell to 39%: AS's program stops using the deductions and splits the 95% among eight groups of units ranked by AGI with fixed shares taken from 2017 (7%, 42%, 17%, 21%, 4%, 5%, 2%, 2% from the bottom half to the top 0.01%), within a group in proportion to positive AGI. Every year after 2017, projection years included, uses these shares."
      },
      "psz": "home_equity",
      "as": "as_real_estate_taxes",
@@ -2550,7 +2558,7 @@
      "description": "Who receives the households' part of C corporation retained earnings ($614 billion in all in 2019).",
      "values": {
       "holdings": "Ours: in proportion to holdings in the file (stocks and stock funds, 60% of trusts, the C corporation share of business equity).",
-      "psz_dividends_and_smoothed_gains": "PSZ (update log pp. 6-7; 2026, p. 14): half by qualified dividends, half by realized gains smoothed over the unit's nearest neighbours by wealth. APPROXIMATION: the smoothing is a weighted average over the 20 records nearest in net worth.",
+      "psz_dividends_and_smoothed_gains": "PSZ (update log pp. 6-7; 2026, p. 14; build_usdina.do): half by qualified dividends, half by realized gains smoothed over the unit's nearest neighbours by wealth. APPROXIMATION: the smoothing is a weighted average over the 20 records nearest in net worth.",
       "as_dividends_and_gains": "AS (2024, pp. 2195-2197; appendix pp. 11-14): three quarters by dividends, one quarter by realized gains on Schedule D and Form 4797."
      },
      "psz": "psz_dividends_and_smoothed_gains",
@@ -2558,14 +2566,26 @@
      "ours": "holdings",
      "note": "Decision 5 (retained earnings credited to shareholders) holds under every value."
     },
+    "household_dividends": {
+     "inventory_row": "11",
+     "description": "Who receives the households' part of C corporation dividends ($773 billion in all in 2019).",
+     "values": {
+      "reported_dividends": "Ours and AS (2024, pp. 2195-2197): in proportion to the dividends on the return.",
+      "psz_equity_standin": "PSZ's programs (build_usdina.do line 1603): all of households' C corporation income, dividends included, is spread by one stand-in for equity wealth, so dividends take the record shares of households' retained earnings (retained_earnings_owners)."
+     },
+     "psz": "psz_equity_standin",
+     "as": "reported_dividends",
+     "ours": "reported_dividends"
+    },
     "corporate_owner_shares": {
      "inventory_row": "11",
      "description": "The shares of C corporation equity held by households, by retirement plans, and by nonprofits and government.",
      "values": {
-      "financial_accounts": "Ours: the Financial Accounts with investment funds looked through to their holders (2019: 48.0%, 46.6%, 5.3%). PSZ's own shares are not in our sources, so the psz preset uses these.",
+      "financial_accounts": "Ours: the Financial Accounts with investment funds looked through to their holders (2019: 48.0%, 46.6%, 5.3%).",
+      "psz_equal_yield": "PSZ's programs (build_usdina.do line 1603; appendix workbook I, sheet ParametersStata, ttfkequ_c and ttfkpen_eq): household-held and pension-held C corporation equity earn the same yield, which splits C corporation equity income 46.6% to households and 53.4% to pension funds in 2019, with no part for nonprofits (psz_owner_and_partnership_shares.csv, by year 2015-2019; later years keep 2019's split).",
       "as_workbook": "AS (2024 workbook sheet C12; 2019: 45.6%, 47.9%, 6.5%). The workbook ends in 2019; later years keep 2019's shares. They are close to the Financial Accounts shares above (loose_ends/FINDINGS.md)."
      },
-     "psz": "financial_accounts",
+     "psz": "psz_equal_yield",
      "as": "as_workbook",
      "ours": "financial_accounts"
     },
@@ -2609,7 +2629,7 @@
      "description": "The business and corporate income of the Forbes records.",
      "values": {
       "bsyz_overlay": "Ours: BSYZ's measured yields give each Forbes record its corporate profit, corporate tax, retained earnings and pass-through profit (national_income.py, forbes_overlay). The Forbes records then take no part of a business amount that another switch spreads by a general rule (misreported income, excess depreciation, S corporation exempt income).",
-      "psz_forbes_wealth": "PSZ (update log pp. 1 and 6-7; 2026, p. 14): the equity of the richest 400 is raised to Forbes wealth and retained earnings follow. Here the Forbes records take their share of all household corporate equity in the file; their business income follows the general rules. The rule covers every Forbes record in the file (all billionaires on the list, 605 records in 2019), where PSZ match the 400 richest; holding it to the 400 richest changes no top share by 0.01 point (review/REVIEW.md).",
+      "psz_forbes_wealth": "PSZ (update log pp. 1 and 6-7; 2026, p. 14; build_usdina.do lines 916-997): the equity of the richest 400 is raised to Forbes wealth and retained earnings follow. Here the 400 richest records on the Forbes list take their share of all household corporate equity in the file; their business income, and the other Forbes records (605 in all in 2019), follow the general rules.",
       "none": "AS (2026 reply, p. 12): no adjustment; the Forbes records follow the general rules."
      },
      "psz": "psz_forbes_wealth",
@@ -2661,14 +2681,14 @@
      "psz": "psz_capital_and_homes",
      "as": "as_capital_and_imputed_rent",
      "ours": "factor_income",
-     "note": "The owner-occupied part used by PSZ's value is the housing sector's taxes on production times owner-occupied housing's share of housing value added (switch_amounts.csv); BEA's own figure (NIPA Table 7.12) is not in the files we hold. AS's $284 billion is not a second estimate of it: it is the whole housing sector's line."
+     "note": "The owner-occupied part used by PSZ's value is the housing sector's taxes on production times owner-occupied housing's share of housing value added, $213.1 billion in 2019 (switch_amounts.csv). PSZ's own programs split the same NIPA line by rental income and get $213.4 billion. AS's $284 billion is not a second estimate of it: it is the whole line in AS's vintage, tenant-occupied housing included, and AS's value uses the whole line in the current vintage ($279 billion)."
     },
     "employer_health": {
      "inventory_row": "19",
      "description": "Who receives employer contributions for health insurance ($802 billion in 2019).",
      "values": {
       "pay_up_to_median": "Ours: in proportion to each person's pay up to the median pay.",
-      "psz_per_worker": "PSZ (2018, p. 567 and footnote 21): a fixed amount per covered worker, with coverage from the CPS by wage decile, marital status and age. APPROXIMATION: the file has no coverage item, so every person with pay gets the same amount.",
+      "psz_per_worker": "PSZ (2018, p. 567 and footnote 21; build_usdina.do lines 1756-1788): coverage and the amount are CPS averages by cell of wage decile, marital status and age 65 or over. APPROXIMATION: the file has no coverage item, so every person with pay gets the same amount.",
       "as_w2_groups": "AS (appendix pp. 22-23; workbook sheet C11): the total split among 15 groups of units ranked by AGI with the parts measured on Forms W-2 for 2015 (2.0% to the top 1%), and within a group in proportion to wages. AS's groups hold equal numbers of tax units, non-filers included (appendix footnote 45); here they are of all units other than dependent filers."
      },
      "psz": "psz_per_worker",
@@ -2731,6 +2751,17 @@
      "psz": "by_type",
      "as": "pooled",
      "ours": "pooled"
+    },
+    "partnership_income_split": {
+     "inventory_row": "2 and 3 (PSZ 2018 against PSZ 2026)",
+     "description": "With sole proprietors and partnerships apart, how partnerships' income is spread over partners.",
+     "values": {
+      "positive_income": "Ours, and AS for their residual: in proportion to positive reported partnership income.",
+      "psz_capital_and_labor": "PSZ's programs (build_usdina.do lines 352-386 and 1849): each partner's positive income is split into a capital part (75% of passive income, 25% of active income, and a further 75% of active income above the 99.99th percentile of wages) and a labor part (the rest). The capital component of partnership income (59.4% in 2019; psz_owner_and_partnership_shares.csv, by year 2015-2019, later years keep 2019's) goes by the capital parts and the rest by the labor parts. It has no effect while the types are pooled."
+     },
+     "psz": "psz_capital_and_labor",
+     "as": "positive_income",
+     "ours": "positive_income"
     }
    },
    "parameters": {
@@ -2823,26 +2854,47 @@
     "as_saving": {
      "group_lower": [
       0.0,
+      0.9,
+      0.95,
+      0.99
+     ],
+     "saving_rate": [
+      0.1,
+      0.24,
+      0.37,
+      0.51
+     ],
+     "top_group_lower": 0.999,
+     "top_group_further_rate": 0.8,
+     "bottom_half_filers_further_rate": 0.05,
+     "_source": "AS's SAS program, lines 4825-4833 (AS 2024, p. 2200; appendix p. 24). The groups are of units other than dependent filers ranked by the disposable income stand-in; the further 5% is for filers below the median AGI of filers."
+    },
+    "as_imputed_rent": {
+     "nonfiler_share": 0.05,
+     "renter_floor": 40000,
+     "dollar_year": 2015,
+     "group_shares_from": 2018,
+     "agi_group_upper": [
       0.5,
       0.9,
       0.95,
       0.99,
-      0.999
+      0.995,
+      0.999,
+      0.9999,
+      1.0
      ],
-     "saving_rate": [
+     "agi_group_share": [
+      0.07,
+      0.42,
+      0.17,
+      0.21,
+      0.04,
       0.05,
-      0.1,
-      0.24,
-      0.37,
-      0.51,
-      0.8
+      0.02,
+      0.02
      ],
-     "nonfiler_rate": 0.0,
-     "_source": "AS 2024, p. 2200; appendix p. 24."
-    },
-    "as_imputed_rent": {
-     "nonfiler_share": 0.05,
-     "_source": "AS appendix p. 22: 5% of imputed rent to non-filers; the rest to filers by real estate taxes."
+     "_source": "AS appendix p. 22 and AS's SAS program: 5% to non-filers (line 5536); the floor for likely renters (lines 5024-5026), moved to other years with the Social Security wage base; from 2018 the fixed shares of eight AGI groups (line 5295, p_2017_1 to p_2017_8, and lines 5305-5307). The share that itemizers take through 2017 is in as_ownership.csv."
     },
     "as_health": {
      "agi_group_upper": [

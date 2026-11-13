@@ -1,4 +1,4 @@
-"""Builds the four tables that the national income switches read (resources/national_income/).
+"""Builds the five tables that the national income switches read (resources/national_income/).
 
 switch_amounts.csv: the yearly national amounts that a switch moves from one rule to another.
   - misreporting_wages, misreporting_proprietors: BEA's allowances for income missing from tax returns, in wages (NIPA
@@ -22,7 +22,13 @@ switch_amounts.csv: the yearly national amounts that a switch moves from one rul
 as_ownership.csv: Auten and Splinter's (AS) ownership shares by year, from their 2024 workbook.
   - equity_*: the shares of C corporation equity held by households, by pension plans and life insurers, and by
     nonprofits and government (sheet C12, block 4).
-  - db_share: defined benefit plans' share of the corporate equity that pension plans hold (sheet C12, block 5).
+  - db_share: the weight on AS's stand-in for defined benefit claims in every retirement allocation: the yearly
+    input frdb of AS's program (sheet "PROGRAM INPUTS"; the same statements are lines 855-861 of AS's SAS program).
+    It is sheet C12's block 5 rounded to three decimals.
+  - imputed_rent_share_by_deducted_taxes: the part of real estate taxes that itemizers deduct, (rtx - xiptx) / rtx
+    from the program inputs. AS's program gives that part of imputed rent to itemizers through 2017 (SAS lines
+    5122-5126); from 2018 it uses fixed group shares instead (lines 5305-5307), so the 2018 and 2019 values are
+    not used.
   - corp_tax_*: the shares of corporate capital that AS use for the capital part of the corporate tax (sheet C13,
     block 3): household equity, household bonds, pension plans and life insurers, nonprofits.
   - property_tax_*: the shares of business capital that AS use for business property taxes (sheet C13, block 4):
@@ -38,6 +44,14 @@ psz_business_split.csv: sole proprietors' share of proprietors' income in PSZ's 
     business property taxes the sheet adds to it, over that plus partnerships' income less its property taxes and
     less royalties (the sheet counts royalties with partnerships; NIPA and controls.csv count them with rents). In
     2019 it is 50.5%; the same workbook's sheet DataFig3 gives 50.2% for nonfarm businesses alone.
+
+psz_owner_and_partnership_shares.csv: two yearly shares from the national totals that PSZ's 2022 programs read
+  (appendix workbook I, sheet ParametersStata, written as text by the replication agent's xlsx_dump.py).
+  - c_equity_household_share: households' part of C corporation equity income, ttfkequ_c / (ttfkequ_c +
+    ttfkpen_eq). PSZ give household-held and pension-held C corporation equity the same yield, and nonprofits no
+    part of it.
+  - partnership_capital_share: the capital component of partnership income over the capital and labor components,
+    ttfkbus_p / (ttfkbus_p + ttfllbu_p).
 
 retirement_db_shares.csv: defined benefit plans' share of what retirement plans hold, by year, measured two ways.
   - db_share_equity: corporate equity of private, state and local, and federal railroad defined benefit plans over
@@ -135,8 +149,11 @@ cap = {int(r[0]): r for r in c13[4:70] if r and r[0].isdigit()}
 for y in range(2015, 2020):
     a, b = by_year[y], cap[y]
     db, dc = float(a[21]), float(a[22])
+    assert abs(db / (db + dc) - float(inputs[('frdb', y)])) < 6e-4, (y, db / (db + dc), inputs[('frdb', y)])
+    rtx, not_deducted = float(inputs[('rtx', y)]), float(inputs[('xiptx', y)])
     row = {'year': y, 'equity_household': float(a[17]), 'equity_retirement': float(a[18]),
-           'equity_nonprofit': float(a[19]), 'db_share': db / (db + dc),
+           'equity_nonprofit': float(a[19]), 'db_share': float(inputs[('frdb', y)]),
+           'imputed_rent_share_by_deducted_taxes': (rtx - not_deducted) / rtx,
            'corp_tax_household_equity': float(b[11]), 'corp_tax_household_bonds': float(b[12]),
            'corp_tax_retirement': float(b[13]), 'corp_tax_nonprofit': float(b[14]),
            'property_tax_household_equity': float(b[16]), 'property_tax_household_bonds': float(b[17]),
@@ -176,6 +193,28 @@ with open(os.path.join(out, 'psz_business_split.csv'), 'w', newline='') as f:
     wr.writeheader()
     wr.writerows(split)
 print('psz_business_split.csv', len(split), 'rows')
+
+# 4c. PSZ's owner split of C corporation equity income and their capital share of partnership income, by year.
+#     The dump has one line per sheet row; each cell is "column letter:value =formula".
+names, by_year_psz = None, {}
+with open(os.path.join(src, 'PSZ2022AppendixI__ParametersStata.tsv')) as f:
+    for line in f:
+        cells = {c.split(':', 1)[0]: c.split(':', 1)[1].split(' =')[0] for c in line.rstrip('\n').split('\t')[1:]}
+        if names is None:
+            names = {v: k for k, v in cells.items()}
+        elif cells.get('A', '').replace('.0', '').isdigit():
+            by_year_psz[int(float(cells['A']))] = cells
+psz_rows = []
+for y in range(2015, 2020):
+    v = {k: float(by_year_psz[y][names[k]]) for k in ['ttfkequ_c', 'ttfkpen_eq', 'ttfkbus_p', 'ttfllbu_p']}
+    psz_rows.append({'year': y, 'c_equity_household_share': round(v['ttfkequ_c'] / (v['ttfkequ_c'] + v['ttfkpen_eq']), 5),
+                     'partnership_capital_share': round(v['ttfkbus_p'] / (v['ttfkbus_p'] + v['ttfllbu_p']), 5),
+                     'source': 'PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p'})
+with open(os.path.join(out, 'psz_owner_and_partnership_shares.csv'), 'w', newline='') as f:
+    wr = csv.DictWriter(f, fieldnames=list(psz_rows[0]))
+    wr.writeheader()
+    wr.writerows(psz_rows)
+print('psz_owner_and_partnership_shares.csv', len(psz_rows), 'rows')
 
 # 5. Defined benefit plans' share of retirement-held equity and of pension plans' interest, by year.
 with open(os.path.join(src, 'loose_ends__q1_shares_by_year.csv')) as f:
