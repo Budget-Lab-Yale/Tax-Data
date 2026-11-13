@@ -1,9 +1,34 @@
 year,item,value_bn,source
+2015,as_gap_farm,37.2209,"AS 2024 workbook, sheet PROGRAM INPUTS, farmu: reporting gap in farm income"
+2016,as_gap_farm,25.9786,"AS 2024 workbook, sheet PROGRAM INPUTS, farmu: reporting gap in farm income"
+2017,as_gap_farm,35.0573,"AS 2024 workbook, sheet PROGRAM INPUTS, farmu: reporting gap in farm income"
+2018,as_gap_farm,30.7562,"AS 2024 workbook, sheet PROGRAM INPUTS, farmu: reporting gap in farm income"
+2019,as_gap_farm,30.2998,"AS 2024 workbook, sheet PROGRAM INPUTS, farmu: reporting gap in farm income"
+2015,as_gap_rents,28.7471,"AS 2024 workbook, sheet PROGRAM INPUTS, rentu: reporting gap in rents"
+2016,as_gap_rents,31.5328,"AS 2024 workbook, sheet PROGRAM INPUTS, rentu: reporting gap in rents"
+2017,as_gap_rents,18.8118,"AS 2024 workbook, sheet PROGRAM INPUTS, rentu: reporting gap in rents"
+2018,as_gap_rents,16.7423,"AS 2024 workbook, sheet PROGRAM INPUTS, rentu: reporting gap in rents"
+2019,as_gap_rents,18.41,"AS 2024 workbook, sheet PROGRAM INPUTS, rentu: reporting gap in rents"
+2015,as_gap_scorp,46.4018,"AS 2024 workbook, sheet PROGRAM INPUTS, scpu: reporting gap in S corporation income"
+2016,as_gap_scorp,46.6259,"AS 2024 workbook, sheet PROGRAM INPUTS, scpu: reporting gap in S corporation income"
+2017,as_gap_scorp,49.7609,"AS 2024 workbook, sheet PROGRAM INPUTS, scpu: reporting gap in S corporation income"
+2018,as_gap_scorp,53.0769,"AS 2024 workbook, sheet PROGRAM INPUTS, scpu: reporting gap in S corporation income"
+2019,as_gap_scorp,53.5783,"AS 2024 workbook, sheet PROGRAM INPUTS, scpu: reporting gap in S corporation income"
+2015,as_gap_wages,80.0849,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
+2016,as_gap_wages,116.0539,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
+2017,as_gap_wages,103.9483,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
+2018,as_gap_wages,112.0271,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
+2019,as_gap_wages,159.2678,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
 2015,fiduciary_undistributed_dividends,16.1496,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2016,fiduciary_undistributed_dividends,16.1019,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2017,fiduciary_undistributed_dividends,15.9308,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2018,fiduciary_undistributed_dividends,15.6508,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2019,fiduciary_undistributed_dividends,15.3247,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
+2015,fsa_contributions,100.0,"AS 2024 workbook, sheet PROGRAM INPUTS, fsa: contributions to flexible spending accounts"
+2016,fsa_contributions,104.0,"AS 2024 workbook, sheet PROGRAM INPUTS, fsa: contributions to flexible spending accounts"
+2017,fsa_contributions,108.16,"AS 2024 workbook, sheet PROGRAM INPUTS, fsa: contributions to flexible spending accounts"
+2018,fsa_contributions,112.4864,"AS 2024 workbook, sheet PROGRAM INPUTS, fsa: contributions to flexible spending accounts"
+2019,fsa_contributions,116.9859,"AS 2024 workbook, sheet PROGRAM INPUTS, fsa: contributions to flexible spending accounts"
 2015,misreporting_proprietors,604.26,NIPA 7.14 line 2 (B2636C)
 2016,misreporting_proprietors,592.964,NIPA 7.14 line 2 (B2636C)
 2017,misreporting_proprietors,605.013,NIPA 7.14 line 2 (B2636C)
@@ -30,6 +55,17 @@ year,item,value_bn,source
 2023,misreporting_wages,152.782,NIPA 7.18 line 2 (BA07RC)
 2024,misreporting_wages,162.84,NIPA 7.18 line 2 (BA07RC)
 2025,misreporting_wages,172.578,NIPA 7.18 line 2 (BA07RC)
+2015,property_tax_housing_sector,232.815,NIPA 7.4.5 line 15 (B1031C)
+2016,property_tax_housing_sector,242.537,NIPA 7.4.5 line 15 (B1031C)
+2017,property_tax_housing_sector,254.103,NIPA 7.4.5 line 15 (B1031C)
+2018,property_tax_housing_sector,262.92,NIPA 7.4.5 line 15 (B1031C)
+2019,property_tax_housing_sector,278.945,NIPA 7.4.5 line 15 (B1031C)
+2020,property_tax_housing_sector,287.48,NIPA 7.4.5 line 15 (B1031C)
+2021,property_tax_housing_sector,301.363,NIPA 7.4.5 line 15 (B1031C)
+2022,property_tax_housing_sector,314.195,NIPA 7.4.5 line 15 (B1031C)
+2023,property_tax_housing_sector,330.223,NIPA 7.4.5 line 15 (B1031C)
+2024,property_tax_housing_sector,362.177,NIPA 7.4.5 line 15 (B1031C)
+2025,property_tax_housing_sector,374.025,NIPA 7.4.5 line 15 (B1031C)
 2015,property_tax_owner_occupied,177.6219,NIPA 7.4.5 line 15 times line 9 over line 8 (B1031C x B1300C / B499RC)
 2016,property_tax_owner_occupied,185.2763,NIPA 7.4.5 line 15 times line 9 over line 8 (B1031C x B1300C / B499RC)
 2017,property_tax_owner_occupied,195.8302,NIPA 7.4.5 line 15 times line 9 over line 8 (B1031C x B1300C / B499RC)

@@ -11,6 +11,13 @@ switch_amounts.csv: the yearly national amounts that a switch moves from one rul
     owner-occupied part of line 15 in that table, so the share of value added stands in for it.
   - fiduciary_undistributed_dividends: the dividends that trusts and estates receive and keep (AS's 2024 workbook,
     sheet C22).
+  - property_tax_housing_sector: the housing sector's taxes on production, owner- and tenant-occupied together (NIPA
+    Table 7.4.5 line 15). AS treat all of it as real estate taxes on owner-occupied homes (their workbook, sheet
+    C10, column "Pers. real estate taxes", source "NIPA 7.4.5 line 15"; their program input rtx).
+  - as_gap_wages, as_gap_scorp, as_gap_rents, as_gap_farm: AS's reporting gaps, the difference between the national
+    accounts and AS's tax data for wages, S corporation income, rents and farm income (the yearly inputs wgu, scpu,
+    rentu and farmu that their workbook's sheet "PROGRAM INPUTS" passes to their program; millions of dollars there).
+  - fsa_contributions: AS's estimate of contributions to flexible spending accounts (their program input fsa).
 
 as_ownership.csv: Auten and Splinter's (AS) ownership shares by year, from their 2024 workbook.
   - equity_*: the shares of C corporation equity held by households, by pension plans and life insurers, and by
@@ -22,10 +29,15 @@ as_ownership.csv: Auten and Splinter's (AS) ownership shares by year, from their
     the same four holders and household pass-through assets.
 
 psz_business_split.csv: sole proprietors' share of proprietors' income in PSZ's series, by year (farms counted with
-  sole proprietors; the rest is partnerships). From PSZ's 2022-vintage appendix II, sheet compopeincdet (the output
-  behind their Tables B2b and B2f): capital and labor income of sole proprietors (mixk_s, mixl_s) over all
-  proprietors' income (mixk, mixl), all adults. The same source and method as explore/2026-11-13/national_income/
-  gap_psz/GAP.md, whose extract of the sheet (tables/psz_components.csv) is read here.
+  sole proprietors; the rest is partnerships), from two vintages.
+  - sole_share: PSZ's 2022-vintage appendix II, sheet compopeincdet (the output behind their Tables B2b and B2f):
+    capital and labor income of sole proprietors (mixk_s, mixl_s) over all proprietors' income (mixk, mixl), all
+    adults. The same source and method as explore/2026-11-13/national_income/gap_psz/GAP.md, whose extract of the
+    sheet (tables/psz_components.csv) is read here.
+  - sole_share_psz2026: PSZ's 2026 workbook, sheet "business", block "Aggregates": sole proprietors' income less the
+    business property taxes the sheet adds to it, over that plus partnerships' income less its property taxes and
+    less royalties (the sheet counts royalties with partnerships; NIPA and controls.csv count them with rents). In
+    2019 it is 50.5%; the same workbook's sheet DataFig3 gives 50.2% for nonfarm businesses alone.
 
 retirement_db_shares.csv: defined benefit plans' share of what retirement plans hold, by year, measured two ways.
   - db_share_equity: corporate equity of private, state and local, and federal railroad defined benefit plans over
@@ -37,10 +49,12 @@ retirement_db_shares.csv: defined benefit plans' share of what retirement plans 
 
 Usage: python3 build_national_income_switches.py <folder of extracts> <resources/national_income folder>
 The folder of extracts holds nipa_series_for_switches.csv (lines of BEA's annual flat file NipaDataA.txt, release of
-30 September 2026) and the workbook sheets written as CSV by extract_sheets.py.
+30 September 2026) and the workbook sheets written as CSV by extract_sheets.py. The royalties are read from
+controls.csv in the resources folder.
 """
 import csv
 import os
+import re
 import sys
 
 src, out = sys.argv[1], sys.argv[2]
@@ -69,6 +83,7 @@ for y in years:
         owner = nipa[('B1300C', y)] / nipa[('B499RC', y)]
         add(y, 'property_tax_owner_occupied', nipa[('B1031C', y)] * owner,
             'NIPA 7.4.5 line 15 times line 9 over line 8 (B1031C x B1300C / B499RC)')
+        add(y, 'property_tax_housing_sector', nipa[('B1031C', y)], 'NIPA 7.4.5 line 15 (B1031C)')
 
 # 2. S corporation misreporting from PSZ's 2026 workbook, sheet "business" (column 31 of the sheet, "S-corps" under
 #    "Of which: unreported income"; its note: prototype BEA S corporation accounts, revised 2024).
@@ -88,6 +103,18 @@ for r in c22[4:]:
     if r and r[0].isdigit() and int(r[0]) in years and len(r) > 14 and r[14] != '':
         add(int(r[0]), 'fiduciary_undistributed_dividends', float(r[14]) / 1000.0,
             'AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends')
+# 2c. AS's yearly program inputs (2024 workbook, sheet "PROGRAM INPUTS"): statements of the form
+#     "%let wgu2019=159267.751;", in millions of dollars.
+with open(os.path.join(src, 'AutenSplinter-IncomeIneq-2024__INPUTS.csv')) as f:
+    inputs = {(m.group(1), int(m.group(2))): m.group(3)
+              for m in re.finditer(r'%let ([A-Za-z_]+?)(\d{4}) *= *([-0-9.eE]+)', f.read())}
+for name, item, what in [('wgu', 'as_gap_wages', 'reporting gap in wages'),
+                         ('scpu', 'as_gap_scorp', 'reporting gap in S corporation income'),
+                         ('rentu', 'as_gap_rents', 'reporting gap in rents'),
+                         ('farmu', 'as_gap_farm', 'reporting gap in farm income'),
+                         ('fsa', 'fsa_contributions', 'contributions to flexible spending accounts')]:
+    for y in range(2015, 2020):
+        add(y, item, float(inputs[(name, y)]) / 1000.0, f'AS 2024 workbook, sheet PROGRAM INPUTS, {name}: {what}')
 rows.sort(key=lambda r: (r['item'], r['year']))
 with open(os.path.join(out, 'switch_amounts.csv'), 'w', newline='') as f:
     wr = csv.DictWriter(f, fieldnames=['year', 'item', 'value_bn', 'source'])
@@ -125,13 +152,27 @@ print('as_ownership.csv', len(own), 'rows')
 # 4. PSZ's split of proprietors' income between sole proprietors and partnerships, by year.
 with open(os.path.join(src, 'PSZ2022AppendixII__compopeincdet_components.csv')) as f:
     v = {(int(r['year']), r['item']): float(r['share_of_ni']) for r in csv.DictReader(f) if r['group'] == 'all'}
+# 4b. The same share in PSZ's 2026 workbook, sheet "business" (columns counted from zero: 6 partnerships, 7 sole
+#     proprietors, 36 and 37 the business property taxes inside each). Royalties (controls.csv, NIPA 7.9 line 7)
+#     are taken out of partnerships.
+assert sheet[2][6] == 'Of which: partnerships' and sheet[2][7] == 'Of which: sole prop', sheet[2][6:8]
+assert sheet[2][36].startswith('Partner') and sheet[2][37] == 'Sole props', sheet[2][36:38]
+with open(os.path.join(out, 'controls.csv')) as f:
+    royalties = {int(r['year']): float(r['value_bn']) for r in csv.DictReader(f) if r['component'] == 'rent_royalties'}
+business = {int(r[0]): r for r in sheet[4:] if r and r[0].isdigit()}
 split = []
 for y in sorted({k[0] for k in v}):
     sole = (v[(y, 'mixk_s')] + v[(y, 'mixl_s')]) / (v[(y, 'mixk')] + v[(y, 'mixl')])
-    split.append({'year': y, 'sole_share': round(sole, 5),
-                  'source': 'PSZ 2022 vintage appendix II, sheet compopeincdet: (mixk_s + mixl_s) / (mixk + mixl), all adults'})
+    b = business[y]
+    sole_26 = float(b[7]) - float(b[37])
+    part_26 = float(b[6]) - float(b[36]) - royalties[y]
+    split.append({'year': y, 'sole_share': round(sole, 5), 'sole_share_psz2026': round(sole_26 / (sole_26 + part_26), 5),
+                  'source': 'sole_share: PSZ 2022 vintage appendix II, sheet compopeincdet: (mixk_s + mixl_s) / '
+                            '(mixk + mixl), all adults. sole_share_psz2026: PSZ 2026 workbook, sheet business, sole '
+                            'proprietors over sole proprietors and partnerships, each less its business property '
+                            'taxes, partnerships less royalties'})
 with open(os.path.join(out, 'psz_business_split.csv'), 'w', newline='') as f:
-    wr = csv.DictWriter(f, fieldnames=['year', 'sole_share', 'source'])
+    wr = csv.DictWriter(f, fieldnames=['year', 'sole_share', 'sole_share_psz2026', 'source'])
     wr.writeheader()
     wr.writerows(split)
 print('psz_business_split.csv', len(split), 'rows')
