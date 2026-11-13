@@ -2367,6 +2367,7 @@
      "property_taxes": "factor_income",
      "employer_health": "pay_up_to_median",
      "interest_flows": "psz_received_less_paid",
+     "nonfilers_in_business_gap": "share_the_gap",
      "private_ccorp_share": "by_net_worth_group",
      "business_types": "pooled"
     },
@@ -2391,6 +2392,7 @@
      "property_taxes": "psz_capital_and_homes",
      "employer_health": "psz_per_worker",
      "interest_flows": "psz_received_less_paid",
+     "nonfilers_in_business_gap": "share_the_gap",
      "private_ccorp_share": "none",
      "business_types": "by_type"
     },
@@ -2415,6 +2417,7 @@
      "property_taxes": "as_capital_and_imputed_rent",
      "employer_health": "as_w2_groups",
      "interest_flows": "as_reported_and_retirement",
+     "nonfilers_in_business_gap": "as_keep_own_income",
      "private_ccorp_share": "none",
      "business_types": "pooled"
     },
@@ -2424,7 +2427,7 @@
     "1 unit and ranking; 22 dependent filers": "A choice of the report, not of the allocation: the scripts in explore/2026-11-13/national_income/switches/scripts/ build tax units, PSZ's equal-split adults aged 20 and over, and AS's size-adjusted groups from any allocation.",
     "7 corrections to tax-return income": "Not needed: units are ranked by national income, so loss carryovers, gambling losses and refunds never enter.",
     "15 inflation correction of interest": "Not built: AS's rule needs the corporate bond yields and business net interest paid, which are not in our tables.",
-    "21 non-filers": "The non-filing units are the rebuild's own. AS's 5% of underreported income to non-filers is inside underreported_income.",
+    "21 non-filers": "The non-filing units themselves are the rebuild's own and cannot be switched to either paper's (PSZ: CPS non-filers adjusted to IRS statistics; AS: information returns in 56 groups). Their part in the business gap is the switch nonfilers_in_business_gap; AS's 5% of underreported income to non-filers is inside underreported_income.",
     "24, 25, 27 government consumption, deficit, estate tax": "Post-tax income only; not built.",
     "26 realized gains in the tax rate denominator": "No effect on shares; national_income.py writes both versions."
    },
@@ -2664,6 +2667,17 @@
      "psz": "psz_received_less_paid",
      "as": "as_reported_and_retirement",
      "ours": "psz_received_less_paid"
+    },
+    "nonfilers_in_business_gap": {
+     "inventory_row": "21",
+     "description": "Whether non-filing units share in the gap between national proprietors' income and the income on returns. In 2019 the file's non-filers carry $148 billion of Schedule C profit of their own, and the pooled gap rule raises it to $243 billion (nonfiler_business/FINDINGS.md).",
+     "values": {
+      "share_the_gap": "Ours, and PSZ's rule as we read it (PSZ 2018, p. 567, do not set non-filers apart): a non-filer's reported business income takes its share of the gap like a filer's.",
+      "as_keep_own_income": "AS (appendix pp. 5-6 and 19-20): BEA's misreporting allowance already contains all of non-filers' nonfarm sole proprietor income, so non-filers keep their own reported Schedule C, farm and partnership income and take no share of the gap. (AS's separate 5% of underreported income to non-filers is inside underreported_income.)"
+     },
+     "psz": "share_the_gap",
+     "as": "as_keep_own_income",
+     "ours": "share_the_gap"
     },
     "private_ccorp_share": {
      "inventory_row": "23",

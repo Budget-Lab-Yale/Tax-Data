@@ -402,7 +402,11 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
          return, and the rest goes by AS's linked partnership distribution (linked_partnership_shares);
        - the income of tax-exempt partners (tax_exempt_partners = as_ten_percent): 10% of partnership income, half
          by AS's rule for nonprofits and half by AS's stand-in for defined benefit claims.
-    3. What is left of the control is spread by PSZ's rule (national_income.py, losses_two_ways) with reported
+    3. Non-filers (switch nonfilers_in_business_gap). share_the_gap: a non-filing record takes its share of the gap
+       like any other. as_keep_own_income (AS appendix pages 5-6 and 19-20): non-filing records keep their reported
+       business income as it is and are left out of step 4, because BEA's misreporting allowance already contains
+       non-filers' sole proprietor income.
+    4. What is left of the control is spread by PSZ's rule (national_income.py, losses_two_ways) with reported
        losses erased or kept (switch passthrough_losses).
     The Forbes records get the overlay's profit when the overlay is on."""
     T = PAR['business_types']
@@ -448,7 +452,18 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
         to_exempt = t * (0.5 * base['nonprofit_as'] + 0.5 * base['retirement_legacy']['db_proxy_as'])
         add_piece(state, 'partnership income of tax-exempt owners (AS)', to_exempt)
         extra = extra + to_exempt
-    # 3. The rest by PSZ's rule, pooled or by type.
+    # 3. Non-filers under AS's rule keep their own reported income and are left out of the gap rule.
+    apart = fo['forbes']
+    if sw['nonfilers_in_business_gap'] == 'as_keep_own_income':
+        nonfiler = (item(df, 'filer') != 1) & ~fo['forbes']
+        own = {'sole': (parts['sole_prop'] + parts['farm']) * nonfiler, 'partnership': parts['partnership'] * nonfiler}
+        for k, v in own.items():
+            total[k] -= float((w * v).sum())
+            extra = extra + v
+        apart = apart | nonfiler
+        state['notes'].append(f'non-filers keep their own business income, {float((w * sum(own.values())).sum()) / BN:,.1f} '
+                              'bn, and take no share of the gap')
+    # 4. The rest by PSZ's rule, pooled or by type.
     if sw['business_types'] == 'pooled':
         groups = [({k: parts[k] for k in ['sole_prop', 'farm', 'partnership']}, total['sole'] + total['partnership'])]
     else:
@@ -456,12 +471,12 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
                   ({'partnership': parts['partnership']}, total['partnership'])]
     col = np.zeros(len(w))
     for group, amount in groups:
-        erased, kept = NI.losses_two_ways(group, amount, w, fo['forbes'], 'proprietors')
+        erased, kept = NI.losses_two_ways(group, amount, w, apart, 'proprietors')
         got = erased if sw['passthrough_losses'] == 'erase' else kept
         col = col + got
         add_piece(state, f'gap of {" and ".join(group)} spread by the gap rule (PSZ)',
-                  got - sum(group.values()) * ~fo['forbes'])
-        reported = float((w * sum(group.values()) * ~fo['forbes']).sum())
+                  got - sum(group.values()) * ~apart)
+        reported = float((w * sum(group.values()) * ~apart).sum())
         state['notes'].append(f'proprietors {"+".join(group)}: reported {reported / BN:,.1f} bn, spread by the gap '
                               f'rule {amount / BN:,.1f} bn')
     return col + extra + fo['proprietors']
