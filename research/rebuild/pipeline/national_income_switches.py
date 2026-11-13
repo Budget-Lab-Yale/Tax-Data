@@ -827,6 +827,37 @@ def other_items_rule(df, w, C, base, sw, view):
             C['other'] * rule)
 
 
+def as_disposable_income_less_saving(df, w, base, cols):
+    """AS's base for taxes on production other than property taxes: disposable income less saving, as their SAS
+    program builds it (lines 4822-4833).
+
+    1. Disposable income is income on the return without realized gains, plus Social Security and unemployment
+       benefits and the employer's payroll tax, less the federal income tax, payroll taxes and real estate taxes,
+       never below zero. (AS also take out state income taxes, which the file does not have.)
+    2. Saving is taken out by comparing disposable income with four dollar cut-offs that AS's program states for
+       each year (2019: $136,000, $200,000, $500,000 and $1,780,000): 10% up to the first, 24% up to the second,
+       37% up to the third, 51% above it, and above the fourth a further 80% of what is left.
+    3. Filers in the bottom half of filers by AGI save a further 5%.
+    A year after the last one with stated cut-offs uses that year's, moved with the Social Security wage base."""
+    G = PAR['as_saving']
+    disposable = positive(base['fiscal'] - item(df, 'capital_gains') + item(df, 'gross_ss') + item(df, 'ui')
+                          + cols['employer_payroll_tax'] - item(df, 'calc_liab_iit_net') - item(df, 'calc_liab_pr')
+                          - item(df, 'salt_prop'))
+    last = max(int(y) for y in G['cut_offs'])
+    year = min(base['year'], last)
+    k = base['ctx']['wage_base'] / NI.wage_base(year, base['ctx']['run'])
+    cuts = [k * float(c) for c in G['cut_offs'][str(year)]]
+    kept = np.full(len(w), 1 - float(G['saving_rate'][0]))
+    for cut, r in zip(cuts[:3], G['saving_rate'][1:]):
+        kept = np.where(disposable > cut, 1 - float(r), kept)
+    kept = np.where(disposable > cuts[3], kept * (1 - float(G['top_group_further_rate'])), kept)
+    filer = item(df, 'filer') == 1
+    agi = item(df, 'calc_agi')
+    median_agi = float(common.wquantile(agi[filer], w[filer], [0.5])[0])
+    kept = np.where(filer & (agi < median_agi), kept * (1 - float(G['bottom_half_filers_further_rate'])), kept)
+    return disposable * kept
+
+
 def production_tax_rule(df, w, C, base, sw, view, cols, cc, R, type_capital, state):
     """Taxes on production and imports less subsidies, in four pieces. Returns the income column (all governments,
     net of subsidies) and the federal taxes on production (before subsidies) with the same record shares, which an
@@ -834,13 +865,8 @@ def production_tax_rule(df, w, C, base, sw, view, cols, cc, R, type_capital, sta
 
     1. Taxes on products (sales and excise taxes, customs duties), switch consumption_taxes.
        - factor_income (ours; PSZ since 2022, update log page 2): in proportion to factor income.
-       - as_saving_rates (AS 2024 page 2200, appendix page 24; AS's SAS program, lines 4825-4833): in proportion to
-         disposable income less saving. The saving rates are applied as AS's program applies them: 10% in the
-         bottom 90% of units ranked by disposable income, 24% in P90-95, 37% in P95-99, 51% in the top 1%; the top
-         0.1% save 80% of what is left after the 51%; filers in the bottom half of filers by AGI save a further
-         5%. Disposable income is the stand-in for post-tax income of national_income.py, and the groups are cut
-         on its own distribution (AS's program uses dollar cut-offs of its after-tax income, written into it year
-         by year).
+       - as_saving_rates (AS 2024 page 2200, appendix page 24; AS's SAS program, lines 4822-4833): in proportion to
+         disposable income less saving, as AS's program builds them (as_disposable_income_less_saving).
        - cex_consumption: in proportion to the consumption drawn from the CEX.
     2. Property taxes, switch property_taxes.
        - factor_income (ours): in proportion to factor income.
@@ -869,20 +895,8 @@ def production_tax_rule(df, w, C, base, sw, view, cols, cc, R, type_capital, sta
     elif value == 'cex_consumption':
         s_products = share(item(df, 'total_consumption'), w, 'consumption')
     else:
-        G = PAR['as_saving']
-        disposable = NI.posttax_proxy(df, factor)
-        counted = ~base['dependent']
-        cuts = common.wquantile(disposable[counted], w[counted], G['group_lower'])
-        kept = np.ones(len(w))
-        for cut, r in zip(cuts, G['saving_rate']):
-            kept = np.where(disposable >= cut, 1 - float(r), kept)
-        top = float(common.wquantile(disposable[counted], w[counted], [float(G['top_group_lower'])])[0])
-        kept = np.where(disposable >= top, kept * (1 - float(G['top_group_further_rate'])), kept)
-        filer = item(df, 'filer') == 1
-        agi = item(df, 'calc_agi')
-        median_agi = float(common.wquantile(agi[filer], w[filer], [0.5])[0])
-        kept = np.where(filer & (agi < median_agi), kept * (1 - float(G['bottom_half_filers_further_rate'])), kept)
-        s_products = s_other = share(disposable * kept, w, 'disposable income less saving')
+        s_products = s_other = share(as_disposable_income_less_saving(df, w, base, cols), w,
+                                     'disposable income less saving')
     value = sw['property_taxes']
     homes = A['property_tax_housing_sector' if value == 'as_capital_and_imputed_rent' else 'property_tax_owner_occupied']
     business = A['property_tax_total'] - homes

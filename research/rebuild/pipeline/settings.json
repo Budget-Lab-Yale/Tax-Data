@@ -2474,7 +2474,7 @@
      "description": "Who receives, in pre-tax income, the taxes on products: sales and excise taxes and customs duties ($865 billion in 2019).",
      "values": {
       "factor_income": "PSZ since February 2022 (update log p. 2; 2026, pp. 15-16): in proportion to factor income, so they leave shares unchanged.",
-      "as_saving_rates": "AS (2024, p. 2200; appendix p. 24), as their program applies it (SAS lines 4825-4833): in proportion to disposable income less saving. Saving is 10% in the bottom 90% of units by disposable income, 24% in P90-95, 37% in P95-99 and 51% in the top 1%; the top 0.1% save 80% of what the 51% leaves (90% in all); filers in the bottom half of filers by AGI save a further 5%; non-filers save 10%. The paper's text gives 5% for the bottom half and none for non-filers; the program is followed. Under this value the other taxes on production (licenses, severance taxes and the like, $80 billion in 2019) go the same way, because AS's item is every tax on production other than property taxes (workbook sheet C10, 'Remaining indirect taxes'). APPROXIMATION: disposable income is factor income plus Social Security, unemployment and pension benefits less the federal income and payroll taxes (other transfers and state taxes are not in the file), and the groups are cut on its own distribution, where AS's program compares it with dollar cut-offs written in year by year; AS leave fuel taxes out as user fees, which is not done here.",
+      "as_saving_rates": "AS (2024, p. 2200; appendix p. 24), as their program applies it (SAS lines 4822-4833): in proportion to disposable income less saving. Disposable income is income on the return without realized gains, plus Social Security and unemployment benefits and the employer's payroll tax, less the federal income tax, payroll taxes and real estate taxes (AS also take out state income taxes, which the file lacks). Saving is 10% of it up to $136,000 (2019), 24% up to $200,000, 37% up to $500,000 and 51% above; above $1,780,000 a further 80% of what is left (90% in all); filers in the bottom half of filers by AGI save a further 5%; non-filers save 10%. The cut-offs are the program's own by year for 2015-2019; later years move 2019's with the Social Security wage base. The paper's text gives 5% for the bottom half and none for non-filers; the program is followed. Under this value the other taxes on production (licenses, severance taxes and the like, $80 billion in 2019) go the same way, because AS's item is every tax on production other than property taxes (workbook sheet C10, 'Remaining indirect taxes'). AS leave fuel taxes out as user fees, which is not done here.",
       "cex_consumption": "Neither paper: in proportion to the consumption drawn from the Consumer Expenditure Survey (national_income.py's way 'mixed')."
      },
      "psz": "factor_income",
@@ -2852,22 +2852,47 @@
      "_source": "PSZ update log pp. 6-7: the unit's and its 20 nearest neighbours' realized gains."
     },
     "as_saving": {
-     "group_lower": [
-      0.0,
-      0.9,
-      0.95,
-      0.99
-     ],
      "saving_rate": [
       0.1,
       0.24,
       0.37,
       0.51
      ],
-     "top_group_lower": 0.999,
      "top_group_further_rate": 0.8,
      "bottom_half_filers_further_rate": 0.05,
-     "_source": "AS's SAS program, lines 4825-4833 (AS 2024, p. 2200; appendix p. 24). The groups are of units other than dependent filers ranked by the disposable income stand-in; the further 5% is for filers below the median AGI of filers."
+     "cut_offs": {
+      "2015": [
+       136515.285,
+       189262.744,
+       401483.038,
+       1636000
+      ],
+      "2016": [
+       124380,
+       179490.4,
+       430860,
+       1670000
+      ],
+      "2017": [
+       130060,
+       189610,
+       463320,
+       1700000
+      ],
+      "2018": [
+       134680,
+       197940,
+       480170,
+       1740000
+      ],
+      "2019": [
+       136000,
+       200000,
+       500000,
+       1780000
+      ]
+     },
+     "_source": "AS's SAS program, lines 4822-4833 (saving rates) and 380-384 and 442-446 (the cut-offs at90cut, at95cut, at99cut and at999cut, dollars of disposable income per tax unit). The program's second cut-off for 2016 reads 1794904, taken here as a misplaced decimal point for 179,490.4. The further 5% is for filers below the median AGI of filers."
     },
     "as_imputed_rent": {
      "nonfiler_share": 0.05,
