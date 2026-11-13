@@ -19,6 +19,17 @@ year,item,value_bn,source
 2017,as_gap_wages,103.9483,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
 2018,as_gap_wages,112.0271,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
 2019,as_gap_wages,159.2678,"AS 2024 workbook, sheet PROGRAM INPUTS, wgu: reporting gap in wages"
+2015,business_transfers,153.909,NIPA 1.12 line 21 (B029RC)
+2016,business_transfers,162.512,NIPA 1.12 line 21 (B029RC)
+2017,business_transfers,142.925,NIPA 1.12 line 21 (B029RC)
+2018,business_transfers,155.811,NIPA 1.12 line 21 (B029RC)
+2019,business_transfers,161.396,NIPA 1.12 line 21 (B029RC)
+2020,business_transfers,146.079,NIPA 1.12 line 21 (B029RC)
+2021,business_transfers,199.511,NIPA 1.12 line 21 (B029RC)
+2022,business_transfers,255.922,NIPA 1.12 line 21 (B029RC)
+2023,business_transfers,261.509,NIPA 1.12 line 21 (B029RC)
+2024,business_transfers,289.225,NIPA 1.12 line 21 (B029RC)
+2025,business_transfers,277.774,NIPA 1.12 line 21 (B029RC)
 2015,fiduciary_undistributed_dividends,16.1496,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2016,fiduciary_undistributed_dividends,16.1019,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2017,fiduciary_undistributed_dividends,15.9308,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"

@@ -3,6 +3,9 @@
 switch_amounts.csv: the yearly national amounts that a switch moves from one rule to another.
   - misreporting_wages, misreporting_proprietors: BEA's allowances for income missing from tax returns, in wages (NIPA
     Table 7.18 line 2) and in nonfarm proprietors' income (NIPA Table 7.14 line 2).
+  - business_transfers: business current transfer payments, net (NIPA Table 1.12 line 21), the part of the control
+    component "other" that AS's program spreads with sales taxes (their input subtr is these transfers less
+    subsidies).
   - misreporting_scorp: the same allowance inside S corporation profits (BEA's prototype S corporation accounts as
     revised in 2024, read from the sheet "business" of Piketty, Saez and Zucman's 2026 workbook).
   - property_tax_total: state and local property taxes (NIPA Tables 3.20 and 3.21, line 9).
@@ -52,6 +55,11 @@ psz_owner_and_partnership_shares.csv: two yearly shares from the national totals
     part of it.
   - partnership_capital_share: the capital component of partnership income over the capital and labor components,
     ttfkbus_p / (ttfkbus_p + ttfllbu_p).
+  - fixed_income_yield and scorp_yield: the income per dollar of wealth that PSZ use to turn interest and S
+    corporation income into wealth, ttfkfix / (ttinttaxw + ttmmbondfund + ttmiscw) and ttfkequ_s / ttscorw. The
+    switch top_tail_forbes uses them to size the wealth of the 400 richest that is not C corporation equity.
+  - top400_wealth_bn and household_c_equity_bn: the Forbes 400's wealth (top400) and households' C corporation
+    equity (ttdivw) in PSZ's totals, for the value of the switch that takes the 400's share from PSZ's own totals.
 
 retirement_db_shares.csv: defined benefit plans' share of what retirement plans hold, by year, measured two ways.
   - db_share_equity: corporate equity of private, state and local, and federal railroad defined benefit plans over
@@ -91,6 +99,8 @@ for y in years:
         add(y, 'misreporting_wages', nipa[('BA07RC', y)], 'NIPA 7.18 line 2 (BA07RC)')
     if ('B2636C', y) in nipa:
         add(y, 'misreporting_proprietors', nipa[('B2636C', y)], 'NIPA 7.14 line 2 (B2636C)')
+    if ('B029RC', y) in nipa:
+        add(y, 'business_transfers', nipa[('B029RC', y)], 'NIPA 1.12 line 21 (B029RC)')
     if ('W737RC', y) in nipa:
         add(y, 'property_tax_total', nipa[('W737RC', y)] + nipa[('W837RC', y)],
             'NIPA 3.20 line 9 plus 3.21 line 9 (W737RC + W837RC)')
@@ -206,10 +216,17 @@ with open(os.path.join(src, 'PSZ2022AppendixI__ParametersStata.tsv')) as f:
             by_year_psz[int(float(cells['A']))] = cells
 psz_rows = []
 for y in range(2015, 2020):
-    v = {k: float(by_year_psz[y][names[k]]) for k in ['ttfkequ_c', 'ttfkpen_eq', 'ttfkbus_p', 'ttfllbu_p']}
+    v = {k: float(by_year_psz[y][names[k]]) for k in ['ttfkequ_c', 'ttfkpen_eq', 'ttfkbus_p', 'ttfllbu_p', 'ttfkfix',
+                                                       'ttinttaxw', 'ttmmbondfund', 'ttmiscw', 'ttfkequ_s', 'ttscorw',
+                                                       'top400', 'ttdivw']}
     psz_rows.append({'year': y, 'c_equity_household_share': round(v['ttfkequ_c'] / (v['ttfkequ_c'] + v['ttfkpen_eq']), 5),
                      'partnership_capital_share': round(v['ttfkbus_p'] / (v['ttfkbus_p'] + v['ttfllbu_p']), 5),
-                     'source': 'PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p'})
+                     'fixed_income_yield': round(v['ttfkfix'] / (v['ttinttaxw'] + v['ttmmbondfund'] + v['ttmiscw']), 6),
+                     'scorp_yield': round(v['ttfkequ_s'] / v['ttscorw'], 6),
+                     'top400_wealth_bn': round(v['top400'] / 1000.0, 3),
+                     'household_c_equity_bn': round(v['ttdivw'] / 1000.0, 3),
+                     'source': 'PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, '
+                               'ttfllbu_p, ttfkfix, ttinttaxw, ttmmbondfund, ttmiscw, ttfkequ_s, ttscorw, top400, ttdivw'})
 with open(os.path.join(out, 'psz_owner_and_partnership_shares.csv'), 'w', newline='') as f:
     wr = csv.DictWriter(f, fieldnames=list(psz_rows[0]))
     wr.writeheader()

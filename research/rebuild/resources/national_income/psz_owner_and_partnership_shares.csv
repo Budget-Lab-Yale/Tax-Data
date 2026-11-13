@@ -1,6 +1,6 @@
-year,c_equity_household_share,partnership_capital_share,source
-2015,0.44898,0.59105,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p"
-2016,0.45014,0.58984,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p"
-2017,0.45706,0.59334,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p"
-2018,0.45443,0.59657,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p"
-2019,0.46596,0.59392,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p"
+year,c_equity_household_share,partnership_capital_share,fixed_income_yield,scorp_yield,top400_wealth_bn,household_c_equity_bn,source
+2015,0.44898,0.59105,0.050065,0.234234,2337.6,10171.285,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p, ttfkfix, ttinttaxw, ttmmbondfund, ttmiscw, ttfkequ_s, ttscorw, top400, ttdivw"
+2016,0.45014,0.58984,0.049418,0.220891,2397.4,10421.475,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p, ttfkfix, ttinttaxw, ttmmbondfund, ttmiscw, ttfkequ_s, ttscorw, top400, ttdivw"
+2017,0.45706,0.59334,0.051331,0.208903,2677.6,11966.136,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p, ttfkfix, ttinttaxw, ttmmbondfund, ttmiscw, ttfkequ_s, ttscorw, top400, ttdivw"
+2018,0.45443,0.59657,0.051441,0.222599,2891.7,12245.1,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p, ttfkfix, ttinttaxw, ttmmbondfund, ttmiscw, ttfkequ_s, ttscorw, top400, ttdivw"
+2019,0.46596,0.59392,0.047731,0.208454,2955.3,13314.477,"PSZ 2022 appendix workbook I, sheet ParametersStata: ttfkequ_c, ttfkpen_eq, ttfkbus_p, ttfllbu_p, ttfkfix, ttinttaxw, ttmmbondfund, ttmiscw, ttfkequ_s, ttscorw, top400, ttdivw"
