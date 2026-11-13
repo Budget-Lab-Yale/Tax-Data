@@ -1,4 +1,4 @@
-"""Builds the two tables that the national income switches read (resources/national_income/).
+"""Builds the three tables that the national income switches read (resources/national_income/).
 
 switch_amounts.csv: the yearly national amounts that a switch moves from one rule to another.
   - misreporting_wages, misreporting_proprietors: BEA's allowances for income missing from tax returns, in wages (NIPA
@@ -9,6 +9,8 @@ switch_amounts.csv: the yearly national amounts that a switch moves from one rul
   - property_tax_owner_occupied: the housing sector's taxes on production (NIPA Table 7.4.5 line 15) times
     owner-occupied housing's share of nonfarm housing gross value added (lines 9 and 8). BEA does not publish the
     owner-occupied part of line 15 in that table, so the share of value added stands in for it.
+  - fiduciary_undistributed_dividends: the dividends that trusts and estates receive and keep (AS's 2024 workbook,
+    sheet C22).
 
 as_ownership.csv: Auten and Splinter's (AS) ownership shares by year, from their 2024 workbook.
   - equity_*: the shares of C corporation equity held by households, by pension plans and life insurers, and by
@@ -18,6 +20,12 @@ as_ownership.csv: Auten and Splinter's (AS) ownership shares by year, from their
     block 3): household equity, household bonds, pension plans and life insurers, nonprofits.
   - property_tax_*: the shares of business capital that AS use for business property taxes (sheet C13, block 4):
     the same four holders and household pass-through assets.
+
+psz_business_split.csv: sole proprietors' share of proprietors' income in PSZ's series, by year (farms counted with
+  sole proprietors; the rest is partnerships). From PSZ's 2022-vintage appendix II, sheet compopeincdet (the output
+  behind their Tables B2b and B2f): capital and labor income of sole proprietors (mixk_s, mixl_s) over all
+  proprietors' income (mixk, mixl), all adults. The same source and method as explore/2026-11-13/national_income/
+  gap_psz/GAP.md, whose extract of the sheet (tables/psz_components.csv) is read here.
 
 Usage: python3 build_national_income_switches.py <folder of extracts> <resources/national_income folder>
 The folder of extracts holds nipa_series_for_switches.csv (lines of BEA's annual flat file NipaDataA.txt, release of
@@ -63,6 +71,15 @@ for r in sheet[4:]:
     if r and r[0].isdigit() and int(r[0]) in years and r[30] != '':
         add(int(r[0]), 'misreporting_scorp', float(r[30]), 'PSZ 2026 workbook, sheet business, S corporation '
             'unreported income (BEA prototype S corporation accounts, revised 2024)')
+# 2b. Dividends that trusts and estates receive and do not distribute, from AS's 2024 workbook, sheet C22 (block
+#     "Undistributed fiduciary income", column Dividends; millions of dollars).
+with open(os.path.join(src, 'AutenSplinter-IncomeIneq-2024__C22-Fiduciary.csv')) as f:
+    c22 = list(csv.reader(f))
+assert c22[2][13].startswith('Undistributed fiduciary') and c22[3][14] == 'Dividends', (c22[2][13], c22[3][14])
+for r in c22[4:]:
+    if r and r[0].isdigit() and int(r[0]) in years and len(r) > 14 and r[14] != '':
+        add(int(r[0]), 'fiduciary_undistributed_dividends', float(r[14]) / 1000.0,
+            'AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends')
 rows.sort(key=lambda r: (r['item'], r['year']))
 with open(os.path.join(out, 'switch_amounts.csv'), 'w', newline='') as f:
     wr = csv.DictWriter(f, fieldnames=['year', 'item', 'value_bn', 'source'])
@@ -96,3 +113,17 @@ with open(os.path.join(out, 'as_ownership.csv'), 'w', newline='') as f:
     wr.writeheader()
     wr.writerows(own)
 print('as_ownership.csv', len(own), 'rows')
+
+# 4. PSZ's split of proprietors' income between sole proprietors and partnerships, by year.
+with open(os.path.join(src, 'PSZ2022AppendixII__compopeincdet_components.csv')) as f:
+    v = {(int(r['year']), r['item']): float(r['share_of_ni']) for r in csv.DictReader(f) if r['group'] == 'all'}
+split = []
+for y in sorted({k[0] for k in v}):
+    sole = (v[(y, 'mixk_s')] + v[(y, 'mixl_s')]) / (v[(y, 'mixk')] + v[(y, 'mixl')])
+    split.append({'year': y, 'sole_share': round(sole, 5),
+                  'source': 'PSZ 2022 vintage appendix II, sheet compopeincdet: (mixk_s + mixl_s) / (mixk + mixl), all adults'})
+with open(os.path.join(out, 'psz_business_split.csv'), 'w', newline='') as f:
+    wr = csv.DictWriter(f, fieldnames=['year', 'sole_share', 'source'])
+    wr.writeheader()
+    wr.writerows(split)
+print('psz_business_split.csv', len(split), 'rows')

@@ -2019,7 +2019,6 @@
     "personal_interest_payments": "interest",
     "interest_imputed_pension_plans": "interest",
     "interest_imputed_life_insurance": "interest",
-    "proprietors_farm": "proprietors",
     "proprietors_nonfarm_ccadj": "proprietors",
     "dividends_fed_reserve_to_treasury": "dividends_gov"
    },
@@ -2342,6 +2341,7 @@
    "tables": {
     "amounts": "switch_amounts.csv",
     "as_ownership": "as_ownership.csv",
+    "business_split": "psz_business_split.csv",
     "_where": "resources/national_income/, built by resources_build/build_national_income_switches.py."
    },
    "presets": {
@@ -2362,6 +2362,7 @@
      "tax_exempt_partners": "none",
      "top_tail_forbes": "bsyz_overlay",
      "nonprofit_and_small_items": "mixed",
+     "fiduciary_retained_income": "inside_dividends",
      "property_taxes": "factor_income",
      "employer_health": "pay_up_to_median",
      "private_ccorp_share": "by_net_worth_group",
@@ -2384,6 +2385,7 @@
      "tax_exempt_partners": "none",
      "top_tail_forbes": "psz_forbes_wealth",
      "nonprofit_and_small_items": "psz_in_proportion_to_income",
+     "fiduciary_retained_income": "inside_dividends",
      "property_taxes": "psz_capital_and_homes",
      "employer_health": "psz_per_worker",
      "private_ccorp_share": "none",
@@ -2406,6 +2408,7 @@
      "tax_exempt_partners": "as_ten_percent",
      "top_tail_forbes": "none",
      "nonprofit_and_small_items": "as_persons_and_wages",
+     "fiduciary_retained_income": "as_by_trust_income",
      "property_taxes": "as_capital_and_imputed_rent",
      "employer_health": "as_w2_groups",
      "private_ccorp_share": "none",
@@ -2417,7 +2420,6 @@
     "1 unit and ranking; 22 dependent filers": "A choice of the report, not of the allocation: the scripts in explore/2026-11-13/national_income/switches/scripts/ build tax units, PSZ's equal-split adults aged 20 and over, and AS's size-adjusted groups from any allocation.",
     "7 corrections to tax-return income": "Not needed: units are ranked by national income, so loss carryovers, gambling losses and refunds never enter.",
     "15 inflation correction of interest": "Not built: AS's rule needs the corporate bond yields and business net interest paid, which are not in our tables.",
-    "17 retained income of trusts": "Not built: the amount retained in trusts (SOI Form 1041) is not in our tables.",
     "20 interest": "Not switched: AS do not describe how they take out government interest.",
     "21 non-filers": "The non-filing units are the rebuild's own. AS's 5% of underreported income to non-filers is inside underreported_income.",
     "24, 25, 27 government consumption, deficit, estate tax": "Post-tax income only; not built.",
@@ -2489,7 +2491,7 @@
      "values": {
       "scf_accounts_mixed_standins": "Ours: 70% by the retirement accounts in the file; 30% (ownership db_share, NOT VERIFIED) by a stand-in for defined benefit claims, PSZ's for dividends, retained earnings and interest (with wages counted only above the median) and AS's for the corporate tax.",
       "psz_pension_wealth": "PSZ since 2020 (update log p. 8): all of it 60% by taxable pension distributions, 30% by wages and 10% by non-taxable distributions.",
-      "as_accounts_and_earned_income": "AS (2024, pp. 2195 and 2198; appendix pp. 12-14): defined contribution wealth by account balances, defined benefit plans by AS's earned income, with AS's defined benefit share of pension-held equity (46.5% in 2019, workbook sheet C12). APPROXIMATION: the account balances are the file's (drawn from the SCF), where AS use Forms 5498 and the SCF by income and age."
+      "as_accounts_and_earned_income": "AS (2024, pp. 2195 and 2198; appendix pp. 12-14): defined contribution wealth by account balances, defined benefit plans by AS's earned income, with AS's defined benefit share of pension-held equity (46.5% in 2019, workbook sheet C12). APPROXIMATION: the account balances are the file's (drawn from the SCF), where AS use Forms 5498 and the SCF by income and age. PENDING: this workbook value is disputed against a direct reading of the Financial Accounts (stress/STRESS.md) and is being reconciled in loose_ends/; the as preset uses AS's workbook value until then."
      },
      "psz": "psz_pension_wealth",
      "as": "as_accounts_and_earned_income",
@@ -2547,7 +2549,7 @@
      "description": "The shares of C corporation equity held by households, by retirement plans, and by nonprofits and government.",
      "values": {
       "financial_accounts": "Ours: the Financial Accounts with investment funds looked through to their holders (2019: 48.0%, 46.6%, 5.3%). PSZ's own shares are not in our sources, so the psz preset uses these.",
-      "as_workbook": "AS (2024 workbook sheet C12; 2019: 45.6%, 47.9%, 6.5%). The workbook ends in 2019; later years keep 2019's shares."
+      "as_workbook": "AS (2024 workbook sheet C12; 2019: 45.6%, 47.9%, 6.5%). The workbook ends in 2019; later years keep 2019's shares. PENDING: this workbook value is disputed against a direct reading of the Financial Accounts (stress/STRESS.md) and is being reconciled in loose_ends/; the as preset uses AS's workbook value until then."
      },
      "psz": "financial_accounts",
      "as": "as_workbook",
@@ -2570,7 +2572,7 @@
      "description": "Under AS's incidence, the parts of the capital three quarters of the corporate tax.",
      "values": {
       "owner_shares_bond_9pct": "Ours: the equity owner shares, with 9% of the households' part moved to bonds (ownership corp_tax household_bond_share, NOT VERIFIED). 2019: household equity 43.7%, bonds 4.3%, retirement 46.6%, nonprofits 5.3%.",
-      "as_asset_shares": "AS (2024 workbook sheet C13; 2019: household equity 27.9%, household bonds 7.3%, pensions and life insurance 58.3%, nonprofits 6.1%). Later years keep 2019's shares."
+      "as_asset_shares": "AS (2024 workbook sheet C13; 2019: household equity 27.9%, household bonds 7.3%, pensions and life insurance 58.3%, nonprofits 6.1%). Later years keep 2019's shares. PENDING: this workbook value is disputed against a direct reading of the Financial Accounts (stress/STRESS.md) and is being reconciled in loose_ends/; the as preset uses AS's workbook value until then."
      },
      "psz": "owner_shares_bond_9pct",
      "as": "as_asset_shares",
@@ -2611,6 +2613,17 @@
      "psz": "psz_in_proportion_to_income",
      "as": "as_persons_and_wages",
      "ours": "mixed"
+    },
+    "fiduciary_retained_income": {
+     "inventory_row": "17",
+     "description": "Who receives the dividends that trusts and estates receive and do not distribute ($15 billion in 2019, AS workbook sheet C22).",
+     "values": {
+      "inside_dividends": "Ours, close to PSZ (update log p. 2), who spread income retained in trusts with other income of the same kind: these dividends are inside the households' part of dividends and follow reported dividends.",
+      "as_by_trust_income": "AS (2024, p. 2200; appendix p. 11): in proportion to the trust and estate income reported on returns. APPROXIMATION: only the dividends are moved; the interest ($5 billion) and other income ($14 billion) that trusts keep stay with their own components."
+     },
+     "psz": "inside_dividends",
+     "as": "as_by_trust_income",
+     "ours": "inside_dividends"
     },
     "property_taxes": {
      "inventory_row": "18",
@@ -2653,7 +2666,7 @@
      "description": "Whether sole proprietors and partnerships share one control total and one gap.",
      "values": {
       "pooled": "Ours, PSZ 2018 (AS 2026 reply, p. 10), and the closest to AS, who spread the residual by reported proprietors' income: one control total for Schedule C, farm and partnership income.",
-      "by_type": "PSZ 2026 (pp. 5 and 12, footnote 18; Figure 3): nonfarm proprietors' income is split into sole proprietors and partnerships (49.8% partnerships in 2019), and each type's gap stays within the type; farm income goes with sole proprietors. PSZ publish the split for 2019 only; the 2019 shares are used in every year."
+      "by_type": "PSZ 2026 (pp. 5 and 12, footnote 18): proprietors' income is split into sole proprietors (with farms) and partnerships, and each type's gap stays within the type. The split is PSZ's own by year (psz_business_split.csv, from their 2022-vintage appendix: sole proprietors 57.4% in 2015, 47.7% in 2019), the source and method of gap_psz/GAP.md; years after 2019 keep 2019's split. NIPA does not publish a split, so a source would have to be chosen if this became our rule."
      },
      "psz": "by_type",
      "as": "pooled",
@@ -2666,16 +2679,16 @@
      "misreporting_proprietors": "proprietors",
      "misreporting_scorp": "scorp",
      "property_tax_total": "production_tax_state",
+     "fiduciary_undistributed_dividends": "dividends_c",
      "property_tax_owner_occupied": "production_tax_state",
      "_what": "The amounts of switch_amounts.csv, each with the control component it is tied to in a year the table does not cover (the last covered year's ratio)."
     },
     "business_types": {
-     "partnership_share_of_nonfarm": 0.49766,
      "partnership_share_of_misreporting": 0.15579,
      "partnership_share_of_excess_depreciation": 1.11879,
      "psz_capital_share_partnership": 0.5,
      "psz_capital_share_sole": 0.2,
-     "_source": "PSZ 2026 Figure 3, panel (a), with its data in the workbook sheet DataFig3 (2019, $ billion): total income of nonfarm sole proprietors 764.86 and of partnerships 757.75; misreported income 482.58 and 89.05; excess depreciation -43.65 and 411.10 (also Table 1). The shares are held in every year. The capital shares of proprietors' income are PSZ's (update log p. 8)."
+     "_source": "The split of the control between the types is in psz_business_split.csv. These shares divide two pieces of the gap between the types when a switch gives a piece to AS's rule: PSZ 2026 Figure 3, panel (a), with its data in the workbook sheet DataFig3 (2019, $ billion): misreported income of nonfarm sole proprietors 482.58 and of partnerships 89.05; excess depreciation -43.65 and 411.10 (also Table 1). Held in every year. The capital shares of proprietors' income are PSZ's (update log p. 8)."
     },
     "audit": {
      "nonfiler_share": 0.05,

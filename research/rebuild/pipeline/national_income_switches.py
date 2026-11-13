@@ -43,9 +43,10 @@ PAR = SW['parameters']
 BN = NI.BN
 item, share, spread, positive = NI.item, NI.share, NI.spread, NI.positive
 
-# The items read from the year file: those national_income.py reads and four more that AS's rules use (real estate
-# taxes on the return, the statutory adjustments and taxable Social Security inside AGI, the age of a dependent filer).
-READ = NI.READ + ['salt_prop', 'adjustments', 'ss_taxable', 'dep_filer_age']
+# The items read from the year file: those national_income.py reads and five more that AS's rules and the units use
+# (real estate taxes on the return, the statutory adjustments and taxable Social Security inside AGI, trust and
+# estate income, the age of a dependent filer).
+READ = NI.READ + ['salt_prop', 'adjustments', 'ss_taxable', 'dep_filer_age', 'estate']
 
 # The columns of one allocation, in the order they are built. The first sixteen are components of national income and
 # each sums to a control total. The last six are the pension and social insurance flows, which sum to zero by system.
@@ -125,6 +126,13 @@ def as_ownership(year):
     last year's shares."""
     t = pd.read_csv(os.path.join(NI.RES, SW['tables']['as_ownership'])).set_index('year')
     return t.loc[min(year, int(t.index.max()))].to_dict()
+
+
+def psz_sole_share(year):
+    """Sole proprietors' share of proprietors' income in PSZ's series (psz_business_split.csv, 2015-2019); farms count
+    with sole proprietors and the rest is partnerships. A later year has the last year's share."""
+    t = pd.read_csv(os.path.join(NI.RES, SW['tables']['business_split'])).set_index('year')['sole_share']
+    return float(t.loc[min(year, int(t.index.max()))])
 
 
 def owner_shares(year, value, base):
@@ -312,6 +320,7 @@ def year_base(df, year, C, memo, run):
         base['cols'].update(f(df, w, C, ctx))
     base['amounts'] = yearly_amounts(year, C)
     base['as_ownership'] = as_ownership(year)
+    base['psz_sole_share'] = psz_sole_share(year)
     base['fiscal'] = fiscal_income(df)
     base['nonprofit_as'] = NI.nonprofit_share(df, w, ctx['pay'].sum(1))
     base['forbes_records'] = item(df, 'billionaire') == 1
@@ -365,9 +374,9 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
 
     The control total is reported income plus a gap. The gap holds BEA's allowance for misreported income, the excess
     of tax depreciation over economic depreciation, and other differences.
-    1. Business types (switch business_types). pooled: one control and one gap for the three types. by_type: PSZ's
-       2026 split of nonfarm proprietors' income into sole proprietors and partnerships, each with its own gap; farm
-       income goes with sole proprietors.
+    1. Business types (switch business_types). pooled: one control and one gap for the three types. by_type: the
+       control is split between sole proprietors (with farms) and partnerships in PSZ's proportions of the year
+       (psz_business_split.csv), each with its own gap.
     2. Pieces of the gap that a switch gives to AS's rule are taken out of the control first:
        - misreported income (underreported_income = as_audit_shares): NIPA Table 7.14's allowance, by audit_shares;
        - excess depreciation (partnership_excess_depreciation = as_2025_linked): NIPA's capital consumption
@@ -382,8 +391,7 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
     A = base['amounts']
     parts = business_parts(df)
     forbes_total = float((w * fo['proprietors']).sum())
-    farm = base['ctx']['memo']['proprietors_farm']
-    partnership_control = float(T['partnership_share_of_nonfarm']) * (C['proprietors'] - farm)
+    partnership_control = (1 - base['psz_sole_share']) * C['proprietors']
     # 1. The control by type, each less its part of the Forbes records' dollars.
     keep = 1 - forbes_total / C['proprietors']
     total = {'partnership': partnership_control * keep, 'sole': (C['proprietors'] - partnership_control) * keep}
@@ -499,7 +507,9 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R):
     Each is split among owners: retirement plans (by the retirement shares R), nonprofits and government, and
     households. Returns the three columns without the nonprofit part, and the nonprofit
     dollars of each, which the caller spreads.
-    1. Dividends: the household part by reported dividends (Forbes records keep their own under the overlay).
+    1. Dividends: the household part by reported dividends (Forbes records keep their own under the overlay). With
+       fiduciary_retained_income = as_by_trust_income, the dividends that trusts and estates keep are taken out of
+       the household part and spread by the trust and estate income on returns (AS 2024, page 2200).
     2. Retained earnings: the household part by the switch retained_earnings_owners (household_equity_shares), after
        the Forbes records' dollars (forbes_amounts).
     3. The corporate tax, switch corporate_tax_incidence.
@@ -513,8 +523,14 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R):
     total = C['dividends_c']
     apart = fo['forbes']
     household = O['household'] * total - float((w * fo['dividends_c']).sum())
+    kept_by_trusts = np.zeros(n)
+    if sw['fiduciary_retained_income'] == 'as_by_trust_income':
+        f = base['amounts']['fiduciary_undistributed_dividends']
+        household -= f
+        kept_by_trusts = f * share(item(df, 'estate'), w, 'trust and estate income')
     out['dividends_c'] = (O['retirement'] * total * R['equity'] + household * share(item(df, 'dividends') * ~apart, w,
-                                                                                    'dividends') + fo['dividends_c'])
+                                                                                    'dividends') + fo['dividends_c']
+                          + kept_by_trusts)
     np_dollars['dividends_c'] = O['nonprofit'] * total
     # 2. Retained earnings.
     total = C['retained_c']

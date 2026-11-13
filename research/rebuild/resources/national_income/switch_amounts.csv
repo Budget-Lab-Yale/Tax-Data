@@ -1,4 +1,9 @@
 year,item,value_bn,source
+2015,fiduciary_undistributed_dividends,16.1496,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
+2016,fiduciary_undistributed_dividends,16.1019,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
+2017,fiduciary_undistributed_dividends,15.9308,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
+2018,fiduciary_undistributed_dividends,15.6508,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
+2019,fiduciary_undistributed_dividends,15.3247,"AS 2024 workbook, sheet C22, undistributed fiduciary income, dividends"
 2015,misreporting_proprietors,604.26,NIPA 7.14 line 2 (B2636C)
 2016,misreporting_proprietors,592.964,NIPA 7.14 line 2 (B2636C)
 2017,misreporting_proprietors,605.013,NIPA 7.14 line 2 (B2636C)
