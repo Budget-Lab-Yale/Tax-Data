@@ -72,7 +72,7 @@
   "log_every_passes": 10
  },
  "translation": {
-  "_what": "The translation table: one row per survey variable shared with the PUF, with how the survey's amount is defined (items, first_year, part, loss_cap, less_traditional_deferrals), how function 1 maps it beyond the dollar line (dollar_line, loss_line, match, rank_against; a null line keeps dollars throughout, a line of 0 maps by rank throughout), and whether function 2 fills in (fill_in). Each row's reason says why it departs from the default of dollars and no fill-in. report_lines are the dollar lines of the report's size ranges. See FEATURES.md, \"Translation: putting the surveys on the PUF's terms\".",
+  "_what": "The translation table: one row per survey variable shared with the PUF, with how the survey's amount is defined (items, first_year, part, loss_cap, less_traditional_deferrals), how function 1 maps it beyond the dollar line (dollar_line, loss_line, match, rank_against; a null line keeps dollars throughout, a line of 0 maps by rank throughout), and the reporting form of a survey item whose answers differ from the tax return (reporting_form; pretrain/fillin.py). Each row's reason says why it departs from the default of dollars and no fill-in. report_lines are the dollar lines of the report's size ranges. See FEATURES.md, \"Translation: putting the surveys on the PUF's terms\".",
   "table": [
    {
     "survey": "scf",
@@ -80,7 +80,6 @@
     "items": [
      "married"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (build_scf.R, build_cex.R)"
    },
    {
@@ -89,7 +88,6 @@
     "items": [
      "n_dep"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (build_scf.R, build_cex.R)"
    },
    {
@@ -98,7 +96,6 @@
     "items": [
      "age_range"
     ],
-    "type_for_fill_in": false,
     "reason": "the primary filer's range, couples by the rule in ages.py"
    },
    {
@@ -107,7 +104,6 @@
     "items": [
      "age1"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported: the primary filer's age by the rule in ages.py (so it lies in its age range); 80 and over as 80, the coarsest of the three surveys' top codes (the CEX's, which groups everyone from 83 or 84)"
    },
    {
@@ -116,7 +112,6 @@
     "items": [
      "age2"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported, couples only; 80 and over as 80, as for the primary filer"
    },
    {
@@ -125,7 +120,6 @@
     "items": [
      "k1_owner"
     ],
-    "type_for_fill_in": false,
     "reason": "a partnership, S corporation or LLC interest (build_scf.R)"
    },
    {
@@ -138,39 +132,6 @@
     "dollar_line": 0,
     "match": "percentile_from_top",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       5000
-      ],
-      [
-       5000,
-       15000
-      ],
-      [
-       15000,
-       30000
-      ],
-      [
-       30000,
-       60000
-      ],
-      [
-       60000,
-       120000
-      ],
-      [
-       120000,
-       300000
-      ],
-      [
-       300000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": true,
     "reason": "link wage (28 October): the PEU's wages (X5702) less the traditional part of the respondent's and the spouse's or partner's elective deferrals (settings deferrals; not asked outside the PEU, so nothing is subtracted there); then onto the tax data's box 1 wages, the SCF's share with wages kept. Before 28 October: dollars to $100,000, count from the top above it (the SCF has more units than the tax data above every line from about $100,000); function 2 fills in the missing earners first (28 October, John 27 October: so the survey's share with wages matches the tax data's), so function 1 is percentile_from_top: each earner keeps its share of all the survey's units above it and gets the tax data's wages with the same share of all units above it, which leaves the tax data's smallest wages to function 2 (the percentile rule among all earners once the missing small earners are in)"
    },
    {
@@ -181,35 +142,7 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       100
-      ],
-      [
-       100,
-       500
-      ],
-      [
-       500,
-       2000
-      ],
-      [
-       2000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "zero-reporters hide holders: the SCF's share with none is far above the tax data's"
    },
    {
@@ -220,35 +153,7 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       100
-      ],
-      [
-       100,
-       500
-      ],
-      [
-       500,
-       2000
-      ],
-      [
-       2000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "zero-reporters hide holders: the SCF's share with none is far above the tax data's"
    },
    {
@@ -261,39 +166,7 @@
     "loss_cap": -3000,
     "loss_line": 2999,
     "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, while the SCF reports it as on the return, where a loss stops at the limit; losses past the $2,999 line are matched to the tax data's losses past $3,000.",
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -3000
-      ],
-      [
-       -3000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "losses past $3,000 are not on the return (definition); zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
     "match": "percentile"
    },
@@ -305,8 +178,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "gross Social Security alone (John, 27 October), in place of Social Security plus pensions (X5722, whose pensions include no rollovers while the PUF's do): the benefits section, the respondent's and the spouse's or partner's current benefit (X5301-X5312) annualized, SSI (kind code 7) left out; units outside the PEU their share of X6406 (build_scf.R; explore/2026-10-28/scf_social_security/)"
    },
    {
@@ -317,35 +188,7 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       100
-      ],
-      [
-       100,
-       500
-      ],
-      [
-       500,
-       2000
-      ],
-      [
-       2000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "zero-reporters hide holders, as for taxable interest (28 October): 2.1% against 3.6% with any, equal at $5,000 or more (AUDIT.md)"
    },
    {
@@ -356,39 +199,7 @@
     ],
     "dollar_line": 0,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -10000
-      ],
-      [
-       -10000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "the SCF's business income (X5704) is not measured as on Schedules C and F; by count from the top; function 2 (28 October) fills in the missing small holders and losses (10.7% against 18.6% with any, losses 0.8% against 4.4%; after count from the top alone no SCF unit is below about $5,000: AUDIT.md)"
    },
    {
@@ -400,43 +211,7 @@
     "dollar_line": 0,
     "match": "percentile",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -25000
-      ],
-      [
-       -25000,
-       -3000
-      ],
-      [
-       -3000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "Schedule E split in two (John, 27 October): rental income, the property section's net income per property (X1730, X1830, X2010, X2020) plus gross rent from part of the home or farm (X1224, X505), against the PUF's rents and royalties; function 2 fills in missing holders, losses included (zeros only), then amounts by percentile among holders, income and losses separately; no depreciation estimate (explore/2026-10-28/scf_schedule_e/). Not steered by an owner flag: the tax data has no measure of owning rental property other than a rental amount itself (RESULTS.md of 28 October)"
    },
    {
@@ -448,46 +223,7 @@
     "dollar_line": 0,
     "match": "percentile",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -25000
-      ],
-      [
-       -25000,
-       -3000
-      ],
-      [
-       -3000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ],
-     "type_extra": [
-      "k1_owner"
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "Schedule E split in two (John, 27 October): the rest, X5714 less rental income floored at zero, against the PUF's other Schedule E parts (partnerships, S corporations, estates and trusts, farm rental); function 2 fills in missing holders, losses included (zeros only), steered to owners of a pass-through (the partnership flag in its type), then amounts by percentile among holders, income and losses separately. The SCF's business-section profit share is not used (book profit)"
    },
    {
@@ -496,7 +232,6 @@
     "items": [
      "married"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (build_scf.R, build_cex.R)"
    },
    {
@@ -505,7 +240,6 @@
     "items": [
      "n_dep"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (build_scf.R, build_cex.R)"
    },
    {
@@ -514,7 +248,6 @@
     "items": [
      "age_range"
     ],
-    "type_for_fill_in": false,
     "reason": "the primary filer's range, couples by the rule in ages.py"
    },
    {
@@ -523,7 +256,6 @@
     "items": [
      "age1"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported: the primary filer's age by the rule in ages.py (so it lies in its age range); 80 and over as 80, since the CEX codes everyone from 83 (84 in 2019 and 2024) as one value"
    },
    {
@@ -532,7 +264,6 @@
     "items": [
      "age2"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported, couples only; 80 and over as 80, as for the primary filer"
    },
    {
@@ -544,39 +275,6 @@
     "dollar_line": 0,
     "match": "percentile_from_top",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       5000
-      ],
-      [
-       5000,
-       15000
-      ],
-      [
-       15000,
-       30000
-      ],
-      [
-       30000,
-       60000
-      ],
-      [
-       60000,
-       120000
-      ],
-      [
-       120000,
-       300000
-      ],
-      [
-       300000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": true,
     "reason": "link wage (28 October): wages as reported (the CEX reports no deferrals); onto the tax data's box 1 wages, the CEX's share with wages kept. Before 28 October: dollars; function 2 fills in the missing earners first (28 October, John 27 October: so the survey's share with wages matches the tax data's), so function 1 is percentile_from_top: each earner keeps its share of all the survey's units above it and gets the tax data's wages with the same share of all units above it, which leaves the tax data's smallest wages to function 2 (the percentile rule among all earners once the missing small earners are in)"
    },
    {
@@ -587,8 +285,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "default"
    },
    {
@@ -599,39 +295,7 @@
     ],
     "dollar_line": 0,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -10000
-      ],
-      [
-       -10000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "the CEX's self-employment income is not measured as on Schedules C and F; by count from the top; function 2 (28 October) fills in the missing small holders and losses (11.5% against 18.8% with any, losses 0.4% against 4.3%: AUDIT.md)"
    },
    {
@@ -640,7 +304,6 @@
     "items": [
      "married"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (build_cps.R). Every couple is one joint unit, so 36-38% are married against 32-34% of the tax data's units"
    },
    {
@@ -649,7 +312,6 @@
     "items": [
      "n_dep"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (build_cps.R). 72-75% claim no dependent against 66-69% in the tax data"
    },
    {
@@ -658,7 +320,6 @@
     "items": [
      "age_range"
     ],
-    "type_for_fill_in": false,
     "reason": "the primary filer's range, couples by the rule in ages.py; within 3 points of the tax data in every range and year"
    },
    {
@@ -667,7 +328,6 @@
     "items": [
      "age1"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported: the primary filer by the rule in ages.py; 80 and over as 80 (the CPS codes 80-84 as 80 and 85 and over as 85, the CEX cannot separate them)"
    },
    {
@@ -676,7 +336,6 @@
     "items": [
      "age2"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported, couples only; 80 and over as 80, as for the primary filer"
    },
    {
@@ -685,7 +344,6 @@
     "items": [
      "filer"
     ],
-    "type_for_fill_in": false,
     "reason": "the filing flag drawn from the unit's calibrated filing chance (the filing stage, filing.py: the filing rule v4, calibrated every year; the table's filer_p, which training redraws it from in every pass)"
    },
    {
@@ -694,7 +352,6 @@
     "items": [
      "filing_status"
     ],
-    "type_for_fill_in": false,
     "reason": "the units' filing status (build_cps.R): joint for every couple, head of household for an unmarried head with a qualifying-child dependent, single otherwise; separate only on CBO units with the separate-return split. Non-filing units carry the status the rules give them"
    },
    {
@@ -703,7 +360,6 @@
     "items": [
      "n_dep_ctc"
     ],
-    "type_for_fill_in": false,
     "reason": "child credit children: dependents who are qualifying children under 17 (build_cps.R, the approximation tax_units.py makes); the PUF's N24 counts only children on returns that claim the credit"
    },
    {
@@ -712,7 +368,6 @@
     "items": [
      "n_dep_eitc"
     ],
-    "type_for_fill_in": false,
     "reason": "EITC children: dependents who are qualifying children (build_cps.R, the approximation tax_units.py makes); the PUF's EIC counts only children on returns that claim the credit"
    },
    {
@@ -721,7 +376,6 @@
     "items": [
      "k1_owner"
     ],
-    "type_for_fill_in": false,
     "reason": "computed from the partnership and S corporation parts, as on the PUF; the CPS does not ask them, so it is 0 on every CPS unit"
    },
    {
@@ -733,39 +387,6 @@
     "dollar_line": 0,
     "match": "percentile_from_top",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       5000
-      ],
-      [
-       5000,
-       15000
-      ],
-      [
-       15000,
-       30000
-      ],
-      [
-       30000,
-       60000
-      ],
-      [
-       60000,
-       120000
-      ],
-      [
-       120000,
-       300000
-      ],
-      [
-       300000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": true,
     "reason": "link wage (28 October): wages as reported (no RETCB_VAL pull, John 27 October); onto the tax data's box 1 wages, the CPS's share with wages kept. Before 28 October, by count from the top: the CPS has more units than the tax data above every line from $25,000 (2019: 96.1 against 88.9 million above $25,000, 29.0 against 21.9 above $100,000, 0.30 against 0.19 above $1 million) and fewer below $10,000, with the share with none within 3 points; by count from the top; function 2 fills in the missing earners first (28 October, John 27 October: so the survey's share with wages matches the tax data's), so function 1 is percentile_from_top: each earner keeps its share of all the survey's units above it and gets the tax data's wages with the same share of all units above it, which leaves the tax data's smallest wages to function 2 (the percentile rule among all earners once the missing small earners are in)"
    },
    {
@@ -776,35 +397,6 @@
     ],
     "dollar_line": 0,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       100
-      ],
-      [
-       100,
-       500
-      ],
-      [
-       500,
-       2000
-      ],
-      [
-       2000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
     "reason": "the CPS reports one dividend amount, put in qualified dividends (most of ordinary dividends: 78% of the 2015 PUF's dollars; the CPS's other dividends are zero) and compared with the tax data's ordinary dividends (rank_against). Since 28 October: function 2 fills in the missing holders (15.5% against 18.0% with any, about 0.8 times the tax data's units at every line up to $10,000), then amounts by percentile among holders (holders are missing at all sizes; AUDIT.md). Before: by count from the top",
     "rank_against": "dividends",
     "match": "percentile"
@@ -815,8 +407,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "stage 3 (27 October): the CPS reports one dividend amount, put in qualified dividends (row div_pref); ordinary dividends less qualified are zero on the CPS"
    },
    {
@@ -827,8 +417,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "default: the share with none within 1 point and the mean within 2-9% of the tax data in every year"
    },
    {
@@ -839,8 +427,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); the CPS's one capital gains item goes to long-term gains"
    },
    {
@@ -853,39 +439,7 @@
     ],
     "dollar_line": 0,
     "loss_cap": 0,
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -3000
-      ],
-      [
-       -3000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "first_year": 2018,
     "reason": "the CPS's capital gains (INCCAPG) as long-term gains, losses read as zero, asked from tax year 2018 only: zero in 2015 and 2017 (agreed 23 October), missing there since 29 October (not shown in training, as any item a survey does not ask; John, 28 October), so the CPS of those years no longer teaches the model that CPS units have no gains. Since 28 October: function 2 fills in the missing holders in the years asked (6.1% against 10.4% with any), losses included, then amounts by percentile among holders (the CPS's amounts fall short more the larger they are: median $2,000 against $4,800; AUDIT.md)",
     "match": "percentile"
@@ -898,8 +452,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -908,8 +460,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -918,8 +468,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "zero: the CPS's retirement distributions (INCRETIR; from 2018 INCRET1, INCRET2, pensions and annuities) all go to taxable pensions (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -931,35 +479,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       5000
-      ],
-      [
-       5000,
-       15000
-      ],
-      [
-       15000,
-       30000
-      ],
-      [
-       30000,
-       60000
-      ],
-      [
-       60000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
     "reason": "all pensions and retirement distributions taken as taxable (the old non-filer pool's mapping, agreed 23 October): the builder's series bridged across the 2019 redesign; since 28 October with the survivor and disability pensions that are pensions on a return (Form 1099-R sources, build_cps.R), and function 2 fills in the missing recipients, compared with the tax data's taxable pensions plus taxable IRA distributions (filers only 21.1 against 36.8 million; 0.56-0.59 of the tax data's units at every line from $1,000 to $100,000; AUDIT.md)",
     "rank_against": [
      "txbl_pens_dist",
@@ -972,8 +491,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "zero (3 November, the slot new that day): the CPS's pensions and retirement distributions are all taken as taxable (row txbl_pens_dist, agreed 23 October), so the non-taxable rest of pensions is none and the CPS's gross pensions equal its taxable pensions, as its gross retirement income less gross Social Security did before. The CPS asks the gross amount received and nothing about the taxable part. Taxable Social Security, zero on the CPS until 3 November, is no longer a slot: the file computes it on every record by the section 86 worksheet (the table stage's log still counts the non-filing units it would give a positive amount)"
    },
    {
@@ -984,31 +501,7 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       3000
-      ],
-      [
-       3000,
-       6000
-      ],
-      [
-       6000,
-       12000
-      ],
-      [
-       12000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "taken as reported (agreed 23 October); since 28 October function 2 fills in the missing recipients (2.0% against 3.9% with any, at all sizes: AUDIT.md)"
    },
    {
@@ -1017,8 +510,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); alimony is inside INCOTHER, which goes to the rest of AGI"
    },
    {
@@ -1027,8 +518,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -1037,8 +526,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -1047,8 +534,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); itemized deduction"
    },
    {
@@ -1057,8 +542,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); itemized deduction"
    },
    {
@@ -1069,39 +552,7 @@
     ],
     "dollar_line": 0,
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       null,
-       -10000
-      ],
-      [
-       -10000,
-       0
-      ],
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       250000
-      ],
-      [
-       250000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "nonfarm and farm self-employment income (INCBUS + INCFARM) together as Schedule C, farm zero (agreed 23 October). Since 28 October: function 2 fills in the missing small holders and losses (filers only 6.4 against 19.4 million holders, 0.27 against 7.2 million losses), and amounts by count from the top (the CPS has more units at $50,000 or more: 2.35 against 1.76 million; AUDIT.md)"
    },
    {
@@ -1110,8 +561,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1120,8 +569,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1130,8 +577,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1140,8 +585,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1150,8 +593,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1160,8 +601,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1170,8 +609,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1180,8 +617,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1190,8 +625,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1200,8 +633,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); partnership and S corporation income"
    },
    {
@@ -1212,8 +643,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "part": "positive",
     "reason": "the positive part of net rent, royalties, estates and trusts (INCRENT) (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
@@ -1225,8 +654,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "part": "loss",
     "reason": "the loss part of INCRENT, stored positive as the PUF's loss field (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
@@ -1236,8 +663,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October); estates and trusts are inside INCRENT, which goes to rents"
    },
    {
@@ -1246,8 +671,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -1256,8 +679,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -1266,8 +687,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -1276,8 +695,6 @@
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "zero: the CPS's farm self-employment income goes to Schedule C with nonfarm (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
    },
    {
@@ -1289,8 +706,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "the rest of the pool's gross income: other income (INCOTHER, which holds alimony) and, since 28 October, only the survivor and disability payments that are not pensions on a return (workers' compensation, black lung, estates and trusts and the like, build_cps.R); the 1099-R pension sources went to pensions"
    },
    {
@@ -1299,7 +714,6 @@
     "items": [
      "married"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (roster_sipp.py)"
    },
    {
@@ -1308,7 +722,6 @@
     "items": [
      "n_dep"
     ],
-    "type_for_fill_in": true,
     "reason": "taken as reported: the survey's tax units (roster_sipp.py)"
    },
    {
@@ -1317,7 +730,6 @@
     "items": [
      "age_range"
     ],
-    "type_for_fill_in": false,
     "reason": "the primary filer's range, couples by the rule in ages.py"
    },
    {
@@ -1326,7 +738,6 @@
     "items": [
      "age1"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported (age at the interview, as the CPS): the primary filer by the rule in ages.py; 80 and over as 80, as for the other surveys"
    },
    {
@@ -1335,7 +746,6 @@
     "items": [
      "age2"
     ],
-    "type_for_fill_in": false,
     "reason": "taken as reported, couples only; 80 and over as 80, as for the primary filer"
    },
    {
@@ -1348,39 +758,6 @@
     "dollar_line": 0,
     "match": "percentile_from_top",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       5000
-      ],
-      [
-       5000,
-       15000
-      ],
-      [
-       15000,
-       30000
-      ],
-      [
-       30000,
-       60000
-      ],
-      [
-       60000,
-       120000
-      ],
-      [
-       120000,
-       300000
-      ],
-      [
-       300000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": true,
     "reason": "link wage (28 October): wages less the traditional part of each adult's own elective deferrals at the main employer (TSCNTAMT_401, asked in 2021 and 2023 only; settings deferrals), as reported in 2015-2019; onto the tax data's box 1 wages, the SIPP's share with wages kept. Before 28 October, by count from the top: the SIPP has more units than the tax data above $100,000 in every year (2019: 25.0 against 22.0 million) and almost none above $1 million (0.01 against 0.19 million; its earnings are top-coded), the top 1% holding 10.9% of positive wages against 14.3%; the share with none is 6-8 points above the tax data's in every year (2019: 30.4% against 23.1%). By count from the top, as the CPS's wages (26 October, first table run); function 2 fills in the missing earners first (28 October, John 27 October: so the survey's share with wages matches the tax data's), so function 1 is percentile_from_top: each earner keeps its share of all the survey's units above it and gets the tax data's wages with the same share of all units above it, which leaves the tax data's smallest wages to function 2 (the percentile rule among all earners once the missing small earners are in)"
    },
    {
@@ -1392,35 +769,7 @@
     "dollar_line": 50000,
     "match": "percentile",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       100
-      ],
-      [
-       100,
-       500
-      ],
-      [
-       500,
-       2000
-      ],
-      [
-       2000,
-       10000
-      ],
-      [
-       10000,
-       50000
-      ],
-      [
-       50000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "new 28 October (John, 27 October): income from stocks and mutual funds (TINC_STMF) against the tax data's ordinary dividends; function 2 fills in the missing holders (14.1% against 18.0% with any), dollars below $50,000 (PUF-year dollars, grown to the year), above it by percentile among the units above the line (top-coded: 0.74 against 0.41 million at $100,000, none at $500,000; AUDIT.md)"
    },
    {
@@ -1431,8 +780,6 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
-    "fill_in": null,
-    "type_for_fill_in": false,
     "reason": "new 28 October (John, 27 October): gross Social Security as reported (TSSSAMT, before Medicare premiums, summed over the year): 25.5% against 23.0% with any, amounts close (AUDIT.md)"
    },
    {
@@ -1444,35 +791,7 @@
     "dollar_line": 0,
     "match": "percentile",
     "loss_cap": null,
-    "fill_in": {
-     "size_ranges": [
-      [
-       0,
-       1000
-      ],
-      [
-       1000,
-       5000
-      ],
-      [
-       5000,
-       15000
-      ],
-      [
-       15000,
-       30000
-      ],
-      [
-       30000,
-       60000
-      ],
-      [
-       60000,
-       null
-      ]
-     ]
-    },
-    "type_for_fill_in": false,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "new 28 October (John, 27 October): retirement income items 1-8 (TRET1AMT-TRET8AMT) against the tax data's taxable pensions; function 2 fills in the missing recipients (23.1 against 34.1 million), then amounts by percentile among holders (0.11 against 1.14 million at $100,000; no IRA or 401(k) withdrawals in the public file; AUDIT.md)"
    },
    {
@@ -1480,7 +799,6 @@
     "variable": "spouse_wage_share",
     "items": [],
     "shared_with": "cps",
-    "type_for_fill_in": false,
     "reason": "the spouse's share of the couple's wages (jobs for an employer), on married couples with some wages, as the CPS records it; shared with the CPS (not the PUF), taken as reported on the CPS's cut points of the same year, so the SIPP's tips follow each person's own wages at generation"
    }
   ],

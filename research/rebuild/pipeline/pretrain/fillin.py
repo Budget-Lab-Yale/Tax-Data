@@ -106,12 +106,13 @@ class ReportingForms:
         pw = puf.groupby(LABEL)['weight'].sum().reindex(range(N_GROUPS), fill_value=0.0).to_numpy(float)
         assert (pw > 0).all(), 'an AGI group with no PUF return'
         self.log_prior = torch.tensor(np.log(pw / pw.sum()), dtype=torch.float64, device=device)
-        # 3. Each survey's training records, their population weights (without q) and record ids.
+        # 3. Each survey's training records, their survey weights and record ids.
         self.recs, self.weight, self.ids = {}, {}, {}
         for s in SURVEYS:
             self.recs[s] = tr[s].nonzero().squeeze(1)
-            self.weight[s] = tr['pop_weight'][self.recs[s]].double()
-            self.ids[s] = train_rows.loc[(train_rows['source'] == s).to_numpy(), 'record_id'].to_numpy()
+            sel = (train_rows['source'] == s).to_numpy()
+            self.weight[s] = torch.tensor(train_rows.loc[sel, 'weight'].to_numpy(float), device=device)
+            self.ids[s] = train_rows.loc[sel, 'record_id'].to_numpy()
         # 4. For each row: the records in a year with the form, what each reported, the form's shift variables, its
         #    dollar factor (and term 2 as chances over bands), and the parameters (a, c1, shifts) to start from: half
         #    of holders report at $100.
