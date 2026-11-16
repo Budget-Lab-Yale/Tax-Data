@@ -500,25 +500,32 @@ their answer; zero-reporters are filled in). The PUF has only the PUF-concept sl
 - In the held-back slice no fill-in is drawn, so a zero-reporter's PUF-concept amount there is not scored.
 - At generation the reported slots stay hidden; net worth is drawn given the PUF-concept amounts.
 
-Share of units with any, after the 80th pass of the installed seed-20261017 network (`model/<run>/fill_log.csv`):
+Share of units with any, after the 80th pass of the seed-20261017 network of the run of 16 November 2026
+(`explore/2026-11-16/sche_total/train`; `model/<run>/fill_log.csv`):
 
 | Survey and item | Reported | After the fill-in | Tax data at the survey's types |
 |---|---:|---:|---:|
-| SCF 2018 wages | 72.3% | 77.2% | 76.3% |
-| SCF 2018 taxable interest | 11.6% | 24.8% | 25.9% |
-| SCF 2018 dividends | 10.4% | 17.2% | 19.4% |
-| SCF 2018 capital gains | 7.4% | 14.0% | 14.7% |
+| SCF 2018 wages | 72.3% | 77.6% | 76.5% |
+| SCF 2018 taxable interest | 11.6% | 24.8% | 26.0% |
+| SCF 2018 dividends | 10.4% | 16.8% | 17.9% |
+| SCF 2018 capital gains | 7.4% | 14.1% | 14.7% |
 | SCF 2018 tax-exempt interest | 2.1% | 4.1% | 3.7% |
-| SCF 2018 Schedules C and F | 10.7% | 18.8% | 22.0% |
-| CEX 2019 wages | 75.4% | 79.3% | 76.8% |
-| CPS 2019 wages | 73.8% | 74.0% | 76.5% |
-| CPS 2019 dividends | 15.6% | 21.5% | 19.5% |
-| CPS 2019 pensions | 15.8% | 24.9% | 25.5% |
-| CPS 2019 unemployment | 2.0% | 4.3% | 4.1% |
-| CPS 2019 Schedule C | 7.1% | 14.3% | 22.0% |
-| SIPP 2019 wages | 69.5% | 78.0% | 76.3% |
-| SIPP 2019 dividends | 14.0% | 21.3% | 20.2% |
-| SIPP 2019 pensions | 13.6% | 23.4% | 22.9% |
+| SCF 2018 Schedules C and F | 10.6% | 17.8% | 19.0% |
+| SCF 2018 Schedule E total | 9.7% | 14.1% | 12.5% |
+| CEX 2019 wages | 75.4% | 79.5% | 77.3% |
+| CPS 2019 wages | 73.8% | 74.1% | 76.9% |
+| CPS 2019 dividends | 15.6% | 20.9% | 18.3% |
+| CPS 2019 pensions | 15.8% | 24.1% | 24.2% |
+| CPS 2019 unemployment | 2.0% | 4.1% | 3.8% |
+| CPS 2019 Schedule C | 7.1% | 14.1% | 18.6% |
+| SIPP 2019 wages | 69.6% | 77.6% | 76.7% |
+| SIPP 2019 dividends | 14.0% | 19.9% | 19.0% |
+| SIPP 2019 pensions | 13.6% | 22.2% | 21.5% |
+
+The SCF's Schedule E total ends above the tax data. The SCF already has more units with income than the tax data
+(15.0 million against 12.6 million in 2018), the fill-in never removes holders, and within some types it adds holders
+of income as well as of losses (2018, training rows: 14.6 million units with income before the fill-in, 17.0 million
+after).
 
 88.6% of CPS units without wages say nobody worked any week, so the CPS's wage fill-in barely moves.
 
