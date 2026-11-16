@@ -410,8 +410,7 @@
      "rent_royalty_estate"
     ],
     "dollar_line": 0,
-    "match": "count",
-    "loss_match": "percentile",
+    "match": "percentile",
     "ties": "random",
     "loss_cap": null,
     "fill_in": {
@@ -454,7 +453,7 @@
      ]
     },
     "type_for_fill_in": false,
-    "reason": "Schedule E as one total (John, 16 November 2026): X5714, the SCF's net income from other businesses or investments, net rent, trusts and royalties, which the codebook ties to Schedule 1 line 17, against the PUF's Schedule E total (E02000: partnerships, S corporations, rents and royalties, estates and trusts, farm rental). It replaces the split into rents (the property section's income, before depreciation) and the rest, which no ranking or scaling could line up with the return. Income by count from the top: the SCF unit with the r-th largest income, counting by weight, gets the tax data's r-th largest. Losses by percentile among loss holders: the SCF's k-th percentile loss gets the tax data's k-th percentile loss among its loss holders, so the SCF's mix of loss sizes is kept. Units with the same amount are put in a fixed random order keyed by the record id. Where the SCF withholds a loss (code -9: total income negative) the amount is missing, not zero (build_scf.R). Function 2 fills in the missing holders, losses included, steered to owners of a pass-through (the partnership flag in its type): the SCF reports about one seventh of the tax data's units with a Schedule E loss (explore/2026-11-15/translation_review/scf/SCHE_TOTAL_CHECK.md)"
+    "reason": "Schedule E as one total (John, 16 November 2026): X5714, the SCF's net income from other businesses or investments, net rent, trusts and royalties, which the codebook ties to Schedule 1 line 17, against the PUF's Schedule E total (E02000: partnerships, S corporations, rents and royalties, estates and trusts, farm rental). It replaces the split into rents (the property section's income, before depreciation) and the rest, which no ranking or scaling could line up with the return. Income and losses each by percentile among holders (John, 16 November 2026): the SCF's k-th percentile income among units with income gets the tax data's k-th percentile among its units with income, and the same for losses among loss holders, so the SCF's mix of sizes is kept. The SCF has more units with income than the tax data (15.0 million against 12.6 million in 2018); a count from the top gave its 2.4 million smallest holders amounts near zero. Units with the same amount are put in a fixed random order keyed by the record id. Where the SCF withholds a loss (code -9: total income negative) the amount is missing, not zero (build_scf.R). Function 2 fills in the missing holders, losses included, steered to owners of a pass-through (the partnership flag in its type): the SCF reports about one seventh of the tax data's units with a Schedule E loss (explore/2026-11-15/translation_review/scf/SCHE_TOTAL_CHECK.md)"
    },
    {
     "survey": "cex",
