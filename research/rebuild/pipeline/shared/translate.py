@@ -9,12 +9,37 @@ data's amount at the same position: the same weighted count of units above it (c
 percentile. Function 2, the fill-in, gives amounts to some of the survey's zeros; it is in pretrain/fillin.py.
 FEATURES.md, "Translation: putting the surveys on the PUF's terms", describes the method.
 """
+import copy
+
 import numpy as np
 
 from shared import common
 
 S = common.SETTINGS['translation']
-TABLE = S['table']
+
+
+def changed_table(table, changes):
+    """The translation table with the named changes in settings translation.table_changes that are switched on. Each
+    change is off by default. It names rows by survey and variable (or a list of variables) and gives the settings it
+    sets on them. Returns the table, and for each survey the variables that a change switched on keeps out of
+    training."""
+    out = copy.deepcopy(table)
+    index = {(r['survey'], r['variable']): r for r in out}
+    absent = {}
+    for name, ch in changes.items():
+        if name.startswith('_') or not ch.get('on'):
+            continue
+        for spec in ch['rows']:
+            for v in spec.get('variables', [spec.get('variable')]):
+                key = (spec['survey'], v)
+                assert key in index, f'table change {name}: no row {key}'
+                index[key].update(copy.deepcopy(spec['set']))
+                if spec['set'].get('in_training') is False:
+                    absent.setdefault(spec['survey'], []).append(v)
+    return out, absent
+
+
+TABLE, MADE_ABSENT = changed_table(S['table'], S.get('table_changes', {}))
 MATCHES = ('count', 'percentile', 'percentile_from_top')
 # The shared variables that are categories, not amounts.
 CATEGORY_VARIABLES = ['married', 'n_dep', 'age_range', 'k1_owner', 'filer', 'age1', 'age2', 'filing_status', 'n_dep_ctc',
