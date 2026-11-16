@@ -66,11 +66,10 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
 - the rest of AGI (`other_agi_remainder`): AGI less every identified item. A net operating loss deduction is a negative
   amount here;
 - business income in its 18 PUF parts: Schedule C; partnership and S corporation income, losses and section 179,
-  passive and nonpassive; rents, royalties, estates and trusts; farm rental; farm. Business income and four subtotals
-  are computed from the parts: Schedules C and F (`sch_cf_income`); Schedule E; rents and royalties (`sche_rent`);
-  and the rest of Schedule E (`sche_rest`: partnerships, S corporations, estates and trusts, farm rental);
-- `k1_owner`, whether the unit holds a partnership or S corporation interest (any partnership or S corporation part
-  nonzero);
+  passive and nonpassive; rents, royalties, estates and trusts; farm rental; farm. Business income and two subtotals
+  are computed from the parts: Schedules C and F (`sch_cf_income`) and Schedule E (`sch_e_income`, E02000);
+- two yes-or-no presence flags, made by the translation table's presence rows: `k1_owner`, 1 where any partnership or
+  S corporation part is nonzero, and `sch_cf_any`, 1 where Schedule C or Schedule F is nonzero;
 - 40 further PUF-only items: unrecaptured section 1250 gain, 28% collectibles gain, `part_se` (below), nine itemized
   deduction items (medical, state and local income or sales tax, cash and noncash charity, casualty, job expenses,
   tax preparation, other miscellaneous, other itemized), mortgage interest and real estate tax, two AMT items, eleven
@@ -78,7 +77,7 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
 - the spouse's share of the couple's self-employment income and the earnings split code (below).
 
 **Computed items, never drawn.** Ordinary dividends, the adjustments, capital gains, business income and its
-subtotals, and `k1_owner` are computed from their parts wherever records are made or grown, so every total equals the
+subtotals, and the presence flags are computed from their parts wherever records are made or grown, so every total equals the
 sum of its parts. Two more:
 
 - gross pensions `gross_pens_dist` = taxable pensions + the non-taxable rest;
@@ -252,14 +251,21 @@ units by Moore's shares. 2019 wave: 162.8 million units.
 - Gross Social Security: the benefits section, the respondent's and the spouse's or partner's current benefit
   (X5301-X5312), before Medicare premiums, made yearly from its period; SSI (kind code 7) left out (the 2013 public
   file has no SSI code, so its amounts include SSI). Adults outside the PEU get their share of X6406.
-- Schedule E in two parts: rental income, the property section's net income per property (X1730, X1830, X2010,
-  X2020) plus gross rent from part of the home or farm (X1224, X505), against the PUF's `sche_rent`; and the rest,
-  X5714 less rental income, floored at zero, against `sche_rest`. No depreciation estimate is made.
+- Schedule E as one total: X5714, net income from other businesses or investments, net rent, trusts and royalties
+  (the codebook's Schedule 1 line 17), losses kept, against the PUF's Schedule E total (`sch_e_income`, E02000).
 - Schedules C and F (X5704); interest, dividends, capital gains, tax-exempt interest, wages.
+- Withheld amounts. Where a family's total income (X5729) is negative, the public file replaces a loss on X5704 or
+  X5714 by the code -9 (and -2 on X5704, a loss inferred from the business section, becomes -9). The amount is then
+  missing on the family's PEU units: not zero, not shown in training, left out of function 1 and of the fill-in's
+  shares, so the network draws it from the family's other items. In the 2019 wave: 35 rows on X5704 and 65 on X5714
+  (0.036 and 0.056 million households). X5724 carries the same code but enters only the division of a couple's
+  dollars (as an account withdrawal), which the code never meets; X5729 is not read. The SCF's band-income classes
+  (`pretrain/qgroups.py`) and its income ranking for the wealth targets (`reweight/scf_targets.py`) put a unit with a
+  withheld amount below every other unit, since its total income is negative.
 - Ownership items, household answers given to the unit holding the household's business equity (or the respondent's
   unit when that equity is zero): owns any private business (X3103 or X3401); a partnership, S corporation or LLC
-  interest (the legal form of actively managed businesses 1 and 2, X3119 and X3219, or a non-actively managed one,
-  X3407, X3411, X3451, X3415).
+  interest (`passthrough_interest`: the legal form of actively managed businesses 1 and 2, X3119 and X3219, or a
+  non-actively managed one, X3407, X3411, X3451, X3415), which the partnership flag's presence row reads.
 
 **The balance sheet**, production's 20-item wealth schema: 14 assets (deposits; stocks and stock funds; bonds and bond
 funds; IRAs and DC accounts; DB account balances; cash-value life insurance; annuities; trusts; other financial;
@@ -353,10 +359,11 @@ Social Security. The SCF, CEX, CPS and SIPP share the exact ages of the primary 
 share the spouse's share of wages. The PUF also shares:
 
 - with the CPS, the spouse's share of self-employment income and the earnings split code;
-- with the SCF, CEX and CPS, Schedules C and F (the CPS's as Schedule C);
+- with the SCF and CPS, Schedules C and F (the CPS's as Schedule C); with the CEX, whether the unit has any
+  (`sch_cf_any`);
 - with the SCF, CPS and SIPP, ordinary dividends (the CPS's as qualified dividends);
-- with the SCF, capital gains; with the SCF and CPS, the two parts of Schedule E, tax-exempt interest and the
-  partnership flag (zero on the CPS, which does not ask them);
+- with the SCF, capital gains, the Schedule E total and the partnership flag; with the SCF and CPS, tax-exempt
+  interest (zero on the CPS, which does not ask it);
 - with the SCF alone, taxable interest;
 - with the CPS and SIPP, taxable pensions;
 - with the CPS alone, every other PUF tax item, because its rows are the non-filers.
@@ -394,9 +401,23 @@ own code path. A variable not in the table is not shared.
   2023 the last year's growth is carried forward.
 
 **The table.** One row per survey and shared variable: the survey's items (summed), definition fixes, the dollar line
-and how amounts beyond it are matched, whether function 2 applies (and its size ranges), whether the variable is part
-of the type function 2 conditions on, whether it is shown in training, the first year the survey asks it, and the
-reason. Defaults: dollars, no fill-in.
+and how amounts beyond it are matched (losses may be matched another way than positive amounts, `loss_match`; units
+with equal amounts keep their row order unless the row asks for a fixed random order keyed by the record id,
+`ties`), whether function 2 applies (and its size ranges), whether the variable is part of the type function 2
+conditions on, whether it is shown in training, the first year the survey asks it, and the reason. Defaults: dollars,
+no fill-in.
+
+**Presence rows.** A row with `presence_of` takes from the survey only whether its items are nonzero, not the dollars.
+It makes a yes-or-no slot shared by the PUF and that survey: on the survey, 1 where the items are nonzero; on the PUF,
+the tax data and generated records, 1 where any of the PUF amounts the row names is nonzero (computed, never drawn).
+The survey's amount slot for that concept is then absent on its rows. Two rows use it: the SCF's partnership and S
+corporation interest (`k1_owner`, against the ten partnership and S corporation parts) and the CEX's self-employment
+income (`sch_cf_any`, against Schedules C and F). Presence rows have no fill-in.
+
+**Withheld amounts.** A survey item can be missing on a record where the survey withheld its amount (the SCF's -9
+code, above). Function 1 leaves such a record out of its counts and percentiles, the shares compare the survey's
+units with a known amount, and the slot is absent on that record in training. Missing is not zero: the record is
+neither a zero-reporter nor a holder in function 2.
 
 **Function 1, amounts.** An amount within the dollar line (2015 dollars grown per return to the survey's year) keeps
 its dollars. Beyond the line, by the row's match:
@@ -426,10 +447,11 @@ data's p-th percentile holder's amount.
 | every survey | wages | the link wage, fill-in, then percentile counted over all units from the top |
 | SCF | taxable interest, dividends, tax-exempt interest | dollars, fill-in |
 | SCF | capital gains | losses read as at most $3,000 and those at the limit matched to the tax data's losses past $3,000 (`loss_line` $2,999); fill-in; dollars to $50,000, percentile above |
-| SCF | Schedules C and F | fill-in, count from the top |
-| SCF | rental income; the rest of Schedule E | each fill-in, then percentile, income and losses separately; the rest's fill-in also conditions on the partnership flag |
+| SCF | Schedules C and F | fill-in, count from the top; withheld losses missing |
+| SCF | Schedule E total (X5714) | fill-in conditioned also on the partnership flag; income by count from the top, losses by percentile among loss holders; ties in a fixed random order; withheld losses missing |
+| SCF | partnership or S corporation interest | presence only (`k1_owner`) |
 | SCF | gross Social Security | dollars |
-| CEX | self-employment, against Schedules C and F | fill-in, count from the top |
+| CEX | self-employment, against Schedules C and F | presence only (`sch_cf_any`); its dollars are broader than Schedules C and F and are not used |
 | CEX | gross Social Security | dollars |
 | CPS | dividends, into qualified dividends | ranked against the tax data's ordinary dividends; fill-in, percentile |
 | CPS | capital gains, into long-term gains | not shown in training; gives the tax data's non-filers their gains from tax year 2018 (zero before) |
@@ -456,8 +478,10 @@ their answer; zero-reporters are filled in). The PUF has only the PUF-concept sl
   its own chance of reporting that range (from the rest of its record, every filled-in slot hidden), times (tax data
   share / survey share - 1) for its type, divided by its chance of reporting zero, capped at 100%. Each batch redraws
   the fill-ins from those chances.
-- The type is the survey year plus married, dependents and the wage band, less the item itself; the SCF's rest of
-  Schedule E adds the partnership flag.
+- The type is the survey year plus married, dependents and the wage band, less the item itself; the SCF's Schedule E
+  total adds the partnership flag.
+- A record whose amount the survey withheld is neither a zero-reporter nor a holder: it is left out of the survey's
+  shares and is not filled in.
 - The tax data's share for a type mixes filers (the PUF's own training rows, dependent filers left out) and non-filers
   (CPS label, filing flag 0) by their counts in the tax data. For types with fewer than 30 PUF records (0.7% of SCF
   weight) the network's answer given the type is used instead. Averages over a type use survey weights without q.
@@ -481,10 +505,7 @@ Share of units with any, after the 80th pass of the installed seed-20261017 netw
 | SCF 2018 capital gains | 7.4% | 14.0% | 14.7% |
 | SCF 2018 tax-exempt interest | 2.1% | 4.1% | 3.7% |
 | SCF 2018 Schedules C and F | 10.7% | 18.8% | 22.0% |
-| SCF 2018 rental income | 6.4% | 9.6% | 7.6% |
-| SCF 2018 rest of Schedule E | 5.4% | 8.0% | 7.3% |
 | CEX 2019 wages | 75.4% | 79.3% | 76.8% |
-| CEX 2019 self-employment | 11.4% | 23.8% | 23.2% |
 | CPS 2019 wages | 73.8% | 74.0% | 76.5% |
 | CPS 2019 dividends | 15.6% | 21.5% | 19.5% |
 | CPS 2019 pensions | 15.8% | 24.9% | 25.5% |
@@ -562,7 +583,7 @@ across networks):
    child credit children and EITC children, then every amount in random order. Full filing status is joint exactly
    when married. Under the CPS label the age range is one of the six adult ranges;
 2. the computed totals (capital gains, business income and its subtotals, ordinary dividends, the adjustments) from
-   their parts, then `k1_owner`; then, under the batch's label, the spouse's share of the couple's self-employment
+   their parts, then the presence flags; then, under the batch's label, the spouse's share of the couple's self-employment
    income (only for a married couple with Schedules C or F or `part_se`) and the earnings split code (0 unless
    married; 1-3 with wages);
 3. the exact ages of the primary filer and spouse, in random order, under the CPS label at the record's CPS year. The
@@ -1227,8 +1248,7 @@ after another on one machine with one GPU it would be roughly 20 hours.
 ## 8. Known limitations
 
 **Data and translation.**
-- The fill-in adds holders a survey misses but cannot remove holders it has too many of (SCF rental income ends above
-  the tax data); its PUF side reads the 2015 PUF, not the tax data of each survey year.
+- The fill-in adds holders a survey misses but cannot remove holders it has too many of; its PUF side reads the 2015 PUF, not the tax data of each survey year.
 - The CEX: BLS stopped marking dependent filers in 2024; education spending is nearly empty in 2021 and 2022; food at
   home jumps 29% in 2024 under a new item name. It asks wages before deductions and replaces wages above about
   $210,000 a person with one value; it misses many small self-employment holders and most losses.
