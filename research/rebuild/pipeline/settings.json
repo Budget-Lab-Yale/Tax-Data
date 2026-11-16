@@ -1496,7 +1496,9 @@
   "cps_zero_in_tax_data": [
    "txbl_int"
   ],
-  "_cps_zero_in_tax_data": "PUF amounts the CPS does not have that the CPS units in the tax data carry as zero; the CPS's interest does not line up with the PUF's taxable interest."
+  "_cps_zero_in_tax_data": "PUF amounts the CPS does not have that the CPS units in the tax data carry as zero; the CPS's interest does not line up with the PUF's taxable interest.",
+  "scf_rest_of_schedule_e_losses": false,
+  "_scf_rest_of_schedule_e_losses": "Fix A (approved 15 November 2026, off by default). The SCF's rest of Schedule E is X5714 (Schedule 1 line 17, losses allowed) less the property section's rental income. false: held at zero from below, as in the installed run, so no SCF unit has a loss on it. true: a loss is kept as a loss, and the table's row (percentile among holders, income and losses separately) matches it to the tax data's losses (build_scf.R)."
  },
  "cex": {
   "_what": "The CEX interview survey, one row per tax unit and quarterly interview, a shared household's spending divided among its tax units by head count. Its eight consumption categories are drawn last at generation, at the record's own CEX year.",

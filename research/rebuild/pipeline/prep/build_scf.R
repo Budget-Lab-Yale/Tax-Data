@@ -17,6 +17,8 @@ suppressPackageStartupMessages({
   library(jsonlite)
 })
 settings = fromJSON(Sys.getenv('REBUILD_SETTINGS', 'research/rebuild/pipeline/settings.json'))
+# Whether the rest of Schedule E keeps its losses (settings translation.scf_rest_of_schedule_e_losses; off by default)
+KEEP_REST_LOSSES = isTRUE(settings$translation$scf_rest_of_schedule_e_losses)
 OUT = file.path(Sys.getenv('REBUILD_OUT', settings$paths$out), 'data')
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 source('src/imputations/wealth_schema.R')       # only the names of the balance sheet's items
@@ -325,8 +327,9 @@ for (wave in settings$paths$raw$scf_waves) {
            elective1, elective2, w_dc_stock_share, inheritance, taxunit_code)
 
   # 11. Units outside the PEU take their members' shares of the group's dollars. Items the SCF asks only of the PEU
-  #     are missing on these units, not zero. Other units hold nothing. Then net worth, and the rest of Schedule E
-  #     (X5714 less the rental part, held at zero from below).
+  #     are missing on these units, not zero. Other units hold nothing. Then net worth, and the rest of Schedule E:
+  #     X5714 less the rental part. It is held at zero from below unless settings
+  #     translation.scf_rest_of_schedule_e_losses is true, in which case a loss is kept as a loss.
   npeu = mu %>% filter(source == 'npeu') %>% select(uid) %>% left_join(nd, by = 'uid')
   stopifnot(!anyNA(npeu$wages), 'gross_ss' %in% names(npeu), !anyNA(npeu$gross_ss))
   for (v in setdiff(c(names(INCOME), WCOLS, 'auto_int_exp'), names(npeu))) npeu[[v]] = 0
@@ -345,7 +348,8 @@ for (wave in settings$paths$raw$scf_waves) {
   stopifnot(nrow(dollars) == nrow(mu), !anyDuplicated(dollars$uid))
   dollars$net_worth = rowSums(as.matrix(dollars[, paste0('value.', wealth_asset_vars)])) -
     rowSums(as.matrix(dollars[, paste0('value.', wealth_debt_vars)]))
-  dollars$sche_rest = pmax(dollars$rent_royalty_estate - dollars$rental_income, 0)
+  dollars$sche_rest = dollars$rent_royalty_estate - dollars$rental_income
+  if (!KEEP_REST_LOSSES) dollars$sche_rest = pmax(dollars$sche_rest, 0)
 
   # 12. Business ownership goes to the units that hold the household's business equity, or else to the respondent's
   #     unit.
@@ -474,8 +478,11 @@ for (wave in settings$paths$raw$scf_waves) {
               paste(sprintf('%d: %.1f', sort(unique(units$taxunit_code)),
                             sapply(sort(unique(units$taxunit_code)), function(k)
                               sum((units$weight * units$gross_ss)[units$taxunit_code == k]) / 1e9)), collapse = ', ')))
+  # The units where the rest of Schedule E is a loss (X5714 less the rental part below zero): held at zero, or kept
+  # as a loss with settings translation.scf_rest_of_schedule_e_losses.
   bind = units$rental_income > units$rent_royalty_estate
-  cat(sprintf(paste0('wave %d: sche_rest held at 0 (rental above X5714): %d rows, %.3f m units, $%.2f billion dropped ',
+  cat(sprintf(paste0('wave %d: sche_rest below 0 before the floor (rental above X5714; ',
+                     if (KEEP_REST_LOSSES) 'kept as losses' else 'held at 0', '): %d rows, %.3f m units, $%.2f billion ',
                      '(of which X5714 itself a loss: %.3f m units, $%.2f billion; rental above a nonnegative X5714: ',
                      '%.3f m units, $%.2f billion)\n'), wave, sum(bind), sum(units$weight[bind]) / 1e6,
               sum((units$weight * (units$rental_income - units$rent_royalty_estate))[bind]) / 1e9,
@@ -483,7 +490,7 @@ for (wave in settings$paths$raw$scf_waves) {
               sum((units$weight * (units$rental_income - units$rent_royalty_estate))[bind & units$rent_royalty_estate < 0]) / 1e9,
               sum(units$weight[bind & units$rent_royalty_estate >= 0]) / 1e6,
               sum((units$weight * (units$rental_income - units$rent_royalty_estate))[bind & units$rent_royalty_estate >= 0]) / 1e9))
-  gap = max(abs(units$rental_income + units$sche_rest - units$rent_royalty_estate)[!bind])
+  gap = max(abs(units$rental_income + units$sche_rest - units$rent_royalty_estate)[!bind | KEEP_REST_LOSSES])
   cat(sprintf('wave %d: rental_income + sche_rest - rent_royalty_estate where the floor does not bind: largest %.2e\n',
               wave, gap))
   stopifnot(gap < 1e-6)
