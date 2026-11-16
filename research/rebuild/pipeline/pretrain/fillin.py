@@ -204,9 +204,9 @@ class FillIn:
             act = np.array([TR.fills_in(ROW[k], int(y)) for y in yr])
             self.active[k] = torch.tensor(act, device=device)
             self.known[k] = tr['rep_band'][v][self.recs[s]] >= 0
-            w_missing = float(self.weight[s][self.active[k] & ~self.known[k]].sum())
+            w_missing = float(self.weight[s][self.active[k] & ~self.known[k]].sum() / self.weight[s].sum())
             common.say(f'  fill-in {k}: records with the item withheld (missing, left out of the shares): '
-                       f'{int((self.active[k] & ~self.known[k]).sum()):,}, {w_missing / 1e6:.3f}M units')
+                       f'{int((self.active[k] & ~self.known[k]).sum()):,}, {100 * w_missing:.3f}% of the survey\'s weight')
             assert bool((self.known[k] & self.active[k]).any()), f'{k}: no {s} record of a year it fills in has the item'
             self.zero[k] = self.active[k] & (tr['rep_band'][v][self.recs[s]] == 0)
             z = self.zero[k].nonzero().squeeze(1)
