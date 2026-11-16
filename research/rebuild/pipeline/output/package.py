@@ -430,7 +430,7 @@ def taxsim_rules(spec, ratio_items_made, cols, cats, rec, F, Fr, T, real, rep, z
     from shared import dollars as D
     from output import taxsim_file as TS
     from output import merge_puf as MG
-    derived = ['capital_gains', 'capital_gains_line13', *D.META['computed_totals'], 'k1_owner', 'gross_pens_dist',
+    derived = ['capital_gains', 'capital_gains_line13', *D.META['computed_totals'], *D.META['computed_flags'], 'gross_pens_dist',
                'ss_taxable', 'other_agi', *ratio_items_made, *D.REMAINDERS, *[i for i, *_ in D.PERSON_CAPS.values()],
                *D.SUMS, *D.FLAGS_WITH, 'elective1', 'elective2', 'trad_contr_er1', 'trad_contr_er2', 'trad_deferrals',
                'medicare_wages']
