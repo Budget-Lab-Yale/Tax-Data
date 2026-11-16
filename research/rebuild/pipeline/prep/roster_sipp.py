@@ -130,6 +130,11 @@ def person_year(d, year):
                       'uc': f('TUC1AMT') + f('TUC2AMT'), 'property': f('TPPRPINC'), 'other': f('TPOTHINC')})
     y = x.groupby(['SSUID', 'PNUM'], sort=False).sum()
     y['selfemp'] = y.earn - y.wage
+    # Property income (TPPRPINC) is a yearly amount repeated in every month. With settings sipp.property_income_once
+    # it is read once (the person's largest month), as dividends are; otherwise it stays summed over the months, as
+    # in the installed run. It enters only the gross income test of the tax-unit rules.
+    if common.SETTINGS['sipp'].get('property_income_once', False):
+        y['property'] = d.groupby(['SSUID', 'PNUM'], sort=False)['TPPRPINC'].max().reindex(y.index).fillna(0.0)
     y = y.join(shared_items(d, year))
     assert np.abs(y.own_gross_ss - y.ssb).max() < 0.005, 'gross Social Security differs from ssb'
     # 3. Elective deferrals, where the release asks them: a yearly amount repeated by month. A person with no value

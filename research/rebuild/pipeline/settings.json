@@ -1639,7 +1639,9 @@
   "lh_share": 0.5,
   "_lh_share": "A person's tips count as leisure and hospitality when more than this share of them comes from such jobs.",
   "mfs_salt": 20261023,
-  "_mfs_salt": "The salt of the keyed draw that splits joint couples into separate returns until they reach SOI Table 1.6's separate returns."
+  "_mfs_salt": "The salt of the keyed draw that splits joint couples into separate returns until they reach SOI Table 1.6's separate returns.",
+  "property_income_once": false,
+  "_property_income_once": "Fix F (approved 15 November 2026, off by default). TPPRPINC, property income, is a yearly amount repeated in every month. false: summed over the months, as in the installed run (12 times the yearly amount). true: read once, the person's largest month (roster_sipp.py). It enters only the gross income test that decides whether a person can be claimed."
  },
  "deferrals": {
   "_what": "Elective deferrals to 401(k)-type plans. Each person's are held to the legal limit for their age (limits: [under 50, 50 and over]) and to their wages. The traditional part, elective x (1 - roth_share), is subtracted from a survey's gross wages to give the link wage, and in the file it is Tax-Simulator's trad_contr_er1 and trad_contr_er2.",
