@@ -25,24 +25,30 @@ EXACT_AGES = ['age1', 'age2']
 AGE_GROUPS = [(0, 26, 'under 26'), (26, 35, '26-34'), (35, 45, '35-44'), (45, 55, '45-54'), (55, 65, '55-64'),
               (65, 70, '65-69'), (70, 75, '70-74'), (75, 80, '75-79'), (80, 200, '80 and over')]
 # Check the translation table's rows when the module is loaded. Each survey and variable appears once. A row shared
-# between two surveys, or a category, has no amount settings. An amount row has a dollar line, a loss cap and a
-# fill-in setting, and its other settings are of the right kind.
+# between two surveys, or a category, has no amount settings. An amount row has a dollar line and a loss cap, may have a
+# reporting form, and its other settings are of the right kind.
 _seen = set()
 for _r in TABLE:
     _key = (_r['survey'], _r['variable'])
     assert _key not in _seen, f'translation table: {_key} twice'
     _seen.add(_key)
     if _r.get('shared_with'):
-        assert not {'dollar_line', 'loss_cap', 'fill_in'} & set(_r), f'{_key}: a row shared with a survey has no amount settings'
-        assert not _r['type_for_fill_in'], f'{_key}: a row shared with a survey is not a type for the fill-in'
+        assert not {'dollar_line', 'loss_cap', 'reporting_form'} & set(_r), f'{_key}: a row shared with a survey has no amount settings'
     elif _r['variable'] in CATEGORY_VARIABLES:
-        assert not {'dollar_line', 'loss_cap', 'fill_in'} & set(_r), f'{_key}: a category has no amount settings'
+        assert not {'dollar_line', 'loss_cap', 'reporting_form'} & set(_r), f'{_key}: a category has no amount settings'
     else:
-        assert {'dollar_line', 'loss_cap', 'fill_in'} <= set(_r), f'{_key}: an amount row needs all three settings'
-        if _r['fill_in']:
-            assert set(_r['fill_in']) <= {'size_ranges', 'type_extra'}, f'{_key}: fill_in has size_ranges, type_extra'
-            assert all(v in CATEGORY_VARIABLES for v in _r['fill_in'].get('type_extra', [])), \
-                f'{_key}: type_extra names categories'
+        assert {'dollar_line', 'loss_cap'} <= set(_r), f'{_key}: an amount row needs a dollar line and a loss cap'
+        assert 'fill_in' not in _r, f'{_key}: the fill-in is replaced by the reporting form (reporting_form)'
+        _f = _r.get('reporting_form')
+        if _f:
+            # The reporting form (pretrain/fillin.py): term 1, the chance a holder reports, with shifts by the listed
+            # taken-as-right variables; term 2, the dollar factor k, fixed at its value or fit.
+            assert set(_f) <= {'zero_chance', 'scale', '_name'}, f'{_key}: reporting_form has zero_chance and scale'
+            assert set(_f['zero_chance'].get('shifts', [])) <= {'age_range', 'wages'}, \
+                f'{_key}: the chance of reporting shifts by age_range and wages only'
+            assert set(_f.get('scale', {})) <= {'k', 'fit'} and _f.get('scale', {}).get('k', 1.0) > 0, \
+                f'{_key}: scale has k (above 0) and fit'
+            assert not _r.get('rank_against'), f'{_key}: a reporting form against another variable is not built'
         assert _r.get('part') in (None, 'positive', 'loss'), f'{_key}: part is positive, loss or absent'
         # rank_against: the PUF variable, or the list of variables summed, that the survey amount is matched against
         # in place of the row's own. A survey that reports only a total (the CPS's dividends) is matched against the
@@ -81,17 +87,16 @@ def shared_rows(survey=None):
     return [r for r in TABLE if r.get('shared_with') and (survey is None or r['survey'] == survey)]
 
 
-def filled():
-    """The rows that function 2, the fill-in, applies to."""
-    return [r for r in TABLE if r.get('fill_in') and in_training(r)]
+def with_form():
+    """The rows with a reporting form that are shown in training (pretrain/fillin.py)."""
+    return [r for r in TABLE if r.get('reporting_form') and in_training(r)]
 
 
-def fill_type(row):
-    """The variables that function 2 conditions on for a row, besides the survey year: the survey's variables marked
-    type_for_fill_in, other than the row's own, plus the row's type_extra."""
-    own = [r['variable'] for r in TABLE if r['survey'] == row['survey'] and r['type_for_fill_in']
-           and r['variable'] != row['variable']]
-    return list(dict.fromkeys(own + list(row['fill_in'].get('type_extra', []))))
+def form_scale(row):
+    """The row's dollar factor k and whether it is fit. Without term 2, k is 1 and fixed: reporters' dollars are
+    right."""
+    sc = row['reporting_form'].get('scale', {})
+    return float(sc.get('k', 1.0)), bool(sc.get('fit', False))
 
 
 def against(row):
@@ -123,10 +128,10 @@ def not_shown(row, year):
     return not_asked(row, year) or not in_training(row)
 
 
-def fills_in(row, year):
-    """Whether the row's fill-in runs in the survey year: from its first_year on, and only on a row shown in
+def has_form(row, year):
+    """Whether the row's reporting form applies in the survey year: from its first_year on, and only on a row shown in
     training."""
-    return bool(row.get('fill_in')) and in_training(row) and (row.get('first_year') is None or year >= row['first_year'])
+    return bool(row.get('reporting_form')) and in_training(row) and (row.get('first_year') is None or year >= row['first_year'])
 
 
 def columns(row):
@@ -327,28 +332,6 @@ def describe(x, w):
         k = np.searchsorted(cw, p / 100)
         d[f'top {p}% of units, share of positive dollars (%)'] = 100 * cx[min(k, len(cx) - 1)] / total if total > 0 else np.nan
     return d
-
-
-def shortfall(row, year, x, w, tx, tw, fp, fn):
-    """What function 2 has to fill for a row. For each of the row's size ranges (in PUF-year dollars, grown by fp for
-    the positive edges and fn for the negative ones): the survey's share of units after function 1, the tax data's
-    share, and the shortfall between them. Function 2 fills a shortfall by giving amounts to some of the survey's
-    zeros; it cannot remove a surplus."""
-    grow = lambda e: e * (fp if e > 0 else fn)
-    out = [('none', x == 0, tx == 0)]
-    for lo, hi in row['fill_in']['size_ranges']:
-        a = -np.inf if lo is None else grow(lo)
-        b = np.inf if hi is None else grow(hi)
-        lab = f'{_dollars(a) if np.isfinite(a) else "below"} to {_dollars(b) if np.isfinite(b) else "and over"}'
-        sel = (lambda z: (z > 0) & (z < b)) if lo == 0 else (lambda z: (z >= a) & (z < b) & (z != 0))
-        out.append((lab, sel(x), sel(tx)))
-    rows = []
-    for lab, m, tm in out:
-        s, t = 100 * w[m].sum() / w.sum(), 100 * tw[tm].sum() / tw.sum()
-        rows.append({'survey': row['survey'], 'variable': row['variable'], 'year': year, 'range': lab,
-                     'survey after function 1 (%)': s, 'tax data (%)': t, 'shortfall (points)': t - s,
-                     'survey units (millions)': w[m].sum() / 1e6, 'tax data units (millions)': tw[tm].sum() / 1e6})
-    return rows
 
 
 def move(link, mapped, w):

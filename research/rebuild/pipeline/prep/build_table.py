@@ -1107,10 +1107,9 @@ def put_banded(t, edges, w, sel, src, y, v, new, fp, fn, rule):
     t.loc[sel, v], t.loc[sel, f'{v}_band'], edges[f'{src}/{y}/{v}'] = new, b, rec
 
 
-def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, shortfall):
+def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes):
     """Translates one amount row of a survey year (records d, rows sel of t) against the tax data T (weights tw).
-    Writes the amount and its bands, records it in done, and appends to the report, the notes and the shortfall that
-    function 2 (the fill-in) is asked to fill."""
+    Writes the amount and its bands, records it in done, and appends to the report and the notes."""
     v = row['variable']
     # An item the survey did not ask that year, or a row kept out of training, is missing, so it is not shown in
     # training.
@@ -1157,13 +1156,9 @@ def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, 
             stages[st][f'above the dollar line, ${line:,.0f} (millions)'] = ww[xx > line].sum() / 1e6
             stages[st][f'above the dollar line, ${line:,.0f} (%)'] = 100 * ww[xx > line].sum() / ww.sum()
     report += TR.report_rows(row, y, stages)
-    # 3. The shortfall that function 2 is asked to fill: the tax data's share of units in each size range less the
-    #    survey's.
-    if TR.fills_in(row, int(y)):
-        shortfall += TR.shortfall(row, int(y), new, w[sel], tx, tw, fp, fn)
 
 
-def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
+def translate_survey_year(t, edges, w, tax, src, y, report, notes):
     """Translates every amount that the survey src shares with the PUF in year y, and adds the year's rows of the
     translation report. tax holds each year's tax data, made here the first time a year is needed."""
     # 1. The tax data for the year, made and written once.
@@ -1177,7 +1172,7 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
     done = {}
     # 2. Each amount row of the translation table.
     for row in TR.rows(src, amounts_only=True):
-        translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, shortfall)
+        translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes)
     # 3. The computed totals that the survey has no row for but has every part of, from the translated parts. Then
     #    the partnership flag from its parts, as on the PUF.
     for v, parts in COMPUTED.items():
@@ -1215,21 +1210,17 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
 
 def translate_surveys(t, edges):
     """Translates the amounts that every survey year shares with the PUF: the definition fixes, then function 1
-    against the year's tax data, then bands on the PUF's cut points grown to the year. Writes each year's tax data,
-    the translation report and the shortfall that the fill-in is asked to fill. Returns the table and the growth
+    against the year's tax data, then bands on the PUF's cut points grown to the year. Writes each year's tax data and
+    the translation report. Returns the table and the growth
     factors of each year's shared amounts."""
     w = t['weight'].to_numpy(float)
-    report, notes, tax, shortfall = [], {}, {}, []
+    report, notes, tax = [], {}, {}
     for src in ('scf', 'cex', 'cps', 'sipp'):
         for y in sorted(t.loc[t.source == src, 'year'].unique()):
-            translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall)
+            translate_survey_year(t, edges, w, tax, src, y, report, notes)
     rep = pd.DataFrame(report)
     rep.to_csv(f'{common.DATA}/translation_report.csv', index=False)
     TR.say_report(rep)
-    sf = pd.DataFrame(shortfall)
-    sf.to_csv(f'{common.DATA}/fillin_shortfall.csv', index=False)
-    common.say('function 2, the shortfall it is asked to fill (tax data less the survey after function 1, % of units, '
-               'by size range in survey-year dollars):\n' + sf.round(2).to_string(index=False))
     common.say('function 1: ' + json.dumps(notes, indent=1, default=float))
     # The growth factors of the amounts that the surveys of each year share, and of the totals computed from them.
     factors = {}

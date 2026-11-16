@@ -1,13 +1,36 @@
-"""The fill-in: surveys' missing holders, filled in during training (train.py).
+"""Survey items translated by stated reporting forms, during training (train.py).
 
-Some survey units report zero of an item that they hold. Each survey item with a fill-in has two slots on that survey's
-rows: the amount the unit reported, which never changes, and the amount on the PUF's definition. A unit that reports an
-amount keeps it in both slots. For a unit that reports zero (a "zero-reporter"), the second slot is filled in. Training
-goes over every record many times, and each time is a "pass". At the start of each pass from the pass fill_from_pass on,
-refit computes each zero-reporter's chance of holding the item, in each size range. It compares the survey's holders
-with the tax data's (filers from the PUF, non-filers from the CPS) among units of the same type. In each batch, draw
-then draws the filled-in amounts from those chances. Writes fill_log.csv, fill_ranges.csv and fill_types.csv to the
-model folder. FEATURES.md, "Translation: putting the surveys on the PUF's terms", function 2, describes the method.
+Some survey units report an amount that differs from what their tax return would show; most often a holder reports
+zero. For each survey item with a reporting form (settings "translation", reporting_form), the item's slot on the
+survey's rows holds the amount on the tax data's definition, which is never observed and is drawn during training. What
+the survey reported is kept aside and enters only through the form. At the start of each pass from fill_from_pass on,
+refit does three things for every survey and item:
+
+1. The tax side. For each survey record, the network's distribution of the item among filers with the record's
+   taken-as-right variables (z0: married, dependents, age range, wages), asked under the PUF's label.
+2. The fit. The form's parameters are chosen to maximize the exact likelihood of what the survey records answered,
+   given that distribution: for each record, the sum over the item's bands of (the tax side's chance of the band) x
+   (the form's chance that a holder of that band gives the record's answer), logged and weighted by survey weight.
+3. The draw. Each record's amount is drawn from (the tax side given z0 and the record's current amounts of the other
+   items with a form) x (the form's chance of the record's answer) x W (how much more likely the record's survey-only
+   items are at that amount than for a typical record like it, from the network under the survey's label). Items are
+   drawn in turn, each given the current draws of the others. Each batch of the pass trains on the draws.
+
+The form (FRAMEWORK.md, section 5): term 1, the chance a holder of d dollars reports any amount,
+logistic(a + c1 x ln|d| + shifts by age range and wages); term 2, a reporter reports k x d (k fixed, or fit over a grid).
+A unit with none reports none. The PUF's AGI group label is always shown to the network on PUF records, so the tax side
+for a record is a mix over the 12 groups: each group's share of returns times the network's chance, within the group,
+of the record's z0 (and given amounts), as a chain of one slot at a time.
+
+Writes to the model folder: fill_log.csv (the draws, each pass), form_fits.csv (the fitted parameters, each pass),
+tax_side_<survey>_pass<n>.pt (the tax side for every distinct z0 of the survey's records, at some passes) and
+posterior_<survey>_<item>.parquet (each drawn record's chances at the last pass). The method is in
+/nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/2026-11-16/translation_framework/FRAMEWORK.md.
+
+Not built yet: the non-filers in the tax side (it is the PUF's filers only); rows matched against another variable
+(rank_against); computed totals with a part that has a form; other shared items taken as right in the tax side's
+conditions (only z0 and the items with a form); and survey years whose dollars differ from the PUF year's (the curve
+reads each band's amount in PUF-year dollars).
 """
 import math
 import os
@@ -18,578 +41,441 @@ import torch
 
 from shared import common
 from pretrain import model as M
+from pretrain import qgroups
 from shared import translate as TR
 
-# ---- The rows of the translation table with a fill-in ----
-# Each row is one survey and one item, keyed (survey, item). The row's type variables are the variables that define
-# a type of unit for the comparison with the tax data. Its size ranges cut the item's amounts into ranges.
-
-ROWS = TR.filled()
+ROWS = TR.with_form()
 KEYS = [(r['survey'], r['variable']) for r in ROWS]
 ROW = dict(zip(KEYS, ROWS))
-MAPPED = list(dict.fromkeys(v for _, v in KEYS))       # the items that have a reported slot
+MAPPED = list(dict.fromkeys(v for _, v in KEYS))       # the items with a form on some survey
 SURVEYS = list(dict.fromkeys(s for s, _ in KEYS))
-TYPE = {k: TR.fill_type(r) for k, r in ROW.items()}
 C = len(M.CONTEXT)
 P = M.PREDICTED
-CPS_YEARS = [y for y in common.SETTINGS['cps']['years'] if y in M.YEARS]
-RANGES = {k: [(-math.inf if lo is None else lo, math.inf if hi is None else hi) for lo, hi in r['fill_in']['size_ranges']]
-          for k, r in ROW.items()}
+Z0 = ['married', 'n_dep', 'age_range', 'wages']       # taken as right in both sources (the year is the record's own)
+LABEL = M.PUF_LABELS[0]                                 # the AGI group label, always shown on the PUF
+N_GROUPS = M.LABELS[LABEL]
+ADULT = common.ADULT_RANGES
+AGE_BASE = 2                                            # the age range without a shift (35-44)
+WAGE_CENTRE = 50_000.0                                  # ln(wages / WAGE_CENTRE) is the wage shift's variable
+K_ALL = np.round(np.arange(0.50, 1.5001, 0.01), 2)      # the dollar factors k may take when it is fit
+K_COARSE = np.round(np.arange(0.50, 1.5001, 0.05), 2)   # tried first; then every 0.01 within 0.04 of the best
+SAVE_TAX_SIDE = {3, 5, 10, 20, 40, 60}                  # passes at which the tax side is saved (and the last)
 for _k in KEYS:
-    for _v in TYPE[_k]:
-        assert _v in M.PREDICTED, f'{_k}: type variable {_v} is not a slot'
-        assert _k[0] in M.PRESENT_ON[_v] and 'puf' in M.PRESENT_ON[_v], f'{_k}: type variable {_v} not on the PUF and {_k[0]}'
-# A type with fewer PUF records than this takes the filers' shares from the network rather than from the PUF's rows.
-MIN_PUF_RECORDS = 30
+    assert _k[1] in M.AMOUNTS and 'puf' in M.PRESENT_ON[_k[1]], f'{_k}: a form needs an amount the PUF has'
+    for _t, _parts in M.COMPUTED.items():
+        assert not (_k[1] in _parts and _k[0] in M.PRESENT_ON[_t]), f'{_k}: a total with a part that has a form'
 
 
-# ---- Bands, size ranges and types ----
-
-def in_range(x, lo, hi):
-    """Whether x is in the size range from lo to hi. A range that starts at zero leaves zero out (0 < x < hi); every
-    other range includes lo and leaves hi out."""
-    return 0 < x < hi if lo == 0 else lo <= x < hi
-
-
-def nearest_cps_year(y):
-    """The CPS year nearest the survey year y (the earlier of two that are equally near)."""
-    return min(CPS_YEARS, key=lambda c: (abs(c - y), c))
-
-
-def band_on_edge(x, edge, first_positive):
-    """The band of each dollar amount in x on the cut points of one edges record, as build_table.band_variable gives
-    them with fixed cut points."""
-    b = np.zeros(len(x), dtype=np.int64)
-    neg, pos = x < 0, x > 0
-    if neg.any():
-        b[neg] = 1 + np.searchsorted(np.array(edge['negative']['cuts']), x[neg], side='left')
-    if pos.any():
-        b[pos] = first_positive + np.searchsorted(np.array(edge['positive']['cuts']), x[pos], side='left')
-    return b
-
-
-def type_keys(df, survey, y, type_vars, banded):
-    """The type columns of df, which holds one survey year. A category is taken as it is. An amount is taken as its
-    band: from the band column if banded is True, otherwise from its dollars on the survey year's cut points."""
-    out = {}
-    for v in type_vars:
-        if v in M.CATEGORICAL:
-            out[v] = df[v].to_numpy(np.int64)
-        elif banded:
-            out[v] = df[v + '_band'].to_numpy(np.int64)
-        else:
-            out[v] = band_on_edge(df[v].to_numpy(float), common.edges()[f'{survey}/{y}/{v}'],
-                                  M.BAND_LAYOUT[v]['first_positive'])
-    return pd.DataFrame(out, index=df.index)
-
-
-def range_of_band(key):
-    """The size range of every band of the row's item, by the band's median in the PUF year. 0 is zero, 1 to K are
-    the row's K ranges, and K + 1 is a band with no PUF records."""
-    v = key[1]
+def shift_names(row):
+    """The names of the form's shift parameters, in order."""
     out = []
-    for bd in common.edges()[f'puf/{common.PUF_YEAR}/{v}']['bands']:
-        if bd['band'] == 0:
-            out.append(0)
-        elif bd['median'] is None:
-            out.append(len(RANGES[key]) + 1)
-        else:
-            hit = [i for i, (lo, hi) in enumerate(RANGES[key]) if in_range(bd['median'], lo, hi)]
-            assert len(hit) == 1, (key, bd)
-            out.append(hit[0] + 1)
-    return np.array(out, dtype=np.int64)
+    for s in row['reporting_form']['zero_chance'].get('shifts', []):
+        if s == 'age_range':
+            out += [f'age range {k}' for k in range(ADULT) if k != AGE_BASE]
+        elif s == 'wages':
+            out += ['no wages', 'ln(wages / $50,000)']
+    return out
 
 
-def against_bands(df, key):
-    """The band of the row's tax-data amount (the sum of the items in translate.against) for each record of df, from
-    its dollars on the item's PUF-year cut points."""
-    r = ROW[key]
-    x = sum(df[a].to_numpy(float) for a in TR.against(r))
-    b = band_on_edge(x, common.edges()[f'puf/{common.PUF_YEAR}/{key[1]}'], M.BAND_LAYOUT[key[1]]['first_positive'])
-    if TR.against(r) == [key[1]]:
-        assert (b == df[key[1] + '_band'].to_numpy()).all(), f'{key}: bands from the cut points differ from the table\'s'
-    return b
-
-
-class View:
-    """The units of one survey grouped into types by one list of type variables, shared by the survey's rows that use
-    that list. Holds each unit's type, one record of each type, and the number of filers and non-filers of each type
-    in the tax data."""
-
-    def __init__(self, survey, type_vars, frame, device):
-        self.survey, self.type_vars = survey, type_vars
-        keys = ['year'] + [M.column(v) for v in type_vars]
-        g = frame.groupby(keys, sort=False)
-        self.type_of_np = g.ngroup().to_numpy()
-        self.type_of = torch.tensor(self.type_of_np, device=device)
-        self.n_types = int(self.type_of_np.max()) + 1
-        first = pd.Series(np.arange(len(frame))).groupby(self.type_of_np).first().sort_index()
-        self.first = torch.tensor(first.to_numpy(), device=device)       # the first survey record of each type
-        self.labels = frame[keys].iloc[first.to_numpy()].reset_index(drop=True).assign(type=np.arange(self.n_types))
-        self.year = self.labels['year'].to_numpy()
-        self.n_filer, self.n_nonfiler = self.tax_data_counts(frame)
-
-    def tax_data_counts(self, frame):
-        """For each type, the weighted number of filers and of non-filers of that type in the tax data for its survey
-        year."""
-        n_f, n_n = np.zeros(self.n_types), np.zeros(self.n_types)
-        for y in sorted(frame['year'].unique()):
-            sel = (frame['year'] == y).to_numpy()
-            d = frame[sel]
-            T = pd.read_parquet(f'{common.DATA}/tax_data_{y}.parquet')
-            assert T['filer'].isin([0, 1]).all() and (T['weight'] >= 0).all()
-            tk = type_keys(T, self.survey, y, self.type_vars, banded=False)
-            tk['filer'], tk['weight'] = T['filer'].to_numpy(), T['weight'].to_numpy(float)
-            counts = tk.groupby(self.type_vars + ['filer'])['weight'].sum().unstack('filer', fill_value=0.0)
-            lab = self.labels[self.labels.year == y]
-            lab_keys = lab[[M.column(v) for v in self.type_vars]].set_axis(self.type_vars, axis=1)
-            m = lab_keys.merge(counts, left_on=self.type_vars, right_index=True, how='left').fillna(0.0)
-            n_f[lab['type'].to_numpy()] = m[1].to_numpy() if 1 in m else 0.0
-            n_n[lab['type'].to_numpy()] = m[0].to_numpy() if 0 in m else 0.0
-            w = d['weight'].to_numpy(float)
-            t = self.type_of_np[sel]
-            common.say(f'  fill-in {self.survey} {y} type {self.type_vars}: {T.loc[T.filer == 1, "weight"].sum() / 1e6:.2f}M '
-                       f'filers, {T.loc[T.filer == 0, "weight"].sum() / 1e6:.2f}M non-filers in the tax data; survey units '
-                       f'in a type with no tax-data unit {100 * w[(n_f[t] + n_n[t]) == 0].sum() / w.sum():.2f}%')
-        return n_f, n_n
-
-
-# ---- The fill-in ----
-
-class FillIn:
-    """The fill-in for the training records. tr holds them as tensors (train.py's encode) and train_rows as rows of
-    the training table. gen is the random generator for the draws."""
+class ReportingForms:
+    """The reporting forms of the training records. tr holds them as tensors (train.py's encode), train_rows as rows
+    of the training table, gen is the random generator for the draws."""
 
     def __init__(self, model, tr, train_rows, gen):
-        # 1. The slots of each item and the size range of each band.
         self.model, self.tr, self.gen = model, tr, gen
-        device = tr['values'].device
-        self.device = device
-        self.n_bands = {v: M.N_CHOICES[v] for v in MAPPED}
-        self.slot = {v: P.index(v) for v in MAPPED}                      # the slot on the PUF's definition
-        self.reported_slot = {v: P.index(v + '_reported') for v in MAPPED}
-        self.band_range = {k: torch.tensor(range_of_band(k), device=device) for k in KEYS}
-        self.n_ranges = {k: len(RANGES[k]) + 2 for k in KEYS}
-        # 2. Each survey's training records, their position among the survey's records, their rows and their
-        #    population weights (without q), used for averages over a type and for the logs.
-        self.recs, self.weight, self.frame, self.cps_year = {}, {}, {}, {}
-        self.position = torch.full((len(tr['values']),), -1, dtype=torch.long, device=device)
+        self.device = device = tr['values'].device
+        self.slot = {v: P.index(v) for v in P}
+        self.jz = [P.index(v) for v in Z0]
+        self.j_label = P.index(LABEL)
+        self.puf_present = torch.tensor(['puf' in M.PRESENT_ON[v] for v in P], device=device)
+        self.chunk = M.safe_chunk(len(M.SOURCE_SLOTS['puf']))
+        # The code of a z0: one number per combination of married, dependents, age range and wage band.
+        self.z0_mult = torch.tensor([M.N_CHOICES['n_dep'] * M.N_CHOICES['age_range'] * M.N_CHOICES['wages'],
+                                     M.N_CHOICES['age_range'] * M.N_CHOICES['wages'], M.N_CHOICES['wages'], 1],
+                                    device=device)
+        # 1. Each band's amount in PUF-year dollars (the weighted mean of the real PUF amounts in it), for the form's
+        #    curve, the wage shift and the logs.
+        rep = qgroups.rep_maps()
+        self.dollars = {}
+        for v in set(MAPPED) | {'wages'}:
+            d = rep[v].set_index('band')['value'].reindex(range(M.N_CHOICES[v])).to_numpy(float)
+            assert not np.isnan(d).any(), f'{v}: a band with no amount in the PUF map'
+            self.dollars[v] = torch.tensor(d, dtype=torch.float64, device=device)
+        # 2. The PUF's share of returns in each AGI group: the prior over the label when the tax side is asked given z0.
+        puf = train_rows[(train_rows['source'] == 'puf').to_numpy()]
+        pw = puf.groupby(LABEL)['weight'].sum().reindex(range(N_GROUPS), fill_value=0.0).to_numpy(float)
+        assert (pw > 0).all(), 'an AGI group with no PUF return'
+        self.log_prior = torch.tensor(np.log(pw / pw.sum()), dtype=torch.float64, device=device)
+        # 3. Each survey's training records, their population weights (without q) and record ids.
+        self.recs, self.weight, self.ids = {}, {}, {}
         for s in SURVEYS:
             self.recs[s] = tr[s].nonzero().squeeze(1)
-            self.position[self.recs[s]] = torch.arange(len(self.recs[s]), device=device)
-            self.frame[s] = train_rows[(train_rows['source'] == s).to_numpy()].reset_index(drop=True)
             self.weight[s] = tr['pop_weight'][self.recs[s]].double()
-        # 3. The types: one View for each survey and list of type variables.
-        self.views, self.view_of = {}, {}
-        for k in KEYS:
-            vk = (k[0], tuple(TYPE[k]))
-            if vk not in self.views:
-                self.views[vk] = View(k[0], list(TYPE[k]), self.frame[k[0]], device)
-            self.view_of[k] = vk
-        # 4. For each row: which survey records are in a year the row fills in (active), which of those are
-        #    zero-reporters, and each zero-reporter's position among them (zpos, -1 for the others).
-        self.active, self.zero, self.zpos = {}, {}, {}
-        for k in KEYS:
-            s, v = k
-            yr = self.frame[s]['year'].to_numpy()
-            act = np.array([TR.fills_in(ROW[k], int(y)) for y in yr])
-            self.active[k] = torch.tensor(act, device=device)
-            # The item is present on every record of the years the row fills in. It is absent only in a year the survey
-            # does not ask it (the CPS's capital gains before tax year 2018).
-            assert bool(((tr['rep_band'][v][self.recs[s]] >= 0) | ~self.active[k]).all()), \
-                f'{k}: the item is absent on some {s} records of a year it fills in'
-            self.zero[k] = self.active[k] & (tr['rep_band'][v][self.recs[s]] == 0)
-            z = self.zero[k].nonzero().squeeze(1)
-            self.zpos[k] = torch.full((len(self.recs[s]),), -1, dtype=torch.long, device=device)
-            self.zpos[k][z] = torch.arange(len(z), device=device)
-        # 5. For each row, the filers' share in each band by type, from the PUF's training rows. Types with few PUF
-        #    records take the network's shares instead (type_shares).
-        self.data_a, self.data_ok = {}, {}
-        puf = train_rows[(train_rows['source'] == 'puf').to_numpy()]
-        for k in KEYS:
-            self.data_a[k], self.data_ok[k] = self.puf_data_shares(puf, k)
-        # 6. The totals that are recomputed after a part is filled in, the chunk size for running the network, and
-        #    the logs.
-        self.totals_setup(train_rows)
-        self.chunk = M.safe_chunk(len(M.SLOTS))   # sized for all slots, the most any source has
-        self.dist, self.log, self.range_log = {}, [], []
+            self.ids[s] = train_rows.loc[(train_rows['source'] == s).to_numpy(), 'record_id'].to_numpy()
+        # 4. For each row: the records in a year with the form, what each reported, the form's shift variables, its
+        #    dollar factor (and term 2 as chances over bands), and the parameters (a, c1, shifts) to start from: half
+        #    of holders report at $100.
+        self.active, self.rep, self.X, self.theta, self.k, self.T, self.shifts = {}, {}, {}, {}, {}, {}, {}
+        for key in KEYS:
+            s, v = key
+            yr = train_rows.loc[(train_rows['source'] == s).to_numpy(), 'year'].to_numpy()
+            self.active[key] = torch.tensor([TR.has_form(ROW[key], int(y)) for y in yr], device=device)
+            self.rep[key] = tr['rep_band'][v][self.recs[s]]
+            assert bool((self.rep[key][self.active[key]] >= 0).all()), f'{key}: a missing answer in a year with the form'
+            self.X[key] = self.shift_variables(key)
+            self.shifts[key] = shift_names(ROW[key])
+            self.theta[key] = torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key]),
+                                           dtype=torch.float64, device=device)
+            k, fit_k = TR.form_scale(ROW[key])
+            self.k[key] = k
+            self.T[key] = {float(kk): self.scale_matrix(v, float(kk)) for kk in (K_ALL if fit_k else [k])} \
+                if (fit_k or k != 1.0) else None
+        self.log, self.fit_log, self.side_log = [], [], []
         for s in SURVEYS:
-            common.say(f'  fill-in {s}: {len(self.recs[s]):,} training records; rows '
-                       + ', '.join(f'{v} (type {TYPE[(s, v)]}, zero-reporters {int(self.zero[(s, v)].sum()):,})'
-                                   for ss, v in KEYS if ss == s))
+            common.say(f'  reporting forms {s}: {len(self.recs[s]):,} training records; '
+                       + ', '.join(f'{v} (zero-reporters {int((self.active[(s, v)] & (self.rep[(s, v)] == 0)).sum()):,}, '
+                                   f'shifts {self.shifts[(s, v)]}, k {self.k[(s, v)]}'
+                                   f'{" fit" if TR.form_scale(ROW[(s, v)])[1] else ""})' for ss, v in KEYS if ss == s))
 
-    def totals_setup(self, train_rows):
-        """Sets up the computed totals that have a filled-in part (on the CPS: ordinary dividends, capital gains,
-        Schedules C and F, and business income). They are recomputed after each draw, to keep each total equal to the
-        sum of its parts. Each part's band is read as dollars: the survey year's median in the band, or, if the survey
-        year has no record in it, the PUF-year median grown to the year. The signed sum is then cut on the survey
-        year's cut points of the total."""
-        edges, growth = common.edges(), common.meta()['growth_factors']
-        self.totals, self.dollars, self.cuts = {}, {}, {}
-        filled_on = {s: {v for ss, v in KEYS if ss == s} for s in SURVEYS}
-        for s in SURVEYS:
-            years = sorted(int(y) for y in self.frame[s]['year'].unique())
-            tots = {t: p for t, p in M.COMPUTED.items() if s in M.PRESENT_ON[t] and t not in filled_on[s]
-                    and set(p) & filled_on[s] and all(s in M.PRESENT_ON[q] for q in p)}
-            if not tots:
-                continue
-            self.totals[s] = tots
-            missing = 0
-            for part in sorted({q for p in tots.values() for q in p}):
-                nb = M.N_CHOICES[part]
-                tab = torch.zeros(len(M.YEARS), nb, dtype=torch.float64)
-                puf_med = [b['median'] for b in edges[f'puf/{common.PUF_YEAR}/{part}']['bands']]
-                for y in years:
-                    fp, fn = growth[str(y)].get(part, (1.0, 1.0))
-                    for b in edges[f'{s}/{y}/{part}']['bands'][1:]:
-                        k = b['band']
-                        m = b['median'] if b['records'] else (None if puf_med[k] is None else
-                                                              puf_med[k] * (fp if puf_med[k] > 0 else fn))
-                        missing += m is None
-                        tab[M.YEARS.index(y), k] = 0.0 if m is None else m
-                self.dollars[(s, part)] = tab.to(self.device)
-            for t in tots:
-                self.cuts[(s, t)] = {M.YEARS.index(y): (torch.tensor(edges[f'{s}/{y}/{t}']['negative']['cuts'], dtype=torch.float64, device=self.device),
-                                                       torch.tensor(edges[f'{s}/{y}/{t}'].get('positive', {}).get('cuts', []), dtype=torch.float64, device=self.device))
-                                     for y in years}
-            common.say(f'  fill-in {s}: totals recomputed from filled-in parts: {list(tots)}; part bands with no record '
-                       f'in the survey year or the PUF (read as zero dollars): {missing}')
+    # ---- The form ----
 
-    def recompute_totals(self, ii, s):
-        """Recomputes the computed totals of survey s's records ii from their parts' bands. A total with a missing part
-        stays missing (-1). This also keeps the dollar table from being read at index -1, which would be the top
-        band."""
-        v = self.tr['values']
-        yr = v[ii, 1]
-        for t, parts in self.totals[s].items():
-            pb = {q: v[ii, C + P.index(q)] for q in parts}
-            missing = torch.zeros(len(ii), dtype=torch.bool, device=self.device)
-            for b in pb.values():
-                missing |= b < 0
-            x = sum(sg * self.dollars[(s, q)][yr, pb[q].clamp(min=0)] for q, sg in parts.items())
-            band = torch.zeros(len(ii), dtype=torch.long, device=self.device)
-            fp = M.BAND_LAYOUT[t]['first_positive']
-            for y in torch.unique(yr).tolist():
-                neg, pos = self.cuts[(s, t)][y]
-                m = yr == y
-                xm = x[m]
-                bm = torch.zeros(len(xm), dtype=torch.long, device=self.device)
-                if len(neg):
-                    bm = torch.where(xm < 0, 1 + torch.searchsorted(neg, xm.contiguous(), side='left'), bm)
-                if len(pos):
-                    bm = torch.where(xm > 0, fp + torch.searchsorted(pos, xm.contiguous(), side='left'), bm)
-                band[m] = bm
-            band = torch.where(missing, torch.full_like(band, -1), band)
-            assert bool((band[~missing] >= 0).all()), f'{s} {t}: a negative band index on a total with every part present'
-            v[ii, C + P.index(t)] = band
+    def shift_variables(self, key):
+        """Each survey record's variables for the form's shifts [records, shifts]: an indicator for each age range but
+        35-44, and for wages an indicator of none and ln(wages / $50,000) for the rest (each from its band's amount)."""
+        s = key[0]
+        vals = self.tr['values'][self.recs[s]]
+        cols = []
+        for sh in ROW[key]['reporting_form']['zero_chance'].get('shifts', []):
+            if sh == 'age_range':
+                a = vals[:, C + self.slot['age_range']]
+                act = self.active[key]
+                assert bool(((a >= 0) & (a < ADULT))[act].all()), f'{key}: a record with no adult age range'
+                cols += [(a == k).double() for k in range(ADULT) if k != AGE_BASE]
+            elif sh == 'wages':
+                d = self.dollars['wages'][vals[:, C + self.slot['wages']].clamp(min=0)]
+                cols += [(d <= 0).double(), torch.where(d > 0, torch.log(d.clamp(min=1.0) / WAGE_CENTRE), torch.zeros_like(d))]
+        return torch.stack(cols, 1) if cols else torch.zeros(len(vals), 0, dtype=torch.float64, device=self.device)
 
-    def puf_data_shares(self, puf, key):
-        """For each type, the filers' share in each band of the row's tax-data amount, from the PUF's training rows by
-        survey weight. Dependent filers are left out; a record with no age range counts by its chance of an adult
-        range. Also returns whether each type has at least MIN_PUF_RECORDS PUF records. For the other types, refit
-        uses the network's shares."""
-        view = self.views[self.view_of[key]]
-        w = puf['weight'].to_numpy(float)
-        ar = puf['age_range'].to_numpy()
-        adult = np.where(ar == -1, puf[M.AGE_PROBS[:common.ADULT_RANGES]].to_numpy(float).sum(1),
-                         (ar >= 0) & (ar < common.ADULT_RANGES))
-        w = w * adult
-        keys = [M.column(v) for v in view.type_vars]
-        lab = view.labels[keys]
-        nb = self.n_bands[key[1]]
-        b = against_bands(puf, key)
-        assert (b >= 0).all() and (b < nb).all(), key
-        if keys:
-            tk = puf[keys].reset_index(drop=True)
-            cnt = tk.assign(n=(w > 0).astype(float)).groupby(keys)['n'].sum()
-            ok = lab.merge(cnt.rename('n').reset_index(), on=keys, how='left')['n'].fillna(0).to_numpy() >= MIN_PUF_RECORDS
-            tab = tk.assign(b=b, w=w).groupby(keys + ['b'])['w'].sum().unstack('b', fill_value=0.0)
-            tab = tab.reindex(columns=range(nb), fill_value=0.0)
-            tab = tab.div(tab.sum(1).replace(0, np.nan), axis=0).fillna(0.0)
-            m = lab.merge(tab.reset_index(), on=keys, how='left')[list(range(nb))].fillna(0.0).to_numpy()
+    def scale_matrix(self, v, k):
+        """Term 2 as chances over bands: T[b, r] is the chance that k times a real PUF amount in band b falls in band
+        r, from the PUF map's records in band b (weighted). A band with no real record uses its one amount."""
+        mp = _puf_map(v)
+        edge = common.edges()[f'puf/{common.PUF_YEAR}/{v}']
+        nb = M.N_CHOICES[v]
+        fp = M.BAND_LAYOUT[v]['first_positive']
+        x, w, b = mp['value'].to_numpy(float), mp['weight'].to_numpy(float), mp['band'].to_numpy()
+        kx = k * x
+        r = np.zeros(len(kx), dtype=np.int64)
+        neg, pos = kx < 0, kx > 0
+        if neg.any():
+            r[neg] = 1 + np.searchsorted(np.array(edge['negative']['cuts']), kx[neg], side='left')
+        r[pos] = fp + np.searchsorted(np.array(edge['positive']['cuts']), kx[pos], side='left')
+        T = np.zeros((nb, nb))
+        np.add.at(T, (b, r), np.maximum(w, 1e-12))
+        assert (T.sum(1) > 0).all(), f'{v}: a band with no amount in the PUF map'
+        T = T / T.sum(1, keepdims=True)
+        return torch.tensor(T, dtype=torch.float64, device=self.device)
+
+    def report_logit(self, key, theta, idx):
+        """The log-odds that a holder reports, for records idx and every band [records, bands]."""
+        L = torch.log(self.dollars[key[1]].abs().clamp(min=1.0))
+        return theta[0] + theta[1] * L[None, :] + (self.X[key][idx] @ theta[2:])[:, None]
+
+    def answer_chance(self, key, theta, k, rep, idx):
+        """The log of g for records idx: the chance that a unit with each band gives the record's answer rep
+        [records, bands]. A unit with none answers none. A holder answers none with chance 1 - rho; otherwise it
+        reports, and its answer falls in band r with chance T[b, r] (with k = 1, r = b)."""
+        lo = self.report_logit(key, theta, idx)
+        log_rho, log_not = torch.nn.functional.logsigmoid(lo), torch.nn.functional.logsigmoid(-lo)
+        nb = lo.shape[1]
+        is0 = torch.zeros(nb, dtype=torch.bool, device=self.device)
+        is0[0] = True
+        none = torch.full_like(lo, -math.inf)
+        g_zero = torch.where(is0[None, :], torch.zeros_like(lo), log_not)
+        if self.T[key] is None:
+            hit = torch.arange(nb, device=self.device)[None, :] == rep.clamp(min=0)[:, None]
+            g_amt = torch.where(hit, log_rho, none)
         else:
-            ok = np.full(len(lab), (w > 0).sum() >= MIN_PUF_RECORDS)
-            m = np.tile(np.bincount(b, weights=w, minlength=nb) / w.sum(), (len(lab), 1))
-        return torch.tensor(m, dtype=torch.float64, device=self.device), torch.tensor(ok, device=self.device)
+            g_amt = log_rho + torch.log(self.T[key][float(round(k, 2))][:, rep.clamp(min=0)].T)
+        g_amt = torch.where(is0[None, :], none, g_amt)
+        return torch.where((rep == 0)[:, None], g_zero, g_amt)
 
-    def reported_values(self, idx):
-        """The training records idx with every filled-in slot set back to the reported band. The formula then never
-        reads an amount filled in by an earlier draw."""
-        vals = self.tr['values'][idx].clone()
-        for v in MAPPED:
-            vals[:, C + self.slot[v]] = torch.where(vals[:, C + self.slot[v]] >= 0, self.tr['rep_band'][v][idx],
-                                                    vals[:, C + self.slot[v]])
-        return vals
+    def fit(self, key, f, epoch):
+        """Fits the form's parameters for a row by maximum likelihood: the weighted sum over the active records of
+        log(sum over bands of f x g). f is the tax side given z0 [active records, bands]. With k fit, k is chosen over
+        a grid (steps of 0.05, then 0.01 within 0.04 of the best), with term 1 fit for each k."""
+        act = self.active[key].nonzero().squeeze(1)
+        rep, w = self.rep[key][act], self.weight[key[0]][act]
+        logf = torch.log(f.clamp(min=1e-300))
 
-    def type_view(self, vals, type_vars):
-        """The records as the PUF would see them with only their type known: the PUF label and year, every slot the
-        PUF lacks absent, and every slot but the type variables hidden."""
-        v = vals.clone()
+        def run(k, theta0):
+            # A k under which some record's answer cannot arise from any band gives a likelihood of zero: it is ruled
+            # out without a fit.
+            with torch.no_grad():
+                ll0 = torch.logsumexp(logf + self.answer_chance(key, theta0, k, rep, act), 1)
+            if not bool(torch.isfinite(ll0).all()):
+                return theta0, -math.inf
+            th = theta0.clone().requires_grad_(True)
+            opt = torch.optim.LBFGS([th], lr=1.0, max_iter=200, tolerance_grad=1e-10, tolerance_change=1e-14,
+                                    history_size=20, line_search_fn='strong_wolfe')
+
+            def closure():
+                opt.zero_grad()
+                ll = torch.logsumexp(logf + self.answer_chance(key, th, k, rep, act), 1)
+                loss = -(w * ll).sum() / w.sum()
+                loss.backward()
+                return loss
+            opt.step(closure)
+            with torch.no_grad():
+                ll = torch.logsumexp(logf + self.answer_chance(key, th, k, rep, act), 1)
+                out = float((w * ll).sum() / w.sum())
+                return (th.detach(), out) if math.isfinite(out) else (theta0, -math.inf)
+
+        k0, fit_k = TR.form_scale(ROW[key])
+        if not fit_k:
+            th, ll = run(k0, self.theta[key])
+            n_tried = 1
+        else:
+            best, tried = None, {}
+            for step in ('coarse', 'fine'):
+                grid = K_COARSE if step == 'coarse' else K_ALL[np.abs(K_ALL - best[0]) <= 0.0401]
+                for kk in grid:
+                    kk = float(kk)
+                    if kk in tried:
+                        continue
+                    th_k, ll_k = run(kk, self.theta[key])
+                    tried[kk] = ll_k
+                    if best is None or ll_k > best[2]:
+                        best = (kk, th_k, ll_k)
+            k0, th, ll = best
+            assert math.isfinite(ll), f'{key}: no dollar factor between 0.5 and 1.5 can give every answer'
+            n_tried = len(tried)
+        self.theta[key], self.k[key] = th, k0
+        row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll, 'k': k0,
+               'k values tried': n_tried, 'a': float(th[0]), 'c1': float(th[1]),
+               'half report at ($)': float(math.exp(-th[0] / th[1])),
+               **{n: float(x) for n, x in zip(self.shifts[key], th[2:])}}
+        self.fit_log.append(row)
+        return row
+
+    # ---- The tax side: the network under the PUF's label, mixed over the AGI groups ----
+
+    def puf_rows(self, keys, shown):
+        """Records as the PUF would see them: the PUF label and year, the slots in shown (a mask over the predicted
+        slots) shown with the values in keys [records, predicted], every other PUF slot hidden, slots the PUF lacks
+        absent. One copy of each record for each AGI group, with the label set to the group."""
+        n = len(keys)
+        v = torch.zeros(n, C + len(P), dtype=torch.long, device=self.device)
         v[:, 0], v[:, 1] = M.SOURCES.index('puf'), M.YEARS.index(common.PUF_YEAR)
-        hid = torch.zeros(len(v), len(P), dtype=torch.bool, device=self.device)
-        for j, sl in enumerate(P):
-            if 'puf' not in M.PRESENT_ON[sl]:
-                v[:, C + j] = -1
-            else:
-                v[:, C + j] = v[:, C + j].clamp(min=0)
-                hid[:, j] = sl not in type_vars
-        # The spouse's share of self-employment income is a PUF slot too. It is present only where married and its
-        # bases are shown.
+        v[:, C:] = torch.where(self.puf_present[None, :], keys.clamp(min=0), torch.full_like(keys, -1))
+        hid = (self.puf_present & ~shown)[None, :].expand(n, -1).clone()
+        hid[:, self.j_label] = False
+        v, hid = v.repeat_interleave(N_GROUPS, 0), hid.repeat_interleave(N_GROUPS, 0)
+        v[:, C + self.j_label] = torch.arange(N_GROUPS, device=self.device).repeat(n)
         return M.share_presence(v, hid)
-
-    def cps_view(self, vals, cps_year, type_vars):
-        """The records as the CPS would see a non-filer with only its type known: the CPS label, the nearest CPS year,
-        every slot the CPS lacks absent, the filing flag 0, and every other slot but the type variables hidden."""
-        v = vals.clone()
-        v[:, 0], v[:, 1] = M.SOURCES.index('cps'), cps_year
-        hid = torch.zeros(len(v), len(P), dtype=torch.bool, device=self.device)
-        for j, sl in enumerate(P):
-            if 'cps' not in M.PRESENT_ON[sl]:
-                v[:, C + j] = -1
-            else:
-                v[:, C + j] = v[:, C + j].clamp(min=0)
-                hid[:, j] = sl not in type_vars and sl != 'filer'
-        v[:, C + P.index('filer')] = 0
-        return M.share_presence(v, hid)
-
-    def nonfiler_probs_by_band(self, vals, cps_year, type_vars, items):
-        """The non-filers' share in each band of each item, from the network given the type only."""
-        lp = M.log_probs_as(self.model, *self.cps_view(vals, cps_year, type_vars), 'cps')
-        out = {}
-        for v in items:
-            if 'cps' in M.PRESENT_ON[v]:
-                out[v] = lp(self.slot[v])[:, :self.n_bands[v]].exp().double()
-            else:   # an item the CPS does not measure is zero for every non-filer, as in generation
-                out[v] = torch.zeros(len(vals), self.n_bands[v], dtype=torch.float64, device=self.device)
-                out[v][:, 0] = 1.0
-        return out
-
-    def puf_probs_by_band(self, vals, type_vars, items):
-        """The filers' share in each band of each item, from the network given the type only, with dependent filers
-        left out. The item's distribution is computed given the type and each adult age range, and then averaged with
-        the network's chance of each range as weights."""
-        va, ha = self.type_view(vals, type_vars)
-        j_age = P.index('age_range')
-        age = M.log_probs_as(self.model, va, ha, 'puf')(j_age)[:, :common.ADULT_RANGES].exp().double()
-        age = age / age.sum(1, keepdim=True)
-        out = {v: 0.0 for v in items}
-        for k in range(common.ADULT_RANGES):
-            vk, hk = va.clone(), ha.clone()
-            vk[:, C + j_age], hk[:, j_age] = k, False
-            lp = M.log_probs_as(self.model, vk, hk, 'puf')
-            for v in items:
-                out[v] = out[v] + age[:, k:k + 1] * lp(self.slot[v])[:, :self.n_bands[v]].exp().double()
-        return out
-
-    def report_probs_by_band(self, vals, key):
-        """Each unit's chance of reporting each band of the row's item. The network sees the record as the survey does,
-        with the reported slot and every filled-in slot of the survey hidden. Slots that would give a filled-in amount
-        away are hidden too: computed totals with a filled-in part, the earnings split code, and shares whose base is
-        filled in (these are made absent)."""
-        s, v = key
-        hidden = torch.zeros(len(vals), len(P), dtype=torch.bool, device=self.device)
-        hidden[:, self.reported_slot[v]] = True
-        for ss, u in KEYS:
-            if ss == s:
-                hidden[:, self.slot[u]] = True
-        for tot in self.totals.get(s, {}):
-            hidden[:, P.index(tot)] = vals[:, C + P.index(tot)] >= 0
-        vals = vals.clone()
-        for j, (_, bases) in M.SHARE_GATES.items():
-            if any(bool(hidden[0, b]) for b in bases):
-                vals[:, C + j], hidden[:, j] = -1, False
-        # The earnings split code is made from the reported wages and self-employment income. Shown, it would give a
-        # reported zero away.
-        je = P.index('earn_split')
-        hidden[:, je] = vals[:, C + je] >= 0
-        lp = M.log_probs_as(self.model, vals, hidden, s)
-        return lp(self.reported_slot[v])[:, :self.n_bands[v]].exp().double()
-
-    def by_range(self, probs, key):
-        """Shares by band [rows, bands] summed into shares by size range [rows, ranges]."""
-        return torch.zeros(len(probs), self.n_ranges[key], dtype=torch.float64,
-                           device=self.device).index_add_(1, self.band_range[key], probs)
-
-    def type_shares(self, vk):
-        """For each type of a view and each of the view's rows, by band: the filers' share (from the PUF's rows, or from
-        the network for types with few PUF records), the non-filers' share (from the network), and the tax data's
-        share A, which mixes the two by the type's numbers of filers and non-filers in the tax data. Also which types
-        take the filers' share from the network."""
-        view = self.views[vk]
-        s = vk[0]
-        rows = [k for k in KEYS if self.view_of[k] == vk]
-        items = list(dict.fromkeys(k[1] for k in rows))
-        reps = self.recs[s][view.first]
-        filers = {k: [] for k in rows}
-        non = {k: [] for k in rows}
-        for a in range(0, len(reps), self.chunk):
-            sl = slice(a, a + self.chunk)
-            vals = self.reported_values(reps[sl])
-            cy = torch.tensor([M.YEARS.index(nearest_cps_year(int(y))) for y in view.year[sl]], device=self.device)
-            nf = self.nonfiler_probs_by_band(vals, cy, view.type_vars, items)
-            need = any(not bool(self.data_ok[k][sl].all()) for k in rows)   # some type has few PUF records
-            pf = self.puf_probs_by_band(vals, view.type_vars, items) if need else None
-            for k in rows:
-                ok = self.data_ok[k][sl][:, None]
-                f = self.data_a[k][sl] if pf is None else torch.where(ok, self.data_a[k][sl], pf[k[1]])
-                filers[k].append(f)
-                non[k].append(nf[k[1]])
-        nf_, nn_ = (torch.tensor(x, dtype=torch.float64, device=self.device) for x in (view.n_filer, view.n_nonfiler))
-        none_in_tax_data = (nf_ + nn_) == 0                       # a type with no tax-data unit takes the filers' share
-        share_f = torch.where(none_in_tax_data, 1.0, nf_ / (nf_ + nn_).clamp_min(1e-30))
-        out = {}
-        for k in rows:
-            f, n = torch.cat(filers[k]), torch.cat(non[k])
-            out[k] = {'filers': f, 'nonfilers': n, 'mixed': share_f[:, None] * f + (1 - share_f[:, None]) * n,
-                      'share_f': share_f, 'none_in_tax_data': none_in_tax_data,
-                      'network': ~self.data_ok[k]}
-        return out
-
-    def type_average(self, view, w, x):
-        """The weighted average of x over the records of each type of the view; one row per type."""
-        t = view.type_of
-        return (torch.zeros(view.n_types, x.shape[1], dtype=torch.float64, device=self.device)
-                .index_add_(0, t, w[:, None] * x)
-                / torch.zeros(view.n_types, dtype=torch.float64, device=self.device)
-                .index_add_(0, t, w).clamp_min(1e-30)[:, None])
-
-    def report_chances(self, key):
-        """C: each training record's chance of reporting each size range of the row's item, by the network, computed
-        in chunks of records."""
-        s = key[0]
-        return torch.cat([self.by_range(self.report_probs_by_band(self.reported_values(self.recs[s][a:a + self.chunk]), key), key)
-                          for a in range(0, len(self.recs[s]), self.chunk)])
-
-    def fill_in_distribution(self, key, view, sh):
-        """Sets self.dist[key], each zero-reporter's chance of each band of the row's item, by the formula in refit.
-        sh holds the type's shares from type_shares. Returns the quantities the log needs."""
-        s = key[0]
-        t = view.type_of
-        w = self.weight[s]
-        K = self.n_ranges[key]
-        c = self.report_chances(key)                                   # C: [records, ranges]
-        a_bands = sh['mixed']                                          # [types, bands]
-        a_range = self.by_range(a_bands, key)                          # A: [types, ranges]
-        b_range = self.type_average(view, w, c)                        # B: [types, ranges]
-        # The excess of the tax data's share over the survey's, A_k / B_k - 1, is never below zero. It is set to zero
-        # for the "none" range and for the range of bands with no PUF record.
-        excess = (a_range / b_range.clamp_min(1e-12) - 1).clamp(min=0)
-        excess[:, 0], excess[:, K - 1] = 0, 0
-        hidden = c * excess[t] / c[:, :1].clamp_min(1e-12)
-        hidden = torch.where(self.active[key][:, None], hidden, torch.zeros_like(hidden))
-        # A unit whose chances of a hidden holding add up to more than 100% has them scaled down to 100%.
-        hidden_total = hidden.sum(1)
-        hidden = hidden / hidden_total.clamp(min=1)[:, None]
-        # Within each range, the chance is spread over the range's bands in proportion to A by band. The rest is the
-        # chance of zero.
-        z = self.zero[key]
-        ab = a_bands[t[z]]
-        dist = ab * (hidden[z] / a_range[t[z]].clamp_min(1e-15))[:, self.band_range[key]]
-        dist[:, 0] = 1 - hidden[z].sum(1)
-        self.dist[key] = dist.clamp(min=0).float()
-        return dict(a_range=a_range, b_range=b_range, hidden=hidden, hidden_total=hidden_total)
-
-    def log_fill_in(self, epoch, key, view, sh, f):
-        """Adds the row's line to fill_log.csv (on the survey year nearest the target year) and its lines by year and
-        size range to fill_ranges.csv. Returns the row's lines for fill_types.csv, one per type. f holds the quantities
-        from fill_in_distribution. A record whose reported item is missing (in a year the row does not fill in) is left
-        out."""
-        s, v = key
-        K = self.n_ranges[key]
-        t = view.type_of
-        w = self.weight[s]
-        z = self.zero[key]
-        a_range, b_range, hidden, hidden_total = f['a_range'], f['b_range'], f['hidden'], f['hidden_total']
-        rb = self.tr['rep_band'][v][self.recs[s]]
-        known = rb >= 0
-        assert bool((known | ~self.active[key]).all()), f'{key}: a negative band index in a year the row fills in'
-        # Each record's size range as reported, and its chance of each range after the fill-in.
-        rep_range = self.band_range[key][rb.clamp(min=0)]
-        rep_onehot = torch.zeros(len(rep_range), K, dtype=torch.float64, device=self.device)
-        rep_onehot[torch.arange(len(rep_range), device=self.device), rep_range] = known.double()
-        after = torch.where(z[:, None], hidden, rep_onehot)
-        after[:, 0] = torch.where(z, 1 - hidden.sum(1), after[:, 0])
-        years = sorted(set(view.year.tolist()))
-        log_year = min(years, key=lambda y: (abs(y - common.TARGET_YEAR), -y))
-        yr = torch.tensor(self.frame[s]['year'].to_numpy(), device=self.device)
-        wm = lambda x, mm: float((w[mm] * x[mm]).sum() / w[mm].sum()) if bool(mm.any()) else float('nan')
-        m = (yr == log_year) & known
-        row = {'pass': epoch, 'survey': s, 'item': v, 'year': log_year,
-               'none, reported (%)': 100 * wm((rep_range == 0).double(), m),
-               'none, after fill (%)': 100 * wm(after[:, 0], m),
-               'none, tax data at survey types (%)': 100 * wm(a_range[t, 0], m),
-               'none, PUF filers at survey types (%)': 100 * wm(self.by_range(sh['filers'], key)[t, 0], m),
-               'none, CPS non-filers at survey types (%)': 100 * wm(self.by_range(sh['nonfilers'], key)[t, 0], m),
-               'non-filers in the tax data at survey types (%)': 100 * wm(1 - sh['share_f'][t], m),
-               'survey units in a type with no tax-data unit (%)': 100 * wm(sh['none_in_tax_data'][t].double(), m),
-               'survey units whose filers\' share is the network\'s (%)': 100 * wm(sh['network'][t].double(), m),
-               'largest gap from 1, sum of mixed shares in a type': float((a_range.sum(1) - 1).abs().max()),
-               'zero-reporters over 100% (%)': 100 * wm((hidden_total > 1).double(), m & z)}
-        self.log.append(row)
-        common.say('  fill ' + '  '.join(f'{a} {x:.2f}' if isinstance(x, float) else f'{a} {x}' for a, x in row.items()))
-        labels = ['none'] + [f'{lo:g} to {hi:g}' for lo, hi in RANGES[key]] + ['band with no PUF record']
-        for y in years:
-            my = (yr == y) & self.active[key]
-            if not bool(my.any()):
-                continue
-            for j in range(K):
-                self.range_log.append({'pass': epoch, 'survey': s, 'item': v, 'year': y, 'range': labels[j],
-                                       'reported (%)': 100 * wm(rep_onehot[:, j], my),
-                                       'after fill-in (%)': 100 * wm(after[:, j], my),
-                                       'tax data at survey types (%)': 100 * wm(a_range[t, j], my)})
-        return view.labels.assign(survey=s, item=v, filers_in_tax_data=view.n_filer, nonfilers_in_tax_data=view.n_nonfiler,
-                                  none_filers=self.by_range(sh['filers'], key)[:, 0].cpu().numpy(),
-                                  none_nonfilers=self.by_range(sh['nonfilers'], key)[:, 0].cpu().numpy(),
-                                  none_mixed=a_range[:, 0].cpu().numpy(),
-                                  none_reported=b_range[:, 0].cpu().numpy())
 
     @torch.no_grad()
-    def refit(self, epoch, write_log=True):
-        """Computes each zero-reporter's fill-in distribution over the bands of each row's item, on the tax-data
-        basis. For a unit and a size range k: C_k is the unit's chance of reporting an amount in range k, B_k is the
-        average of C_k over units of the same type, and A_k is the tax data's share of units of the type in range k.
-        The chance of a hidden holding in range k is C_k x max(A_k / B_k - 1, 0) / C_0, capped at 100% in total.
-        Within a range, the chance is spread over the bands in proportion to the tax data's shares. Writes the logs
-        unless write_log is False."""
+    def puf_call(self, keys, shown, read, full=()):
+        """Runs the network under the PUF label for each record and AGI group. For each slot in read, the log of the
+        chance of the record's own value [records, groups]; for each slot in full, the logs of the chances of every
+        value [records, groups, values]."""
+        n = len(keys)
+        out = {j: [] for j in read}
+        out_full = {j: [] for j in full}
+        step = max(1, self.chunk // N_GROUPS)
+        for a in range(0, n, step):
+            kk = keys[a:a + step]
+            v, hid = self.puf_rows(kk, shown)
+            lp = M.log_probs_as(self.model, v, hid, 'puf')
+            m = len(kk)
+            for j in read:
+                val = kk[:, j].clamp(min=0).repeat_interleave(N_GROUPS)
+                out[j].append(lp(j).gather(1, val[:, None]).squeeze(1).double().view(m, N_GROUPS))
+            for j in full:
+                out_full[j].append(lp(j)[:, :M.N_CHOICES[P[j]]].double().view(m, N_GROUPS, -1))
+        return {j: torch.cat(x) for j, x in out.items()}, {j: torch.cat(x) for j, x in out_full.items()}
+
+    def z0_code(self, keys):
+        return (keys[:, self.jz].clamp(min=0) * self.z0_mult).sum(1)
+
+    def tax_side(self, keys, given, items, z0_logw=None):
+        """For records with values keys [records, predicted]: the tax side's distribution of each item in items given
+        z0 and the slots in given (in order), mixed over the AGI groups. P(group | z0, given) is proportional to the
+        group's share of returns times the network's chances, within the group, of the record's z0 and then of each
+        given value, one slot at a time. z0_logw, if given, holds the first part (the log of the group's share times
+        the chance of z0) for each record. Returns {item: [records, bands]} and the log weight of each group given z0
+        alone [records, groups]."""
+        shown = torch.zeros(len(P), dtype=torch.bool, device=self.device)
+        if z0_logw is None:
+            logw = self.log_prior[None, :].expand(len(keys), -1).clone()
+            for j in self.jz:
+                r, _ = self.puf_call(keys, shown, [j])
+                logw = logw + r[j]
+                shown = shown.clone()
+                shown[j] = True
+        else:
+            logw = z0_logw.clone()
+            shown[self.jz] = True
+        w0 = logw.clone()
+        for g in given:
+            j = self.slot[g]
+            r, _ = self.puf_call(keys, shown, [j])
+            logw = logw + r[j]
+            shown = shown.clone()
+            shown[j] = True
+        _, full = self.puf_call(keys, shown, [], [self.slot[v] for v in items])
+        pg = torch.softmax(logw, 1)
+        return {v: (pg[:, :, None] * full[self.slot[v]].exp()).sum(1) for v in items}, w0
+
+    def unique_keys(self, vals, cols):
+        """The distinct rows of vals on the given predicted columns: a [distinct, predicted] tensor holding only those
+        columns, and each row's index among them."""
+        u, inv = torch.unique(vals[:, [C + j for j in cols]], dim=0, return_inverse=True)
+        keys = torch.zeros(len(u), len(P), dtype=torch.long, device=self.device)
+        keys[:, cols] = u
+        return keys, inv
+
+    # ---- W: the survey-only items, from the network under the survey's label ----
+
+    @torch.no_grad()
+    def survey_ratio(self, s, v, ii):
+        """For survey records ii (indices into the training records): the log of W for each band of item v, the
+        network's chance of the band under the survey's label with every other slot shown, less the same with the
+        survey's own slots (its survey-only items) hidden as well."""
+        slots = M.SOURCE_SLOTS[s]
+        pred = M.predicted_of(slots)
+        jv = pred.index(self.slot[v])
+        owned = torch.tensor([M.OWNED_BY.get(P[j]) == s for j in pred], device=self.device)
+        chunk = M.safe_chunk(len(slots))
+        out = []
+        for a in range(0, len(ii), chunk):
+            vals = self.tr['values'][ii[a:a + chunk]][:, M.slot_tensor(slots, self.device)]
+            present = vals[:, C:] >= 0
+            h1 = torch.zeros_like(present)
+            h1[:, jv] = True
+            h2 = (h1 | owned[None, :]) & present
+            lps = []
+            for h in (h1, h2):
+                vv, hh = M.gate_shares(vals, h, slots)
+                lps.append(self.model(vv, hh, slots)[:, jv, :M.N_CHOICES[v]].double())
+            out.append(lps[0] - lps[1])
+        return torch.cat(out)
+
+    # ---- Each pass ----
+
+    @torch.no_grad()
+    def refit(self, epoch):
+        """The tax side, the fit and the draws for every survey and item, then the logs."""
         self.model.eval()
-        type_rows = []
-        for vk in self.views:
-            shares = self.type_shares(vk)
-            view = self.views[vk]
-            for k in [k for k in KEYS if self.view_of[k] == vk]:
-                f = self.fill_in_distribution(k, view, shares[k])
-                type_rows.append(self.log_fill_in(epoch, k, view, shares[k], f))
-        if write_log:
-            pd.DataFrame(self.log).to_csv(os.path.join(common.MODEL, 'fill_log.csv'), index=False)
-            pd.DataFrame(self.range_log).to_csv(os.path.join(common.MODEL, 'fill_ranges.csv'), index=False)
-            pd.concat(type_rows, ignore_index=True).assign(**{'pass': epoch}) \
-                .to_csv(os.path.join(common.MODEL, 'fill_types.csv'), index=False)
+        last = epoch == common.PASSES
+        for s in SURVEYS:
+            keys_s = [k for k in KEYS if k[0] == s]
+            items = [k[1] for k in keys_s]
+            vals = self.tr['values'][self.recs[s]]
+            # 1. The tax side given z0 only, once for each distinct z0 among the survey's records.
+            zkeys, zinv = self.unique_keys(vals, self.jz)
+            fz, z0_logw = self.tax_side(zkeys, [], items)
+            if epoch in SAVE_TAX_SIDE or last:
+                torch.save({'z0': zkeys[:, self.jz].cpu(), 'f': {v: x.float().cpu() for v, x in fz.items()},
+                            'weight': torch.zeros(len(zkeys), dtype=torch.float64, device=self.device)
+                            .index_add_(0, zinv, self.weight[s]).cpu()},
+                           os.path.join(common.MODEL, f'tax_side_{s}_pass{epoch}.pt'))
+            # 2. The fit of each item's form, given z0 only. The log notes the tax side's share holding over all the
+            #    survey's records, and the PUF rows' own share (adults), which it should be near.
+            puf = self.tr['puf']
+            adult = (self.tr['values'][:, C + self.slot['age_range']] < ADULT) & puf
+            for key in keys_s:
+                v = key[1]
+                wp = self.tr['pop_weight'].double()
+                self.side_log.append({'pass': epoch, 'survey': s, 'item': v,
+                                      'tax side holding at the survey records\' z0 (%)':
+                                          100 * float((self.weight[s] * (1 - fz[v][zinv][:, 0])).sum() / self.weight[s].sum()),
+                                      'PUF training rows holding, adult ranges (%)':
+                                          100 * float((wp * adult * (self.tr['values'][:, C + self.slot[v]] != 0)).sum()
+                                                      / (wp * adult).sum())})
+            for key in keys_s:
+                with torch.enable_grad():
+                    self.fit(key, fz[key[1]][zinv[self.active[key]]], epoch)
+            # 3. The draws, items in turn, each given z0 and the current amounts of the others.
+            zcodes = self.z0_code(zkeys)
+            assert bool((zcodes[1:] > zcodes[:-1]).all()), 'the distinct z0 are not in the order of their codes'
+            for key in keys_s:
+                self.draw_item(key, items, epoch, last, zcodes, z0_logw, fz[key[1]][zinv])
+        pd.DataFrame(self.log).to_csv(os.path.join(common.MODEL, 'fill_log.csv'), index=False)
+        pd.DataFrame(self.side_log).to_csv(os.path.join(common.MODEL, 'tax_side_log.csv'), index=False)
+        pd.DataFrame(self.fit_log).to_csv(os.path.join(common.MODEL, 'form_fits.csv'), index=False)
+        common.say(f'  pass {epoch} forms: ' + ' | '.join(
+            f"{r['item']} k {r['k']:.2f}, half report at ${r['half report at ($)']:,.0f}, c1 {r['c1']:.3f}"
+            for r in self.fit_log[-len(KEYS):]) + ' || draws: ' + ' | '.join(
+            f"{r['item']} zero-reporters holding {r['zero-reporters drawn holding (%)']:.2f}%" for r in self.log[-len(KEYS):]))
         self.model.train()
 
-    @torch.no_grad()
-    def draw(self, idx):
-        """Draws, for every row, the filled-in slot of each zero-reporter among the training records idx from its
-        fill-in distribution. Units that reported an amount keep it. Then recomputes the totals of records with a part
-        drawn."""
-        for k in KEYS:
-            s, v = k
-            ii = idx[self.tr[s][idx]]
-            if not len(ii):
-                continue
-            zp = self.zpos[k][self.position[ii]]
-            z = zp >= 0
-            if not z.any():
-                continue
-            band = torch.multinomial(self.dist[k][zp[z]], 1, generator=self.gen).squeeze(1)
-            self.tr['values'][ii[z], C + self.slot[v]] = band
-        for s in self.totals:
-            ii = idx[self.tr[s][idx]]
-            if not len(ii):
-                continue
-            pos = self.position[ii]
-            redrawn = torch.zeros(len(ii), dtype=torch.bool, device=self.device)
-            for (ss, v) in KEYS:
-                if ss == s and any(v in p for p in self.totals[s].values()):
-                    redrawn |= self.zpos[(ss, v)][pos] >= 0
-            if redrawn.any():
-                self.recompute_totals(ii[redrawn], s)
+    def draw_item(self, key, items, epoch, last, zcodes, z0_logw, fz):
+        """Draws the item's amount for every active record whose amount is uncertain: the zero-reporters, and with
+        term 2 every reporter. Writes the draws into the training values and adds the item's line to the log. fz is
+        the tax side given z0 alone for every survey record, used only in the log."""
+        s, v = key
+        rep, act = self.rep[key], self.active[key]
+        uncertain = act & ((rep == 0) | (self.T[key] is not None))
+        R = uncertain.nonzero().squeeze(1)
+        ii = self.recs[s][R]
+        others = [u for u in items if u != v]
+        # f: the tax side given z0 and the other items' current amounts.
+        keys, inv = self.unique_keys(self.tr['values'][ii], self.jz + [self.slot[u] for u in others])
+        zi = torch.searchsorted(zcodes, self.z0_code(keys))
+        assert bool((zcodes[zi] == self.z0_code(keys)).all()), 'a z0 not among the survey\'s'
+        f, _ = self.tax_side(keys, others, [v], z0_logw[zi])
+        fv = f[v][inv]
+        # g: the fitted form applied to each record's answer; W: the survey-only items, under the survey's label.
+        logg = self.answer_chance(key, self.theta[key], self.k[key], rep[R], R)
+        logW = self.survey_ratio(s, v, ii).clamp(-30, 30)
+        post = torch.softmax(torch.log(fv.clamp(min=1e-300)) + logg + logW, 1)
+        draw = torch.multinomial(post.float(), 1, generator=self.gen).squeeze(1)
+        self.tr['values'][ii, C + self.slot[v]] = draw
+        # The log: who is drawn as a hidden holder, and how much they hold.
+        w = self.weight[s]
+        wr, zr, d = w[R], (rep[R] == 0).double(), self.dollars[v]
+        cur = self.tr['values'][self.recs[s], C + self.slot[v]]
+        wavg = lambda x, m: float((wr * m * x).sum() / (wr * m).sum().clamp(min=1e-30))
+        row = {'pass': epoch, 'survey': s, 'item': v,
+               'reporting (%)': 100 * float((w * (act & (rep != 0))).sum() / (w * act).sum()),
+               'holding after the draw (%)': 100 * float((w * (act & (cur != 0))).sum() / (w * act).sum()),
+               'zero-reporters drawn holding (%)': 100 * wavg((draw != 0).double(), zr),
+               'zero-reporters holding, expected (%)': 100 * wavg(1 - post[:, 0], zr),
+               'zero-reporters holding, from f given z0 x g (%)':
+                   100 * wavg(1 - torch.softmax(torch.log(fz[R].clamp(min=1e-300)) + logg, 1)[:, 0], zr),
+               'zero-reporters holding, from f given z0 and the other items x g (%)':
+                   100 * wavg(1 - torch.softmax(torch.log(fv.clamp(min=1e-300)) + logg, 1)[:, 0], zr),
+               'hidden holders drawn (millions)': float((wr * zr * (draw != 0)).sum()) / 1e6,
+               'hidden dollars drawn ($bn)': float((wr * zr * d[draw]).sum()) / 1e9,
+               'hidden dollars expected ($bn)': float((wr * zr * (post @ d)).sum()) / 1e9,
+               'tax side holding at zero-reporters (%)': 100 * wavg(1 - fv[:, 0], zr),
+               'mean W at zero, zero-reporters': wavg(logW[:, 0].exp(), zr)}
+        if self.T[key] is not None:
+            nz = 1 - zr
+            row['reporters drawn above their answer (%)'] = 100 * wavg((d[draw].abs() > d[rep[R].clamp(min=0)].abs()).double(), nz)
+            row['reporters: drawn dollars over answered dollars'] = float((wr * nz * d[draw]).sum() / (wr * nz * d[rep[R].clamp(min=0)]).sum())
+        self.log.append(row)
+        if last:
+            pd.DataFrame({'record_id': self.ids[s][R.cpu().numpy()], 'weight': wr.cpu().numpy(),
+                          'reported_band': rep[R].cpu().numpy(), 'chance_holding': (1 - post[:, 0]).cpu().numpy(),
+                          'expected_dollars': (post @ d).cpu().numpy(), 'drawn_band': draw.cpu().numpy(),
+                          'tax_side_holding': (1 - fv[:, 0]).cpu().numpy()}) \
+                .to_parquet(os.path.join(common.MODEL, f'posterior_{s}_{v}.parquet'))
+            torch.save({'record_id': torch.tensor(self.ids[s][R.cpu().numpy()]), 'chances': post.float().cpu()},
+                       os.path.join(common.MODEL, f'chances_{s}_{v}.pt'))
+
+
+_MAP = {}
+
+
+def _puf_map(v):
+    """The PUF map's records of one variable: each real PUF amount with its band and weight; a band with no real
+    record keeps its one filled amount."""
+    if not _MAP:
+        m = pd.read_parquet(f'{common.MAPS}/map_puf_{common.PUF_YEAR}.parquet')
+        for name, g in m.groupby('variable'):
+            if name in MAPPED:
+                real = g[~g['filled'].to_numpy(bool)]
+                _MAP[name] = pd.concat([real, g[g['filled'].to_numpy(bool) & ~g['band'].isin(set(real['band']))]])
+    return _MAP[v]
