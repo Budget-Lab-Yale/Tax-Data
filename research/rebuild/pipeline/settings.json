@@ -270,9 +270,9 @@
      "capital_gains"
     ],
     "dollar_line": 50000,
-    "loss_cap": -3000,
+    "loss_cap": null,
     "loss_line": 2999,
-    "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, while the SCF reports it as on the return, where a loss stops at the limit; losses past the $2,999 line are matched to the tax data's losses past $3,000.",
+    "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, as the SCF asks it (Schedule D line 16; codebook, X5712). Losses past the $2,999 line are matched by percentile to the tax data's losses past $3,000, in the order the SCF reports them. In the 2019 wave 0.47 million households report a loss beyond $3,000 ($29.6 billion).",
     "fill_in": {
      "size_ranges": [
       [
@@ -306,7 +306,7 @@
      ]
     },
     "type_for_fill_in": false,
-    "reason": "losses past $3,000 are not on the return (definition); zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
+    "reason": "the SCF asks the gain or loss before the $3,000 limit, as the slot holds it; zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
     "match": "percentile"
    },
    {
@@ -1428,20 +1428,6 @@
   "_fill_in_nonfiler_reference": "Fix E (approved 15 November 2026). Where function 2 takes the non-filers' share of each type in the tax data's mix (pretrain/fillin.py). 'network' (default, the installed run): the network's own answer under the CPS label with the filing flag 0, which moves as training fills in the CPS's own slots. 'tax_data': the tax data's non-filers of the type's survey year, which are the CPS units of the nearest CPS year weighted by their chance of not filing, with their amounts as reported in PUF terms; it is computed once and does not change during training.",
   "table_changes": {
    "_what": "Named changes to rows of the table, each off by default (on: false), so the installed run is reproduced with every change off. A change that is on sets the listed settings on the listed rows when the table is read (shared/translate.py, changed_table); a row is named by survey and variable, or by survey and a list of variables.",
-   "scf_capital_losses_before_limit": {
-    "on": false,
-    "why": "Fix C (approved 15 November 2026). The SCF asks capital gains or losses as on Schedule D line 16, before the $3,000 limit (codebook, X5712), and 0.47 million households in the 2019 wave report a loss beyond $3,000 ($29.6 billion). The installed row holds every loss at -$3,000 before matching, so every unit at the cap ties and gets one amount. With the change, losses are not held at -$3,000: those beyond the $2,999 loss line are matched by percentile to the tax data's losses past $3,000, in the order the SCF reports them.",
-    "rows": [
-     {
-      "survey": "scf",
-      "variable": "capital_gains",
-      "set": {
-       "loss_cap": null,
-       "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, as the SCF asks it (Schedule D line 16); losses past the $2,999 line are matched by percentile to the tax data's losses past $3,000."
-      }
-     }
-    ]
-   },
    "cps_unasked_absent": {
     "on": false,
     "why": "Fix D (approved 15 November 2026). The CPS does not ask these PUF items (each row's reason: 'not asked by the CPS'), but the installed table shows them as zero on every CPS row, so the network learns they are always zero under the CPS label, and generation's CPS step then shows filers' real values for them. With the change they are missing (absent) on CPS rows in training, as the CPS's capital gains are; generation's CPS step and the state stage then leave them out too (state_start.py). The tax data's CPS non-filers still carry them as zero, and generated non-filers are still zero on them (generate.complete_preset). Items whose CPS dollars sit in another slot (div_ord, txbl_ira_dist, nontxbl_pens_dist, farm, estate) are not changed.",
