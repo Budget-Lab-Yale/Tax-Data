@@ -19,6 +19,15 @@ suppressPackageStartupMessages({
 settings = fromJSON(Sys.getenv('REBUILD_SETTINGS', 'research/rebuild/pipeline/settings.json'))
 # Whether the rest of Schedule E keeps its losses (settings translation.scf_rest_of_schedule_e_losses; off by default)
 KEEP_REST_LOSSES = isTRUE(settings$translation$scf_rest_of_schedule_e_losses)
+# How the codes -9 and -2 on Schedules C and F (X5704) and on Schedule E (X5714) are read (settings
+# translation.scf_withheld_losses; off by default). -9 is "a loss, amount withheld because total income is negative"
+# and -2 "a loss inferred". Off: they are read as losses of $9 and $2, as in the installed run. On: as a loss of
+# WITHHELD_LOSS, one dollar beyond the public file's bottom code of -$1,000,000, so that function 1's loss matching
+# ranks these units as the item's largest losses.
+READ_WITHHELD = isTRUE(settings$translation$scf_withheld_losses)
+WITHHELD_ITEMS = c('X5704', 'X5714')
+WITHHELD_CODES = c(-9, -2)
+WITHHELD_LOSS = -1000001
 OUT = file.path(Sys.getenv('REBUILD_OUT', settings$paths$out), 'data')
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 source('src/imputations/wealth_schema.R')       # only the names of the balance sheet's items
@@ -152,6 +161,13 @@ for (wave in settings$paths$raw$scf_waves) {
   names(hh) = toupper(names(hh))
   stopifnot(!anyDuplicated(hh$Y1), !anyNA(hh), nrow(hh) == nrow(scfp))
   hh = hh %>% mutate(across(all_of(unname(INCOME)), minus_one_to_zero))
+  for (x in WITHHELD_ITEMS) {
+    code = hh[[x]] %in% WITHHELD_CODES
+    cat(sprintf('wave %d: %s at the code -9 or -2 (a loss of unknown size): %d rows, %.3f m households, read as %s\n',
+                wave, x, sum(code), sum(hh$X42001[code] / 5) / 1e6,
+                if (READ_WITHHELD) sprintf('a loss of $%s', format(-WITHHELD_LOSS, big.mark = ',')) else 'dollars'))
+    if (READ_WITHHELD) hh[[x]] = if_else(code, WITHHELD_LOSS, hh[[x]])
+  }
   stopifnot(all(hh$X5702 >= 0), all(hh$X5706 >= 0), all(hh$X5708 >= 0), all(hh$X5710 >= 0), all(hh$X5722 >= 0))
 
   # 2. Interest on auto loans: each loan's balance times its interest rate (a rate code below 0 is read as 0).
