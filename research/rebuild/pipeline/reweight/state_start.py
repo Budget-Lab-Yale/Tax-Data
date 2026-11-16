@@ -35,6 +35,9 @@ PERSON = [v for v in M.EXACT_AGES + M.CPS_SLOTS if v != 'state']   # the exact a
 # a filer they would tell the network something false about the state. In 2019, 58.7% of filers have other income
 # against 2.7% of CPS units (44% in Alaska, from the Permanent Fund dividend), and 3.0% have a rental loss against 0.3%.
 HIDE_ON_FILERS = ['other_agi', 'rent_loss']
+# The PUF items the CPS does not ask, which the translation table keeps out of training on CPS rows (in_training
+# false), other than the capital gains pieces.
+NOT_ASKED_BY_CPS = [r['variable'] for r in TR.rows('cps') if not TR.in_training(r) and r['variable'] not in M.KG_PIECES]
 
 
 # ---- Reading the networks and the file ----
@@ -62,10 +65,11 @@ def file_values(path):
     cols = [M.column(v) for v in CPS_ITEMS]
     missing = [c for c in cols if c not in names]
     assert not missing, f'{path}: no columns {missing}'
-    # The items a translation table change keeps off the CPS rows because the CPS does not ask them are left out, as
-    # the items zero on every CPS row are hidden.
+    # The items the translation table keeps off the CPS rows because the CPS does not ask them are left out, as the
+    # items zero on every CPS row are hidden. The capital gains pieces, kept off the CPS rows before the rest, are
+    # still shown.
     extra = [v for v in P if M.OWNED_BY.get(v) == 'puf' and M.column(v) in names and 'cps' not in M.PRESENT_ON[v]
-             and v not in TR.MADE_ABSENT.get('cps', [])]
+             and v not in NOT_ASKED_BY_CPS]
     d = pd.read_parquet(path, columns=['record_id'] + cols + [M.column(v) for v in extra])
     na = d[cols].isna().sum()
     if na.any():

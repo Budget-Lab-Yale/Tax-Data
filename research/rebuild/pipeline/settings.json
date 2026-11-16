@@ -832,6 +832,8 @@
    {
     "survey": "cps",
     "variable": "other_gains",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -941,6 +943,8 @@
    {
     "survey": "cps",
     "variable": "alimony",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -951,6 +955,8 @@
    {
     "survey": "cps",
     "variable": "state_ref",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -961,6 +967,8 @@
    {
     "survey": "cps",
     "variable": "exempt_int",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -971,6 +979,8 @@
    {
     "survey": "cps",
     "variable": "first_mort_int",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -981,6 +991,8 @@
    {
     "survey": "cps",
     "variable": "salt_prop",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1034,6 +1046,8 @@
    {
     "survey": "cps",
     "variable": "part_passive",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1044,6 +1058,8 @@
    {
     "survey": "cps",
     "variable": "part_active",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1054,6 +1070,8 @@
    {
     "survey": "cps",
     "variable": "part_passive_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1064,6 +1082,8 @@
    {
     "survey": "cps",
     "variable": "part_active_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1074,6 +1094,8 @@
    {
     "survey": "cps",
     "variable": "part_179",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1084,6 +1106,8 @@
    {
     "survey": "cps",
     "variable": "scorp_passive",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1094,6 +1118,8 @@
    {
     "survey": "cps",
     "variable": "scorp_active",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1104,6 +1130,8 @@
    {
     "survey": "cps",
     "variable": "scorp_passive_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1114,6 +1142,8 @@
    {
     "survey": "cps",
     "variable": "scorp_active_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1124,6 +1154,8 @@
    {
     "survey": "cps",
     "variable": "scorp_179",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1170,6 +1202,8 @@
    {
     "survey": "cps",
     "variable": "estate_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1180,6 +1214,8 @@
    {
     "survey": "cps",
     "variable": "farm_rent",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1190,6 +1226,8 @@
    {
     "survey": "cps",
     "variable": "sche_other",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -1425,44 +1463,7 @@
   ],
   "_cps_zero_in_tax_data": "PUF amounts the CPS does not have that the CPS units in the tax data carry as zero; the CPS's interest does not line up with the PUF's taxable interest.",
   "fill_in_nonfiler_reference": "network",
-  "_fill_in_nonfiler_reference": "Fix E (approved 15 November 2026). Where function 2 takes the non-filers' share of each type in the tax data's mix (pretrain/fillin.py). 'network' (default, the installed run): the network's own answer under the CPS label with the filing flag 0, which moves as training fills in the CPS's own slots. 'tax_data': the tax data's non-filers of the type's survey year, which are the CPS units of the nearest CPS year weighted by their chance of not filing, with their amounts as reported in PUF terms; it is computed once and does not change during training.",
-  "table_changes": {
-   "_what": "Named changes to rows of the table, each off by default (on: false), so the installed run is reproduced with every change off. A change that is on sets the listed settings on the listed rows when the table is read (shared/translate.py, changed_table); a row is named by survey and variable, or by survey and a list of variables.",
-   "cps_unasked_absent": {
-    "on": false,
-    "why": "Fix D (approved 15 November 2026). The CPS does not ask these PUF items (each row's reason: 'not asked by the CPS'), but the installed table shows them as zero on every CPS row, so the network learns they are always zero under the CPS label, and generation's CPS step then shows filers' real values for them. With the change they are missing (absent) on CPS rows in training, as the CPS's capital gains are; generation's CPS step and the state stage then leave them out too (state_start.py). The tax data's CPS non-filers still carry them as zero, and generated non-filers are still zero on them (generate.complete_preset). Items whose CPS dollars sit in another slot (div_ord, txbl_ira_dist, nontxbl_pens_dist, farm, estate) are not changed.",
-    "rows": [
-     {
-      "survey": "cps",
-      "variables": [
-       "other_gains",
-       "alimony",
-       "state_ref",
-       "exempt_int",
-       "first_mort_int",
-       "salt_prop",
-       "part_passive",
-       "part_active",
-       "part_passive_loss",
-       "part_active_loss",
-       "part_179",
-       "scorp_passive",
-       "scorp_active",
-       "scorp_passive_loss",
-       "scorp_active_loss",
-       "scorp_179",
-       "estate_loss",
-       "farm_rent",
-       "sche_other"
-      ],
-      "set": {
-       "in_training": false,
-       "_in_training": "Not asked by the CPS: missing on the CPS's training rows (table change cps_unasked_absent); still zero on the tax data's non-filers."
-      }
-     }
-    ]
-   }
-  }
+  "_fill_in_nonfiler_reference": "Fix E (approved 15 November 2026). Where function 2 takes the non-filers' share of each type in the tax data's mix (pretrain/fillin.py). 'network' (default, the installed run): the network's own answer under the CPS label with the filing flag 0, which moves as training fills in the CPS's own slots. 'tax_data': the tax data's non-filers of the type's survey year, which are the CPS units of the nearest CPS year weighted by their chance of not filing, with their amounts as reported in PUF terms; it is computed once and does not change during training."
  },
  "cex": {
   "_what": "The CEX interview survey, one row per tax unit and quarterly interview, a shared household's spending divided among its tax units by head count. Its eight consumption categories are drawn last at generation, at the record's own CEX year.",

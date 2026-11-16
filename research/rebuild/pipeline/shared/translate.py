@@ -12,37 +12,12 @@ on the PUF from the PUF amounts it names. A survey amount can be missing on a re
 SCF's code -9); such a record is left out of function 1 and of the shares, and the amount is not shown in training.
 FEATURES.md, "Translation: putting the surveys on the PUF's terms", describes the method.
 """
-import copy
-
 import numpy as np
 
 from shared import common
 
 S = common.SETTINGS['translation']
-
-
-def changed_table(table, changes):
-    """The translation table with the named changes in settings translation.table_changes that are switched on. Each
-    change is off by default. It names rows by survey and variable (or a list of variables) and gives the settings it
-    sets on them. Returns the table, and for each survey the variables that a change switched on keeps out of
-    training."""
-    out = copy.deepcopy(table)
-    index = {(r['survey'], r['variable']): r for r in out}
-    absent = {}
-    for name, ch in changes.items():
-        if name.startswith('_') or not ch.get('on'):
-            continue
-        for spec in ch['rows']:
-            for v in spec.get('variables', [spec.get('variable')]):
-                key = (spec['survey'], v)
-                assert key in index, f'table change {name}: no row {key}'
-                index[key].update(copy.deepcopy(spec['set']))
-                if spec['set'].get('in_training') is False:
-                    absent.setdefault(spec['survey'], []).append(v)
-    return out, absent
-
-
-TABLE, MADE_ABSENT = changed_table(S['table'], S.get('table_changes', {}))
+TABLE = S['table']
 MATCHES = ('count', 'percentile', 'percentile_from_top')
 TIES = ('row order', 'random')
 # The presence rows: {flag: the PUF amounts whose being nonzero makes the flag 1}. A presence row gives the survey's
