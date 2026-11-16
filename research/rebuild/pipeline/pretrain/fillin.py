@@ -41,6 +41,12 @@ for _k in KEYS:
         assert _k[0] in M.PRESENT_ON[_v] and 'puf' in M.PRESENT_ON[_v], f'{_k}: type variable {_v} not on the PUF and {_k[0]}'
 # A type with fewer PUF records than this takes the filers' shares from the network rather than from the PUF's rows.
 MIN_PUF_RECORDS = 30
+# Where the non-filers' share in the tax data's mix comes from (settings translation.fill_in_nonfiler_reference):
+# 'network', the network's own answer under the CPS label with the filing flag 0 (the installed run); or 'tax_data',
+# the tax data's non-filers of the type's year (the CPS units as reported, weighted by their chance of not filing),
+# fixed for the whole training run.
+NONFILER_REFERENCE = common.SETTINGS['translation'].get('fill_in_nonfiler_reference', 'network')
+assert NONFILER_REFERENCE in ('network', 'tax_data'), NONFILER_REFERENCE
 
 
 # ---- Bands, size ranges and types ----
@@ -208,7 +214,14 @@ class FillIn:
         puf = train_rows[(train_rows['source'] == 'puf').to_numpy()]
         for k in KEYS:
             self.data_a[k], self.data_ok[k] = self.puf_data_shares(puf, k)
-        # 6. The totals that are recomputed after a part is filled in, the chunk size for running the network, and
+        # 6. For each row, with the tax data as the non-filers' reference: the non-filers' share in each band by type,
+        #    from the tax data. It does not change during training.
+        self.nonfiler_a = {}
+        if NONFILER_REFERENCE == 'tax_data':
+            tax = {}
+            for k in KEYS:
+                self.nonfiler_a[k] = self.tax_data_nonfiler_shares(k, tax)
+        # 7. The totals that are recomputed after a part is filled in, the chunk size for running the network, and
         #    the logs.
         self.totals_setup(train_rows)
         self.chunk = M.safe_chunk(len(M.SLOTS))   # sized for all slots, the most any source has
@@ -312,6 +325,44 @@ class FillIn:
             m = np.tile(np.bincount(b, weights=w, minlength=nb) / w.sum(), (len(lab), 1))
         return torch.tensor(m, dtype=torch.float64, device=self.device), torch.tensor(ok, device=self.device)
 
+    def tax_data_nonfiler_shares(self, key, tax):
+        """For each type of the row's view, the non-filers' share in each band of the row's tax-data amount, from the
+        tax data's non-filers of the type's survey year: the CPS units of the nearest CPS year, weighted by their
+        chance of not filing, with their amounts as the CPS reports them in PUF terms (build_table.tax_data). The
+        amount is cut on the survey year's cut points of the item. A type with no non-filer in the tax data is given
+        all of its share at zero; the mix in type_shares gives such a type no weight on the non-filers. tax holds each
+        year's tax data, read once."""
+        s, v = key
+        view = self.views[self.view_of[key]]
+        nb = self.n_bands[v]
+        out = np.zeros((view.n_types, nb))
+        out[:, 0] = 1.0
+        for y in sorted(set(int(y) for y in view.year)):
+            # 1. The year's non-filers, their type and the band of their amount.
+            if y not in tax:
+                tax[y] = pd.read_parquet(f'{common.DATA}/tax_data_{y}.parquet')
+            T = tax[y]
+            nf = T[T['filer'] == 0]
+            x = sum(nf[a].to_numpy(float) for a in TR.against(ROW[key]))
+            b = band_on_edge(x, common.edges()[f'{s}/{y}/{v}'], M.BAND_LAYOUT[v]['first_positive'])
+            assert (b >= 0).all() and (b < nb).all(), key
+            tk = type_keys(nf, s, y, view.type_vars, banded=False).assign(b=b, w=nf['weight'].to_numpy(float))
+            # 2. The share in each band within each type, put on the view's types of that year.
+            lab = view.labels[view.labels.year == y]
+            if view.type_vars:
+                tab = tk.groupby(view.type_vars + ['b'])['w'].sum().unstack('b', fill_value=0.0)
+                tab = tab.reindex(columns=range(nb), fill_value=0.0)
+                tab = tab.div(tab.sum(1), axis=0)
+                lab_keys = lab[[M.column(u) for u in view.type_vars]].set_axis(view.type_vars, axis=1)
+                m = lab_keys.merge(tab, left_on=view.type_vars, right_index=True, how='left')[list(range(nb))]
+                have = m.notna().all(1).to_numpy()
+                out[lab['type'].to_numpy()[have]] = m.to_numpy()[have]
+            else:
+                out[lab['type'].to_numpy()] = np.bincount(b, weights=tk['w'].to_numpy(), minlength=nb) / tk['w'].sum()
+            common.say(f'  fill-in {s} {y} {v}: non-filers\' reference from the tax data: {nf.weight.sum() / 1e6:.2f}M '
+                       f'non-filers, with any {100 * nf.weight[x != 0].sum() / nf.weight.sum():.1f}%')
+        return torch.tensor(out, dtype=torch.float64, device=self.device)
+
     def reported_values(self, idx):
         """The training records idx with every filled-in slot set back to the reported band. The formula then never
         reads an amount filled in by an earlier draw."""
@@ -412,7 +463,8 @@ class FillIn:
 
     def type_shares(self, vk):
         """For each type of a view and each of the view's rows, by band: the filers' share (from the PUF's rows, or from
-        the network for types with few PUF records), the non-filers' share (from the network), and the tax data's
+        the network for types with few PUF records), the non-filers' share (from the network, or from the tax data with
+        settings translation.fill_in_nonfiler_reference 'tax_data'), and the tax data's
         share A, which mixes the two by the type's numbers of filers and non-filers in the tax data. Also which types
         take the filers' share from the network."""
         view = self.views[vk]
@@ -425,8 +477,12 @@ class FillIn:
         for a in range(0, len(reps), self.chunk):
             sl = slice(a, a + self.chunk)
             vals = self.reported_values(reps[sl])
-            cy = torch.tensor([M.YEARS.index(nearest_cps_year(int(y))) for y in view.year[sl]], device=self.device)
-            nf = self.nonfiler_probs_by_band(vals, cy, view.type_vars, items)
+            # The non-filers' share: the network's answer under the CPS label, or the tax data's, fixed (refit).
+            if NONFILER_REFERENCE == 'network':
+                cy = torch.tensor([M.YEARS.index(nearest_cps_year(int(y))) for y in view.year[sl]], device=self.device)
+                nf = self.nonfiler_probs_by_band(vals, cy, view.type_vars, items)
+            else:
+                nf = {k[1]: self.nonfiler_a[k][sl] for k in rows}
             need = any(not bool(self.data_ok[k][sl].all()) for k in rows)   # some type has few PUF records
             pf = self.puf_probs_by_band(vals, view.type_vars, items) if need else None
             for k in rows:
