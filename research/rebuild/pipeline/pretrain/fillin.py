@@ -192,18 +192,22 @@ class FillIn:
             if vk not in self.views:
                 self.views[vk] = View(k[0], list(TYPE[k]), self.frame[k[0]], device)
             self.view_of[k] = vk
-        # 4. For each row: which survey records are in a year the row fills in (active), which of those are
-        #    zero-reporters, and each zero-reporter's position among them (zpos, -1 for the others).
-        self.active, self.zero, self.zpos = {}, {}, {}
+        # 4. For each row: which survey records are in a year the row fills in (active), which of those have the item
+        #    (known), which are zero-reporters, and each zero-reporter's position among them (zpos, -1 for the others).
+        #    The item is absent in a year the survey does not ask it (the CPS's capital gains before tax year 2018), and
+        #    on a record whose amount the survey withheld (the SCF's code -9). A withheld amount is neither a zero nor
+        #    a holding: the record is left out of the survey's shares and is not filled in.
+        self.active, self.known, self.zero, self.zpos = {}, {}, {}, {}
         for k in KEYS:
             s, v = k
             yr = self.frame[s]['year'].to_numpy()
             act = np.array([TR.fills_in(ROW[k], int(y)) for y in yr])
             self.active[k] = torch.tensor(act, device=device)
-            # The item is present on every record of the years the row fills in. It is absent only in a year the survey
-            # does not ask it (the CPS's capital gains before tax year 2018).
-            assert bool(((tr['rep_band'][v][self.recs[s]] >= 0) | ~self.active[k]).all()), \
-                f'{k}: the item is absent on some {s} records of a year it fills in'
+            self.known[k] = tr['rep_band'][v][self.recs[s]] >= 0
+            w_missing = float(self.weight[s][self.active[k] & ~self.known[k]].sum())
+            common.say(f'  fill-in {k}: records with the item withheld (missing, left out of the shares): '
+                       f'{int((self.active[k] & ~self.known[k]).sum()):,}, {w_missing / 1e6:.3f}M units')
+            assert bool((self.known[k] & self.active[k]).any()), f'{k}: no {s} record of a year it fills in has the item'
             self.zero[k] = self.active[k] & (tr['rep_band'][v][self.recs[s]] == 0)
             z = self.zero[k].nonzero().squeeze(1)
             self.zpos[k] = torch.full((len(self.recs[s]),), -1, dtype=torch.long, device=device)
@@ -526,7 +530,8 @@ class FillIn:
         c = self.report_chances(key)                                   # C: [records, ranges]
         a_bands = sh['mixed']                                          # [types, bands]
         a_range = self.by_range(a_bands, key)                          # A: [types, ranges]
-        b_range = self.type_average(view, w, c)                        # B: [types, ranges]
+        # B, over the records with the item known (a withheld amount is left out of the survey's shares)
+        b_range = self.type_average(view, w * self.known[key].double(), c)   # B: [types, ranges]
         # The excess of the tax data's share over the survey's, A_k / B_k - 1, is never below zero. It is set to zero
         # for the "none" range and for the range of bands with no PUF record.
         excess = (a_range / b_range.clamp_min(1e-12) - 1).clamp(min=0)
@@ -557,8 +562,7 @@ class FillIn:
         z = self.zero[key]
         a_range, b_range, hidden, hidden_total = f['a_range'], f['b_range'], f['hidden'], f['hidden_total']
         rb = self.tr['rep_band'][v][self.recs[s]]
-        known = rb >= 0
-        assert bool((known | ~self.active[key]).all()), f'{key}: a negative band index in a year the row fills in'
+        known = self.known[key]
         # Each record's size range as reported, and its chance of each range after the fill-in.
         rep_range = self.band_range[key][rb.clamp(min=0)]
         rep_onehot = torch.zeros(len(rep_range), K, dtype=torch.float64, device=self.device)
@@ -585,7 +589,7 @@ class FillIn:
         common.say('  fill ' + '  '.join(f'{a} {x:.2f}' if isinstance(x, float) else f'{a} {x}' for a, x in row.items()))
         labels = ['none'] + [f'{lo:g} to {hi:g}' for lo, hi in RANGES[key]] + ['band with no PUF record']
         for y in years:
-            my = (yr == y) & self.active[key]
+            my = (yr == y) & self.active[key] & known
             if not bool(my.any()):
                 continue
             for j in range(K):
