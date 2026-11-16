@@ -20,6 +20,7 @@ import torch
 from shared import common
 from pretrain import model as M
 from shared import survey_mix
+from shared import translate as TR
 
 C = len(M.CONTEXT)
 P = M.PREDICTED
@@ -61,7 +62,10 @@ def file_values(path):
     cols = [M.column(v) for v in CPS_ITEMS]
     missing = [c for c in cols if c not in names]
     assert not missing, f'{path}: no columns {missing}'
-    extra = [v for v in P if M.OWNED_BY.get(v) == 'puf' and M.column(v) in names and 'cps' not in M.PRESENT_ON[v]]
+    # The items a translation table change keeps off the CPS rows because the CPS does not ask them are left out, as
+    # the items zero on every CPS row are hidden.
+    extra = [v for v in P if M.OWNED_BY.get(v) == 'puf' and M.column(v) in names and 'cps' not in M.PRESENT_ON[v]
+             and v not in TR.MADE_ABSENT.get('cps', [])]
     d = pd.read_parquet(path, columns=['record_id'] + cols + [M.column(v) for v in extra])
     na = d[cols].isna().sum()
     if na.any():

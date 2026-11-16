@@ -1189,8 +1189,12 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
                    f'computed from its translated parts; PUF {PUF_YEAR} cut points x '
                    f'per-return growth to {y} ({fp:.4f} positive, {fn:.4f} losses)')
         done[v] = new
+    #    A part that is missing (kept out of training) makes the flag missing (-1), as a missing part makes a total
+    #    missing.
     if set(K1_PARTS) <= set(done):
-        t.loc[sel, 'k1_owner'] = np.column_stack([done[p] != 0 for p in K1_PARTS]).any(1).astype(np.int64)
+        parts = np.column_stack([done[p] for p in K1_PARTS])
+        flag = (parts != 0).any(1).astype(np.int64)
+        t.loc[sel, 'k1_owner'] = np.where(np.isnan(parts).any(1), -1, flag)
     # 4. The report rows for the categories and exact ages that the survey shares. The tax data has no exact ages, so
     #    a survey's exact ages are compared with the CPS of the nearest year.
     d = t[sel]
@@ -1206,6 +1210,9 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
             assert (d[v] >= 0).all(), f'{src} {y} {v}: missing'
             report += TR.report_rows(row, y, stages)
         elif v in TR.CATEGORY_VARIABLES:
+            if not TR.in_training(row):     # a category kept out of training is missing on the survey's rows
+                assert (d[v] == -1).all(), f'{src} {y} {v}: kept out of training but not missing'
+                continue
             tax_side = TR.describe_category(None, tw, T[[f'age_p{k}' for k in range(common.ADULT_RANGES)]].to_numpy()) \
                 if v == 'age_range' else TR.describe_category(T[v].to_numpy(), tw)
             assert (d[v] >= 0).all(), f'{src} {y} {v}: missing'

@@ -1516,6 +1516,41 @@
       }
      }
     ]
+   },
+   "cps_unasked_absent": {
+    "on": false,
+    "why": "Fix D (approved 15 November 2026). The CPS does not ask these PUF items (each row's reason: 'not asked by the CPS'), but the installed table shows them as zero on every CPS row, so the network learns they are always zero under the CPS label, and generation's CPS step then shows filers' real values for them. With the change they are missing (absent) on CPS rows in training, as the CPS's capital gains are; generation's CPS step and the state stage then leave them out too (state_start.py). The tax data's CPS non-filers still carry them as zero, and generated non-filers are still zero on them (generate.complete_preset). The partnership flag k1_owner, computed from the partnership and S corporation parts, is missing with them. Items whose CPS dollars sit in another slot (div_ord, txbl_ira_dist, nontxbl_pens_dist, farm, estate) are not changed.",
+    "rows": [
+     {
+      "survey": "cps",
+      "variables": [
+       "other_gains",
+       "alimony",
+       "state_ref",
+       "exempt_int",
+       "first_mort_int",
+       "salt_prop",
+       "part_passive",
+       "part_active",
+       "part_passive_loss",
+       "part_active_loss",
+       "part_179",
+       "scorp_passive",
+       "scorp_active",
+       "scorp_passive_loss",
+       "scorp_active_loss",
+       "scorp_179",
+       "estate_loss",
+       "farm_rent",
+       "sche_other",
+       "k1_owner"
+      ],
+      "set": {
+       "in_training": false,
+       "_in_training": "Not asked by the CPS: missing on the CPS's training rows (table change cps_unasked_absent); still zero on the tax data's non-filers."
+      }
+     }
+    ]
    }
   }
  },
