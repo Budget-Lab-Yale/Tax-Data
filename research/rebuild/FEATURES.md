@@ -198,8 +198,11 @@ picks the woman every pair of person columns is swapped, `prep/build_table.cps_p
   self-employment), gross Social Security, rents, the rest of AGI, the filing flag, filing status, child credit and
   EITC children. Survivor and disability pensions paid on Form 1099-R (company or union, government, military and
   railroad pensions, annuities) count as pensions; other survivor and disability payments stay in the rest of AGI
-  (`data/cps_survivor_disability_sources.csv`). Items the CPS does not ask (interest is not shared; short-term gains,
-  partnership and S corporation parts and the like) are zero on CPS rows. Capital gains are not shown in training.
+  (`data/cps_survivor_disability_sources.csv`). Interest is not shared. Items the CPS does not ask (the partnership
+  and S corporation parts, tax-exempt interest, mortgage interest, property tax, state refunds, alimony, other gains,
+  estate losses, farm rent and the rest of Schedule E) are absent on CPS rows in training, not zero, so the network
+  does not learn that CPS units never hold them; the tax data's non-filers and generated non-filers carry them as zero.
+  Capital gains are not shown in training either.
 
 **Overtime** (`prep/overtime_cps.R`, settings `cps.overtime`), by Ernie Tedeschi's rules (`Reports/2024/Overtime`):
 who the Fair Labor Standards Act covers (private, state and local government employees, not clergy; the postal
@@ -362,11 +365,11 @@ share the spouse's share of wages. The PUF also shares:
 - with the SCF and CPS, Schedules C and F (the CPS's as Schedule C); with the CEX, whether the unit has any
   (`sch_cf_any`);
 - with the SCF, CPS and SIPP, ordinary dividends (the CPS's as qualified dividends);
-- with the SCF, capital gains, the Schedule E total and the partnership flag; with the SCF and CPS, tax-exempt
-  interest (zero on the CPS, which does not ask it);
-- with the SCF alone, taxable interest;
+- with the SCF, capital gains, the Schedule E total, the partnership flag, tax-exempt interest and taxable interest;
 - with the CPS and SIPP, taxable pensions;
-- with the CPS alone, every other PUF tax item, because its rows are the non-filers.
+- with the CPS alone, the other PUF tax items the CPS asks (rents, unemployment, the rest of AGI and the like). The
+  items it does not ask are PUF-only in training, but the CPS rows of the translation table still give the tax data's
+  non-filers a zero for them.
 
 Every other variable belongs to one source. A slot a source lacks is absent on its records (`pretrain/model.py`,
 `present_on`).
@@ -446,9 +449,9 @@ data's p-th percentile holder's amount.
 |---|---|---|
 | every survey | wages | the link wage, fill-in, then percentile counted over all units from the top |
 | SCF | taxable interest, dividends, tax-exempt interest | dollars, fill-in |
-| SCF | capital gains | losses read as at most $3,000 and those at the limit matched to the tax data's losses past $3,000 (`loss_line` $2,999); fill-in; dollars to $50,000, percentile above |
+| SCF | capital gains | the gain or loss before the $3,000 limit, as the SCF asks it (Schedule D line 16); losses past the $2,999 loss line matched by percentile to the tax data's losses past $3,000 (`loss_line`); fill-in; dollars to $50,000, percentile above |
 | SCF | Schedules C and F | fill-in, count from the top; withheld losses missing |
-| SCF | Schedule E total (X5714) | fill-in conditioned also on the partnership flag; income by count from the top, losses by percentile among loss holders; ties in a fixed random order; withheld losses missing |
+| SCF | Schedule E total (X5714) | fill-in conditioned also on the partnership flag; income by percentile among units with income, losses by percentile among loss holders; ties in a fixed random order; withheld losses missing |
 | SCF | partnership or S corporation interest | presence only (`k1_owner`) |
 | SCF | gross Social Security | dollars |
 | CEX | self-employment, against Schedules C and F | presence only (`sch_cf_any`); its dollars are broader than Schedules C and F and are not used |
@@ -459,6 +462,7 @@ data's p-th percentile holder's amount.
 | CPS | unemployment | fill-in, dollars |
 | CPS | Schedule C | fill-in, count from the top |
 | CPS | gross Social Security, rents, the filing flag, the rest | dollars |
+| CPS | the items it does not ask (partnership and S corporation parts, tax-exempt interest, mortgage interest, property tax, state refunds, alimony, other gains, estate losses, farm rent, the rest of Schedule E) | not shown in training; zero on the tax data's non-filers |
 | SIPP | dividends, against ordinary dividends | fill-in; dollars to $50,000, percentile above |
 | SIPP | gross Social Security | dollars |
 | SIPP | pensions, against taxable pensions | fill-in, percentile |
@@ -483,8 +487,9 @@ their answer; zero-reporters are filled in). The PUF has only the PUF-concept sl
 - A record whose amount the survey withheld is neither a zero-reporter nor a holder: it is left out of the survey's
   shares and is not filled in.
 - The tax data's share for a type mixes filers (the PUF's own training rows, dependent filers left out) and non-filers
-  (CPS label, filing flag 0) by their counts in the tax data. For types with fewer than 30 PUF records (0.7% of SCF
-  weight) the network's answer given the type is used instead. Averages over a type use survey weights without q.
+  (the tax data's own non-filers: the CPS units of the nearest CPS year weighted by their chance of not filing, amounts
+  as reported in PUF terms, computed once before training) by their counts in the tax data. For types with fewer
+  than 30 PUF records (0.7% of SCF weight) the network's answer given the type is used instead for the filers. Averages over a type use survey weights without q.
 - Totals built from a filled-in part (on the CPS: ordinary dividends, capital gains, Schedules C and F, business
   income) and the spouse's share of wages are hidden when the formula reads a unit's chance of reporting, and
   recomputed from the filled-in parts after each draw. A total with a missing part stays missing.
@@ -1122,9 +1127,9 @@ its 2023 split.
 
 - **The start** (`reweight/state_start.py`, GPU, about a minute a year). Each record is read under the CPS label with
   the target year's CPS mix, averaged over the three networks: shown are what the record has that the CPS asks, its
-  PUF-only items and its AGI group label; hidden are state, the reported slots, every slot that is zero on all CPS
-  rows, and on filers other income and rental loss (other income held by 58.7% of filers but 2.7% of CPS units, 44% in
-  Alaska). A dependent filer's age range and person items are hidden. Other Areas and Puerto Rico start at the IRS's
+  PUF-only items other than those the CPS does not ask (the capital gains pieces are shown) and its AGI group label;
+  hidden are state, the reported slots, every slot that is zero on all CPS rows, and on filers other income and
+  rental loss (other income held by 58.7% of filers but 2.7% of CPS units, 44% in Alaska). A dependent filer's age range and person items are hidden. Other Areas and Puerto Rico start at the IRS's
   share of returns in the record's AGI group, the 51 scaled to the rest. Non-filers have only the 51.
 - **Forbes records** are pinned to `residence_state` by `forbes_uri` (the nearest list that gives one; a residence
   abroad goes to Other Areas; otherwise as any record in a past year, and the year's pinned records' distribution in a
