@@ -1461,9 +1461,7 @@
   "cps_zero_in_tax_data": [
    "txbl_int"
   ],
-  "_cps_zero_in_tax_data": "PUF amounts the CPS does not have that the CPS units in the tax data carry as zero; the CPS's interest does not line up with the PUF's taxable interest.",
-  "fill_in_nonfiler_reference": "network",
-  "_fill_in_nonfiler_reference": "Fix E (approved 15 November 2026). Where function 2 takes the non-filers' share of each type in the tax data's mix (pretrain/fillin.py). 'network' (default, the installed run): the network's own answer under the CPS label with the filing flag 0, which moves as training fills in the CPS's own slots. 'tax_data': the tax data's non-filers of the type's survey year, which are the CPS units of the nearest CPS year weighted by their chance of not filing, with their amounts as reported in PUF terms; it is computed once and does not change during training."
+  "_cps_zero_in_tax_data": "PUF amounts the CPS does not have that the CPS units in the tax data carry as zero; the CPS's interest does not line up with the PUF's taxable interest."
  },
  "cex": {
   "_what": "The CEX interview survey, one row per tax unit and quarterly interview, a shared household's spending divided among its tax units by head count. Its eight consumption categories are drawn last at generation, at the record's own CEX year.",
