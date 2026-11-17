@@ -453,10 +453,17 @@ stays visible through the source label the network always sees.
 `reporting_form`) has one slot on that survey's rows, the amount on the tax data's definition. What the survey
 reported is kept aside and enters only through the form. From pass `fill_from_pass` on, at the start of each pass:
 
-1. *The tax side.* For each survey unit, the network's distribution of the item among filers with the unit's
-   married, dependents, age range and wages (z0), under the PUF's label. The AGI group label is never hidden on PUF
-   rows, so this is a mix over the 12 groups: each group's share of 2015 returns times the network's chance, within the
-   group, of the unit's z0 (one slot at a time), rescaled to add to one.
+1. *The tax side.* For each survey unit, the distribution of the item among tax-data units with the unit's married,
+   dependents, age range and wages (z0). The tax data is the PUF's filers plus the CPS's non-filers, taken as true:
+   the filers' part comes from the network under the PUF's label, mixed over the 12 AGI groups (the label is never
+   hidden on PUF rows) by each group's share of 2015 returns times the network's chance of the unit's z0 within the
+   group; the non-filers' part from the network under the CPS label at the nearest CPS year with the filing flag 0
+   (an item the CPS does not measure is zero for them). The two are weighted by the tax data's filers F and
+   non-filers N in the survey year times the network's chance of z0 among each: F x P_PUF(z0) against
+   N x P_CPS(z0 | not filing). Example, 2019: F = 148.5 million, N = 21.5 million; with P_PUF(z0) = 0.4% and
+   P_CPS(z0 | not filing) = 0.1%, the filers' share is 594,000 / 615,500 = 96.5%. A CPS row is drawn, against the
+   filers alone, only while its filing flag (drawn each pass from `filer_p`) is 1; with the flag 0 it carries its
+   answers as reported, so the non-filers' part never learns from draws.
 2. *The fit.* The form: a holder of d dollars reports any amount with chance logistic(a + c1 ln|d| + shifts), the
    shifts an indicator for each age range other than 35-44, an indicator of no wages and ln(wages / $50,000); a
    reporter reports k x d (k fixed, 1 by default, or fit on a grid from 0.50 to 1.50); a unit with none reports none.
@@ -466,15 +473,17 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    drawn with chance proportional to the tax side given z0 and its other items' current draws, times the form's chance
    of its answer, times W: the network's chance of the band under the survey's label with the survey-only items shown,
    over the same with them hidden. Items are drawn in turn, each given the others' new draws; the batches of the pass
-   train on the draws.
+   train on the draws. Totals the survey carries that have a drawn part (on the CPS: dividends, Schedules C and F,
+   business income) are computed again from their parts after each draw, and hidden when W is computed for a part.
+   The CPS's dividends and pensions rows, matched against another variable by function 1, take the tax side of their
+   own slots (qualified dividends, taxable pensions).
 
 Example: a unit that reports no interest and whose tax side gives 52.7% none and 4.0% in the band around $50. If the
 fitted chance that a $50 holder reports is 24%, that band enters the draw with weight 4.0% x 76% = 3.0%, and none with
 52.7% x 100%, each then times W.
 
-Not built: non-filers in the tax side (it is filers only); rows matched against another variable (`rank_against`);
-totals that have a part with a form (the CPS's Schedule C inside business income), on which fillin.py stops; survey
-years in other than PUF-year dollars inside the form's curve. The wage rows have no form: wages are taken as right
+Not built: survey years in other than PUF-year dollars inside the form's curve; other shared items taken as right
+(only z0 and the items with a form condition the tax side). The wage rows have no form: wages are taken as right
 after function 1. Logs in `model/<run>/`: `fill_log.csv` (each pass's draws), `form_fits.csv` (each pass's
 parameters), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
 and `chances_<survey>_<item>.pt` (each drawn unit's chances by band).
