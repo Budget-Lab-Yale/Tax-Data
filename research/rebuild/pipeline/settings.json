@@ -397,6 +397,7 @@
     ],
     "dollar_line": 0,
     "loss_cap": null,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "the CPS reports one dividend amount, put in qualified dividends (most of ordinary dividends: 78% of the 2015 PUF's dollars; the CPS's other dividends are zero) and compared with the tax data's ordinary dividends (rank_against). Since 28 October: function 2 fills in the missing holders (15.5% against 18.0% with any, about 0.8 times the tax data's units at every line up to $10,000), then amounts by percentile among holders (holders are missing at all sizes; AUDIT.md). Before: by count from the top",
     "rank_against": "dividends",
     "match": "percentile"
@@ -479,6 +480,7 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
     "reason": "all pensions and retirement distributions taken as taxable (the old non-filer pool's mapping, agreed 23 October): the builder's series bridged across the 2019 redesign; since 28 October with the survivor and disability pensions that are pensions on a return (Form 1099-R sources, build_cps.R), and function 2 fills in the missing recipients, compared with the tax data's taxable pensions plus taxable IRA distributions (filers only 21.1 against 36.8 million; 0.56-0.59 of the tax data's units at every line from $1,000 to $100,000; AUDIT.md)",
     "rank_against": [
      "txbl_pens_dist",

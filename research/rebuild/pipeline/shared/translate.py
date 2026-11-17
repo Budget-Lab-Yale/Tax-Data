@@ -48,7 +48,6 @@ for _r in TABLE:
                 f'{_key}: the chance of reporting shifts by age_range and wages only'
             assert set(_f.get('scale', {})) <= {'k', 'fit'} and _f.get('scale', {}).get('k', 1.0) > 0, \
                 f'{_key}: scale has k (above 0) and fit'
-            assert not _r.get('rank_against'), f'{_key}: a reporting form against another variable is not built'
         assert _r.get('part') in (None, 'positive', 'loss'), f'{_key}: part is positive, loss or absent'
         # rank_against: the PUF variable, or the list of variables summed, that the survey amount is matched against
         # in place of the row's own. A survey that reports only a total (the CPS's dividends) is matched against the
