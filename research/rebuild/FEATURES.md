@@ -479,10 +479,13 @@ after function 1. Logs in `model/<run>/`: `fill_log.csv` (each pass's draws), `f
 parameters), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
 and `chances_<survey>_<item>.pt` (each drawn unit's chances by band).
 
-The fake-survey tests of 16-17 November (`explore/2026-11-16/translation_framework/tests/RESULTS.md`): with the
-planted rule's form, the count of hidden holders is 93-103% of the truth for interest, 97-115% for dividends and
-94-111% for capital gains across three seeds, their sizes are close to the truth (the fill-in's hidden dollars were 4-7
-times the truth), and a survey-only amount on the tax-data half comes out where the undistorted survey puts it.
+The fake-survey tests of 16-17 November (`explore/2026-11-16/translation_framework/tests/RESULTS.md`): when holders
+say zero with a chance that falls with size, the form finds 93-103% of the hidden interest holders, 97-115% of the
+dividend holders and 94-111% of the capital gains holders across three seeds, with sizes close to the truth (the
+fill-in's hidden dollars were 4-7 times the truth), and a survey-only amount on the tax-data half comes out where the
+undistorted survey puts it. When reporting also depends on age and wages, the form follows the age pattern and the
+fill-in cannot. A planted dollar factor of 0.8 is recovered only late in training and only weakly for dividends and
+capital gains.
 
 **The translation report** (`data/translation_report.csv`) covers each row and survey year: the survey as reported,
 after function 1, and the tax data, each as units, the share with none and with a loss, units by size range and above
