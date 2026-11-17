@@ -418,8 +418,8 @@ gives each earner the tax data's wage at the same share of all units counted fro
 wages to function 2. Example: in the SCF 2018, units with $100,000 or more of wages are 12.5% of units after function
 1, as in the tax data.
 
-**The rules by survey.** "Fill-in" is function 2; "percentile" means the survey's p-th percentile holder gets the tax
-data's p-th percentile holder's amount.
+**The rules by survey.** "Fill-in" is function 2, now a reporting form (below), except for wages, which have none;
+"percentile" means the survey's p-th percentile holder gets the tax data's p-th percentile holder's amount.
 
 | Survey | Item | Rule |
 |---|---|---|
@@ -448,53 +448,41 @@ SCF's balance sheet is not shared: it is banded within each wave. The SCF report
 every line (2015: 0.47 million units with $1 million or more of wages against the PUF's 0.15 million); its pattern
 stays visible through the source label the network always sees.
 
-**Function 2: the fill-in, during training** (`pretrain/fillin.py`). Surveys miss holders. Each item with the fill-in
-has two slots on that survey's rows: what the unit reported (never changed) and the PUF-concept amount (reporters copy
-their answer; zero-reporters are filled in). The PUF has only the PUF-concept slot.
+**Function 2: reporting forms, during training** (`pretrain/fillin.py`; the method is FRAMEWORK.md of 16 November
+2026, `explore/2026-11-16/translation_framework/`). A survey item with a reporting form (settings `translation`, row key
+`reporting_form`) has one slot on that survey's rows, the amount on the tax data's definition. What the survey
+reported is kept aside and enters only through the form. From pass `fill_from_pass` on, at the start of each pass:
 
-- From pass 3, at the start of each pass, each zero-reporter gets its chance of a hidden holding in each size range:
-  its own chance of reporting that range (from the rest of its record, every filled-in slot hidden), times (tax data
-  share / survey share - 1) for its type, divided by its chance of reporting zero, capped at 100%. Each batch redraws
-  the fill-ins from those chances.
-- The type is the survey year plus married, dependents and the wage band, less the item itself; the SCF's rest of
-  Schedule E adds the partnership flag.
-- The tax data's share for a type mixes filers (the PUF's own training rows, dependent filers left out) and non-filers
-  (CPS label, filing flag 0) by their counts in the tax data. For types with fewer than 30 PUF records (0.7% of SCF
-  weight) the network's answer given the type is used instead. Averages over a type use survey weights without q.
-- Totals built from a filled-in part (on the CPS: ordinary dividends, capital gains, Schedules C and F, business
-  income) and the spouse's share of wages are hidden when the formula reads a unit's chance of reporting, and
-  recomputed from the filled-in parts after each draw. A total with a missing part stays missing.
-- A range where the survey has as many holders as the tax data, or more, gets none: the fill-in adds holders and never
-  removes them.
-- It assumes a holder's chance of reporting depends only on its type and true amount.
-- A row fills in only in the years its survey asks the item, and only if it is shown in training.
-- In the held-back slice no fill-in is drawn, so a zero-reporter's PUF-concept amount there is not scored.
-- At generation the reported slots stay hidden; net worth is drawn given the PUF-concept amounts.
+1. *The tax side.* For each survey unit, the network's distribution of the item among filers with the unit's
+   married, dependents, age range and wages (z0), under the PUF's label. The AGI group label is never hidden on PUF
+   rows, so this is a mix over the 12 groups: each group's share of 2015 returns times the network's chance, within the
+   group, of the unit's z0 (one slot at a time), rescaled to add to one.
+2. *The fit.* The form: a holder of d dollars reports any amount with chance logistic(a + c1 ln|d| + shifts), the
+   shifts an indicator for each age range other than 35-44, an indicator of no wages and ln(wages / $50,000); a
+   reporter reports k x d (k fixed, 1 by default, or fit on a grid from 0.50 to 1.50); a unit with none reports none.
+   The parameters maximize the survey's weighted likelihood: for each unit, the log of the sum over the item's bands of
+   the tax side's chance of the band times the form's chance of the unit's answer.
+3. *The draw.* Each unit whose amount is uncertain (a zero-reporter; with k not fixed at 1, every reporter) gets a band
+   drawn with chance proportional to the tax side given z0 and its other items' current draws, times the form's chance
+   of its answer, times W: the network's chance of the band under the survey's label with the survey-only items shown,
+   over the same with them hidden. Items are drawn in turn, each given the others' new draws; the batches of the pass
+   train on the draws.
 
-Share of units with any, after the 80th pass of the installed seed-20261017 network (`model/<run>/fill_log.csv`):
+Example: a unit that reports no interest and whose tax side gives 52.7% none and 4.0% in the band around $50. If the
+fitted chance that a $50 holder reports is 24%, that band enters the draw with weight 4.0% x 76% = 3.0%, and none with
+52.7% x 100%, each then times W.
 
-| Survey and item | Reported | After the fill-in | Tax data at the survey's types |
-|---|---:|---:|---:|
-| SCF 2018 wages | 72.3% | 77.2% | 76.3% |
-| SCF 2018 taxable interest | 11.6% | 24.8% | 25.9% |
-| SCF 2018 dividends | 10.4% | 17.2% | 19.4% |
-| SCF 2018 capital gains | 7.4% | 14.0% | 14.7% |
-| SCF 2018 tax-exempt interest | 2.1% | 4.1% | 3.7% |
-| SCF 2018 Schedules C and F | 10.7% | 18.8% | 22.0% |
-| SCF 2018 rental income | 6.4% | 9.6% | 7.6% |
-| SCF 2018 rest of Schedule E | 5.4% | 8.0% | 7.3% |
-| CEX 2019 wages | 75.4% | 79.3% | 76.8% |
-| CEX 2019 self-employment | 11.4% | 23.8% | 23.2% |
-| CPS 2019 wages | 73.8% | 74.0% | 76.5% |
-| CPS 2019 dividends | 15.6% | 21.5% | 19.5% |
-| CPS 2019 pensions | 15.8% | 24.9% | 25.5% |
-| CPS 2019 unemployment | 2.0% | 4.3% | 4.1% |
-| CPS 2019 Schedule C | 7.1% | 14.3% | 22.0% |
-| SIPP 2019 wages | 69.5% | 78.0% | 76.3% |
-| SIPP 2019 dividends | 14.0% | 21.3% | 20.2% |
-| SIPP 2019 pensions | 13.6% | 23.4% | 22.9% |
+Not built: non-filers in the tax side (it is filers only); rows matched against another variable (`rank_against`);
+totals that have a part with a form (the CPS's Schedule C inside business income), on which fillin.py stops; survey
+years in other than PUF-year dollars inside the form's curve. The wage rows have no form: wages are taken as right
+after function 1. Logs in `model/<run>/`: `fill_log.csv` (each pass's draws), `form_fits.csv` (each pass's
+parameters), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
+and `chances_<survey>_<item>.pt` (each drawn unit's chances by band).
 
-88.6% of CPS units without wages say nobody worked any week, so the CPS's wage fill-in barely moves.
+The fake-survey tests of 16-17 November (`translation_framework/tests/RESULTS.md`): with the planted rule's form, the
+count of hidden holders is 93-103% of the truth for interest, 97-115% for dividends and 94-111% for capital gains
+across three seeds, their sizes match the truth, and the survey-only amount on the tax-data half matches what the
+undistorted survey gives.
 
 **The translation report** (`data/translation_report.csv`) covers each row and survey year: the survey as reported,
 after function 1, and the tax data, each as units, the share with none and with a loss, units by size range and above
@@ -515,7 +503,7 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
 - **Packing.** Each batch holds one source's records and only that source's slots. Each batch's loss is scaled so every
   record counts as much as in a mixed batch. Output layers are computed in one batched multiplication, only for the
   batch's own source.
-- **Precision.** Training steps run in bfloat16; the fill-in, the held-back loss and the logs run in 32-bit.
+- **Precision.** Training steps run in bfloat16; the reporting forms, the held-back loss and the logs run in 32-bit.
 - **Grouped weighting** (`pretrain/qgroups.py`). Each record counts by its survey weight times q, where q =
   records / survey weight within the record's group. Within a group records count by weight; across groups they count
   by number. Each source's share of training is unchanged. Groups: on the PUF the 12 AGI groups (a record at p99.99
@@ -524,7 +512,7 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
   band-income (wages, interest, dividends, capital gains, gross Social Security, Schedules C and F, and Schedule E's
   two parts, each as reported); on the CEX, CPS and SIPP q = 1. Generation undoes q exactly (section 3).
 - **The AGI group label** is never hidden on PUF rows and never scored, because generation always sets it. The network
-  is therefore never asked about a PUF record with its label hidden, except by the fill-in's fallback for rare types.
+  is therefore never asked about a PUF record with its label hidden; the reporting forms mix over the groups instead.
 - **Schedule.** 80 passes in batches of 512 records; all records but a 2% held-back slice (seed 20261015). Peak
   learning rate 0.003, warm-up over 3 passes, decay to 5% of the peak; weight decay 0.01.
 - **Seeds and pooling.** Three networks are trained, `label_seed20261017`, `label_seed20261018` and
@@ -1227,8 +1215,9 @@ after another on one machine with one GPU it would be roughly 20 hours.
 ## 8. Known limitations
 
 **Data and translation.**
-- The fill-in adds holders a survey misses but cannot remove holders it has too many of (SCF rental income ends above
-  the tax data); its PUF side reads the 2015 PUF, not the tax data of each survey year.
+- The reporting forms explain a survey's zeros by holders who do not report; a survey with more holders than the tax
+  data (SCF rental income) needs term 3 of the form, which is not built. The tax side reads the 2015 PUF, not the tax
+  data of each survey year, and has no non-filers.
 - The CEX: BLS stopped marking dependent filers in 2024; education spending is nearly empty in 2021 and 2022; food at
   home jumps 29% in 2024 under a new item name. It asks wages before deductions and replaces wages above about
   $210,000 a person with one value; it misses many small self-employment holders and most losses.

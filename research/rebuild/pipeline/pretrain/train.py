@@ -208,7 +208,8 @@ def main():
     os.makedirs(common.MODEL, exist_ok=True)
 
     # 1. Read the records and split them into training and test sets. Draw the test records' missing values (once;
-    #    they are not redrawn). The training records' filing flags are also drawn here, before the reporting forms are set up.
+    #    they are not redrawn). The training records' filing flags are also drawn here, before the reporting forms are
+    #    set up.
     table, train_rows, tr, te = read_splits(device)
     draw_unknowns(te, gen)
     draw_filers(tr, gen)
