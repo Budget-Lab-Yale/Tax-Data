@@ -454,7 +454,10 @@ stays visible through the source label the network always sees.
 reported is kept aside and enters only through the form. From pass `fill_from_pass` on, at the start of each pass:
 
 1. *The tax side.* For each survey unit, the distribution of the item among tax-data units with the unit's married,
-   dependents, age range and wages (z0). The tax data is the PUF's filers plus the CPS's non-filers, taken as true:
+   dependents, age range and wages (z0), asked of an averaged copy of the network: it equals the network at the end of
+   the pass before the forms start, and after each later pass every weight of the copy becomes 0.9 x its old value +
+   0.1 x the trained network's (a pass ten passes back counts 3.5%), because the trained network's own answers move by
+   several points from pass to pass. The tax data is the PUF's filers plus the CPS's non-filers, taken as true:
    the filers' part comes from the network under the PUF's label, mixed over the 12 AGI groups (the label is never
    hidden on PUF rows) by each group's share of 2015 returns times the network's chance of the unit's z0 within the
    group; the non-filers' part from the network under the CPS label at the nearest CPS year with the filing flag 0

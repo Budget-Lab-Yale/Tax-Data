@@ -150,6 +150,18 @@ def train_batches(model, opt, sched, tr, plan, gen, per_record, device):
     return tot / seen
 
 
+@torch.no_grad()
+def average_weights(avg, model, epoch):
+    """The averaged copy of the network, which gives the reporting forms' tax side: at the end of the pass before the
+    forms start it equals the network; after each later pass every weight becomes 0.9 x its old value + 0.1 x the
+    network's. Example: a weight of 1.0 in the copy and 2.0 in the network becomes 1.1."""
+    for pa, p in zip(avg.parameters(), model.parameters()):
+        if epoch <= S['fill_from_pass'] - 1:
+            pa.copy_(p)
+        else:
+            pa.mul_(0.9).add_(p, alpha=0.1)
+
+
 # ---- Test loss and logs ----
 
 def held_back_loss(model, te, hidden_draws):
@@ -216,7 +228,8 @@ def main():
 
     # 2. Set up the network, the reporting forms, the optimizer and the learning rate.
     model = M.new_model(device)
-    forms = fillin.ReportingForms(model, tr, train_rows, gen)
+    tax_model = M.new_model(device).eval().requires_grad_(False)   # the averaged copy that gives the tax side
+    forms = fillin.ReportingForms(model, tr, train_rows, gen, tax_model)
     opt = torch.optim.AdamW(model.parameters(), lr=T['peak_learning_rate'], weight_decay=T['weight_decay'])
     bs = T['batch']
     src_rows = {src: tr[src].nonzero().squeeze(1) for src in M.SOURCES}
@@ -257,6 +270,7 @@ def main():
         sync()
         t_refit = time.time() - t0
         train_loss = train_batches(model, opt, sched, tr, plan, gen, per_record, device)
+        average_weights(tax_model, model, epoch)
         sync()
         t_batches = time.time() - t0 - t_refit
         model.eval()
@@ -278,6 +292,7 @@ def main():
     # 5. Save the network and a record of the run (settings, seed, timing).
     pd.DataFrame(log).to_csv(os.path.join(common.MODEL, 'train_log.csv'), index=False)
     M.save_model(model, os.path.join(common.MODEL, 'model.pt'))
+    M.save_model(tax_model, os.path.join(common.MODEL, 'model_tax_side.pt'))   # the averaged copy, for checks
     meta = dict(seed=common.SEED, settings=common.SETTINGS, precision='bf16', shares_gated=True, gpu=gpu,
                 node=os.environ.get('SLURMD_NODENAME'), job=os.environ.get('SLURM_JOB_ID'),
                 minutes=(time.time() - began) / 60, last_held_back_loss=log[-1]['held_back_loss'],

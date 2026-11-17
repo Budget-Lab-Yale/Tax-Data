@@ -7,7 +7,11 @@ the survey reported is kept aside and enters only through the form. At the start
 refit does three things for every survey and item:
 
 1. The tax side. For each survey record, the distribution of the item among tax-data units with the record's
-   taken-as-right variables (z0: married, dependents, age range, wages). The tax data is the PUF's filers plus the
+   taken-as-right variables (z0: married, dependents, age range, wages). Every question of the tax side is asked of an
+   averaged copy of the network (train.py): it equals the network at the end of the pass before the forms start, and
+   after each later pass every weight of the copy becomes 0.9 x its old value + 0.1 x the trained network's, so a pass
+   k passes back counts 0.1 x 0.9^k (10% the last pass, 3.5% ten passes back). The trained network's own answers move
+   by several points from pass to pass; the copy's move less. W comes from the trained network. The tax data is the PUF's filers plus the
    CPS's non-filers, whose amounts are taken as true:
    - filers: the network under the PUF's label. The AGI group label is always shown on PUF records, so this is a mix
      over the 12 groups: each group's share of 2015 returns times the network's chance, within the group, of the
@@ -98,10 +102,11 @@ def nearest_cps_year(y):
 
 class ReportingForms:
     """The reporting forms of the training records. tr holds them as tensors (train.py's encode), train_rows as rows
-    of the training table, gen is the random generator for the draws."""
+    of the training table, gen is the random generator for the draws. model is the network being trained (it gives W);
+    tax_model is its averaged copy (it gives the tax side)."""
 
-    def __init__(self, model, tr, train_rows, gen):
-        self.model, self.tr, self.gen = model, tr, gen
+    def __init__(self, model, tr, train_rows, gen, tax_model):
+        self.model, self.tr, self.gen, self.tax_model = model, tr, gen, tax_model
         self.device = device = tr['values'].device
         self.slot = {v: P.index(v) for v in P}
         self.jz = [P.index(v) for v in Z0]
@@ -326,7 +331,7 @@ class ReportingForms:
         return M.share_presence(v, hid)
 
     @torch.no_grad()
-    def puf_call(self, keys, shown, read, full=()):
+    def puf_call(self, keys, shown, read, full=(), net=None):
         """Runs the network under the PUF label for each record and AGI group. For each slot in read, the log of the
         chance of the record's own value [records, groups]; for each slot in full, the logs of the chances of every
         value [records, groups, values]."""
@@ -337,7 +342,7 @@ class ReportingForms:
         for a in range(0, n, step):
             kk = keys[a:a + step]
             v, hid = self.puf_rows(kk, shown)
-            lp = M.log_probs_as(self.model, v, hid, 'puf')
+            lp = M.log_probs_as(self.tax_model if net is None else net, v, hid, 'puf')
             m = len(kk)
             for j in read:
                 val = kk[:, j].clamp(min=0).repeat_interleave(N_GROUPS)
@@ -349,7 +354,7 @@ class ReportingForms:
     def z0_code(self, keys):
         return (keys[:, self.jz].clamp(min=0) * self.z0_mult).sum(1)
 
-    def tax_side(self, keys, given, items, z0_logw=None):
+    def tax_side(self, keys, given, items, z0_logw=None, net=None):
         """The filers' side for records with values keys [records, predicted]: each item's distribution given z0 and
         the slots in given (in order), mixed over the AGI groups. P(group | z0, given) is proportional to the group's
         share of returns times the network's chances, within the group, of the record's z0 and then of each given
@@ -360,7 +365,7 @@ class ReportingForms:
         if z0_logw is None:
             logw = self.log_prior[None, :].expand(len(keys), -1).clone()
             for j in self.jz:
-                r, _ = self.puf_call(keys, shown, [j])
+                r, _ = self.puf_call(keys, shown, [j], net=net)
                 logw = logw + r[j]
                 shown = shown.clone()
                 shown[j] = True
@@ -370,11 +375,11 @@ class ReportingForms:
         w0 = logw.clone()
         for g in given:
             j = self.slot[g]
-            r, _ = self.puf_call(keys, shown, [j])
+            r, _ = self.puf_call(keys, shown, [j], net=net)
             logw = logw + r[j]
             shown = shown.clone()
             shown[j] = True
-        _, full = self.puf_call(keys, shown, [], [self.slot[v] for v in items])
+        _, full = self.puf_call(keys, shown, [], [self.slot[v] for v in items], net=net)
         pg = torch.softmax(logw, 1)
         return {v: (pg[:, :, None] * full[self.slot[v]].exp()).sum(1) for v in items}, w0, torch.logsumexp(logw, 1)
 
@@ -396,7 +401,7 @@ class ReportingForms:
         return M.share_presence(v, hid)
 
     @torch.no_grad()
-    def cps_call(self, keys, years, shown, filer_shown, read, full=()):
+    def cps_call(self, keys, years, shown, filer_shown, read, full=(), net=None):
         """Runs the network under the CPS label. For each slot in read, the log of the chance of the record's own value
         (for the filing flag, of 0) [records]; for each slot in full, the logs of the chances of every value."""
         out = {j: [] for j in read}
@@ -404,7 +409,7 @@ class ReportingForms:
         for a in range(0, len(keys), self.cps_chunk):
             kk, yy = keys[a:a + self.cps_chunk], years[a:a + self.cps_chunk]
             v, hid = self.cps_rows(kk, yy, shown, filer_shown)
-            lp = M.log_probs_as(self.model, v, hid, CPS)
+            lp = M.log_probs_as(self.tax_model if net is None else net, v, hid, CPS)
             for j in read:
                 val = torch.zeros(len(kk), dtype=torch.long, device=self.device) if j == self.j_filer else kk[:, j].clamp(min=0)
                 out[j].append(lp(j).gather(1, val[:, None]).squeeze(1).double())
@@ -412,7 +417,7 @@ class ReportingForms:
                 out_full[j].append(lp(j)[:, :M.N_CHOICES[P[j]]].double())
         return {j: torch.cat(x) for j, x in out.items()}, {j: torch.cat(x) for j, x in out_full.items()}
 
-    def nonfiler_side(self, keys, years, given, items):
+    def nonfiler_side(self, keys, years, given, items, net=None):
         """The non-filers' side for records with values keys at CPS years: each item's distribution given z0, the
         filing flag 0 and the slots in given, and the log of P_CPS(z0, given | not filing). A slot the CPS does not
         measure is zero for every non-filer: an item's distribution is all at zero, and a given amount other than zero
@@ -421,23 +426,23 @@ class ReportingForms:
         logp = torch.zeros(n, dtype=torch.float64, device=self.device)
         shown = torch.zeros(len(P), dtype=torch.bool, device=self.device)
         for j in self.jz:
-            r, _ = self.cps_call(keys, years, shown, False, [j])
+            r, _ = self.cps_call(keys, years, shown, False, [j], net=net)
             logp = logp + r[j]
             shown = shown.clone()
             shown[j] = True
-        r, _ = self.cps_call(keys, years, shown, False, [self.j_filer])
+        r, _ = self.cps_call(keys, years, shown, False, [self.j_filer], net=net)
         logp = logp + r[self.j_filer]
         for g in given:
             j = self.slot[g]
             if CPS in M.PRESENT_ON[g]:
-                r, _ = self.cps_call(keys, years, shown, True, [j])
+                r, _ = self.cps_call(keys, years, shown, True, [j], net=net)
                 logp = logp + r[j]
                 shown = shown.clone()
                 shown[j] = True
             else:
                 logp = logp + torch.where(keys[:, j] == 0, 0.0, -math.inf).double()
         on = [v for v in items if CPS in M.PRESENT_ON[v]]
-        _, full = self.cps_call(keys, years, shown, True, [], [self.slot[v] for v in on])
+        _, full = self.cps_call(keys, years, shown, True, [], [self.slot[v] for v in on], net=net)
         out = {}
         for v in items:
             if v in on:
@@ -448,18 +453,18 @@ class ReportingForms:
         return out, logp
 
     @torch.no_grad()
-    def log_not_filing(self):
+    def log_not_filing(self, net=None):
         """log P_CPS(not filing) at each CPS year, from the network with every other slot hidden: {year index: log}."""
         out = {}
         for y in CPS_YEARS:
             yi = M.YEARS.index(y)
             keys = torch.zeros(1, len(P), dtype=torch.long, device=self.device)
             r, _ = self.cps_call(keys, torch.tensor([yi], device=self.device),
-                                 torch.zeros(len(P), dtype=torch.bool, device=self.device), False, [self.j_filer])
+                                 torch.zeros(len(P), dtype=torch.bool, device=self.device), False, [self.j_filer], net=net)
             out[yi] = float(r[self.j_filer][0])
         return out
 
-    def tax_side_mixed(self, s, vals, rows, given, items, zcodes=None, z0_logw=None):
+    def tax_side_mixed(self, s, vals, rows, given, items, zcodes=None, z0_logw=None, net=None, lnf0=None):
         """The tax side for records rows (positions among survey s's records) with values vals: filers only on the CPS;
         elsewhere filers and non-filers mixed in proportion to the tax data's expected units of each kind like the
         record. Returns {item: [records, bands]}, the filers' share [records], and for z0 alone (given empty) the
@@ -467,7 +472,7 @@ class ReportingForms:
         cols = self.jz + [self.slot[g] for g in given]
         keys, inv = self.unique_keys(vals, cols)
         if z0_logw is None:
-            fp, w0, logp = self.tax_side(keys, given, items)
+            fp, w0, logp = self.tax_side(keys, given, items, net=net)
         else:
             zi = torch.searchsorted(zcodes, self.z0_code(keys))
             assert bool((zcodes[zi] == self.z0_code(keys)).all()), 'a z0 not among the survey\'s'
@@ -481,8 +486,9 @@ class ReportingForms:
         u, inv2 = torch.unique(sub, dim=0, return_inverse=True)
         k2 = torch.zeros(len(u), len(P), dtype=torch.long, device=self.device)
         k2[:, cols] = u[:, 1:]
-        fn, logq = self.nonfiler_side(k2, u[:, 0], given, items)
-        lnf = torch.tensor([self.lnf0[int(y)] for y in u[:, 0].tolist()], dtype=torch.float64, device=self.device)
+        fn, logq = self.nonfiler_side(k2, u[:, 0], given, items, net=net)
+        lnf0 = self.lnf0 if lnf0 is None else lnf0
+        lnf = torch.tensor([lnf0[int(y)] for y in u[:, 0].tolist()], dtype=torch.float64, device=self.device)
         a = self.log_f[s][rows] + logp[inv]
         b = self.log_n[s][rows] + (logq - lnf)[inv2]
         share = torch.sigmoid(a - b)
@@ -615,6 +621,8 @@ class ReportingForms:
             rows = torch.arange(len(vals), device=self.device)
             # 1. The tax side given z0 only.
             fz, share_z, (zkeys, z0_logw) = self.tax_side_mixed(s, vals, rows, [], items)
+            fz_trained, _, _ = self.tax_side_mixed(s, vals, rows, [], items, net=self.model,
+                                                   lnf0=self.log_not_filing(net=self.model))   # for the log only
             zcodes = self.z0_code(zkeys)
             assert bool((zcodes[1:] > zcodes[:-1]).all()), 'the distinct z0 are not in the order of their codes'
             # 2. The fit of each item's form, given z0 only. The log notes the tax side's share holding over the
@@ -626,6 +634,8 @@ class ReportingForms:
                 self.side_log.append({'pass': epoch, 'survey': s, 'item': v,
                                       'tax side holding at the survey records\' z0 (%)':
                                           100 * float((w * act * (1 - fz[v][:, 0])).sum() / (w * act).sum()),
+                                      'trained network\'s own tax side (%)':
+                                          100 * float((w * act * (1 - fz_trained[v][:, 0])).sum() / (w * act).sum()),
                                       'filers\' share of the tax data like the records (%)':
                                           100 * float((w * act * share_z).sum() / (w * act).sum())})
                 with torch.enable_grad():
