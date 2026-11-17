@@ -479,10 +479,10 @@ after function 1. Logs in `model/<run>/`: `fill_log.csv` (each pass's draws), `f
 parameters), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
 and `chances_<survey>_<item>.pt` (each drawn unit's chances by band).
 
-The fake-survey tests of 16-17 November (`translation_framework/tests/RESULTS.md`): with the planted rule's form, the
-count of hidden holders is 93-103% of the truth for interest, 97-115% for dividends and 94-111% for capital gains
-across three seeds, their sizes match the truth, and the survey-only amount on the tax-data half matches what the
-undistorted survey gives.
+The fake-survey tests of 16-17 November (`explore/2026-11-16/translation_framework/tests/RESULTS.md`): with the
+planted rule's form, the count of hidden holders is 93-103% of the truth for interest, 97-115% for dividends and
+94-111% for capital gains across three seeds, their sizes are close to the truth (the fill-in's hidden dollars were 4-7
+times the truth), and a survey-only amount on the tax-data half comes out where the undistorted survey puts it.
 
 **The translation report** (`data/translation_report.csv`) covers each row and survey year: the survey as reported,
 after function 1, and the tax data, each as units, the share with none and with a loss, units by size range and above
@@ -1215,6 +1215,10 @@ after another on one machine with one GPU it would be roughly 20 hours.
 ## 8. Known limitations
 
 **Data and translation.**
+- The tax side the reporting forms fit against moves by several points between passes in the middle of training (in
+  any network, with or without surveys), so the forms' draws swing until about pass 50-60 and the network trains on
+  them meanwhile. A dollar factor k fit together with the reporting curve is weakly pinned down for dividends and
+  capital gains.
 - The reporting forms explain a survey's zeros by holders who do not report; a survey with more holders than the tax
   data (SCF rental income) needs term 3 of the form, which is not built. The tax side reads the 2015 PUF, not the tax
   data of each survey year, and has no non-filers.
