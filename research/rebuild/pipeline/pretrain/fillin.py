@@ -306,8 +306,9 @@ class ReportingForms:
         self.theta[key], self.k[key] = th, k0
         row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll, 'k': k0,
                'k values tried': n_tried, 'a': float(th[0]), 'c1': float(th[1]),
-               'half report at ($)': float(math.exp(-th[0] / th[1])) if th[1] > 0 else float('nan'),
-               **{f'reports at ${x:,} (%)': 100 / (1 + math.exp(-(float(th[0]) + float(th[1]) * math.log(x))))
+               'half report at ($)': float(np.exp(np.clip(-float(th[0]) / float(th[1]), -700, 700))) if th[1] > 0
+               else float('nan'),
+               **{f'reports at ${x:,} (%)': 100 / (1 + float(np.exp(np.clip(-(float(th[0]) + float(th[1]) * math.log(x)), -700, 700))))
                   for x in (50, 500, 5000, 50000)},
                **{n: float(x) for n, x in zip(self.shifts[key], th[2:])}}
         self.fit_log.append(row)
