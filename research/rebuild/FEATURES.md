@@ -471,7 +471,14 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    shifts an indicator for each age range other than 35-44, an indicator of no wages and ln(wages / $50,000); a
    reporter reports k x d (k fixed, 1 by default, or fit on a grid from 0.50 to 1.50); a unit with none reports none.
    The parameters maximize the survey's weighted likelihood: for each unit, the log of the sum over the item's bands of
-   the tax side's chance of the band times the form's chance of the unit's answer.
+   the tax side's chance of the band times the form's chance of the unit's answer. Each pass the fit is run twice on
+   the same tax side and units, once from the previous pass's parameters and once from the starting point of the
+   first pass (half of holders report at $100, no shifts), and the one with the higher likelihood is kept; a tie keeps
+   the previous pass's. With k fit on the grid, this is done at each k. A fit started only from the previous pass's
+   parameters can stay there: on the real data of 17-18 November, refitting the pass-80 forms from the starting
+   point gained more than 0.002 in log-likelihood per unit on up to 6 of the 14 items of a network (results in
+   `explore/2026-11-17/reporting_form_real/RESULTS.md`, section 3b). The second fit adds about 6 seconds a pass on an
+   H200.
 3. *The draw.* Each unit whose amount is uncertain (a zero-reporter; with k not fixed at 1, every reporter) gets a band
    drawn with chance proportional to the tax side given z0 and its other items' current draws, times the form's chance
    of its answer, times W: the network's chance of the band under the survey's label with the survey-only items shown,
@@ -488,7 +495,7 @@ fitted chance that a $50 holder reports is 24%, that band enters the draw with w
 Not built: survey years in other than PUF-year dollars inside the form's curve; other shared items taken as right
 (only z0 and the items with a form condition the tax side). The wage rows have no form: wages are taken as right
 after function 1. Logs in `model/<run>/`: `fill_log.csv` (each pass's draws), `form_fits.csv` (each pass's
-parameters), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
+parameters, the likelihood from each start and which start was kept), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
 and `chances_<survey>_<item>.pt` (each drawn unit's chances by band).
 
 The fake-survey tests of 16-17 November (`explore/2026-11-16/translation_framework/tests/RESULTS.md`): when holders

@@ -165,8 +165,7 @@ class ReportingForms:
             assert bool((self.rep[key][self.form_year[key]] >= 0).all()), f'{key}: a missing answer in a year with the form'
             self.X[key] = self.shift_variables(key)
             self.shifts[key] = shift_names(ROW[key])
-            self.theta[key] = torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key]),
-                                           dtype=torch.float64, device=device)
+            self.theta[key] = self.default_start(key)
             k, fit_k = TR.form_scale(ROW[key])
             self.k[key] = k
             self.T[key] = {float(kk): self.scale_matrix(v, float(kk)) for kk in (K_ALL if fit_k else [k])} \
@@ -253,10 +252,18 @@ class ReportingForms:
         g_amt = torch.where(is0[None, :], none, g_amt)
         return torch.where((rep == 0)[:, None], g_zero, g_amt)
 
+    def default_start(self, key):
+        """The parameters every form starts from at its first fit: half of holders report at $100, no shifts."""
+        return torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key]), dtype=torch.float64,
+                            device=self.device)
+
     def fit(self, key, act, f, epoch):
         """Fits the form's parameters for a row by maximum likelihood: the weighted sum over the records act of
         log(sum over bands of f x g). f is the tax side given z0 [records act, bands]. With k fit, k is chosen over a
-        grid (steps of 0.05, then 0.01 within 0.04 of the best), with term 1 fit for each k."""
+        grid (steps of 0.05, then 0.01 within 0.04 of the best), with term 1 fit for each k.
+        Each fit is run twice, on the same tax side and records: from the previous pass's parameters (the warm start)
+        and from the default start, and the one with the higher likelihood is kept (a tie keeps the warm start). A
+        warm start alone can stay where an earlier pass left it; the default start alone is sometimes worse."""
         rep, w = self.rep[key][act], self.weight[key[0]][act]
         logf = torch.log(f.clamp(min=1e-300))
 
@@ -283,9 +290,18 @@ class ReportingForms:
                 out = float((w * ll).sum() / w.sum())
                 return (th.detach(), out) if math.isfinite(out) else (theta0, -math.inf)
 
+        def run_both(k):
+            """The fit from the warm start and from the default start; the better one, both likelihoods, and which
+            start was kept."""
+            th_w, ll_w = run(k, self.theta[key])
+            th_d, ll_d = run(k, self.default_start(key))
+            if ll_d > ll_w:
+                return th_d, ll_d, ll_w, ll_d, 'default'
+            return th_w, ll_w, ll_w, ll_d, 'warm'
+
         k0, fit_k = TR.form_scale(ROW[key])
         if not fit_k:
-            th, ll = run(k0, self.theta[key])
+            th, ll, ll_warm, ll_default, kept = run_both(k0)
             n_tried = 1
         else:
             best, tried = None, {}
@@ -295,16 +311,18 @@ class ReportingForms:
                     kk = float(kk)
                     if kk in tried:
                         continue
-                    th_k, ll_k = run(kk, self.theta[key])
+                    th_k, ll_k, llw_k, lld_k, kept_k = run_both(kk)
                     tried[kk] = ll_k
                     if best is None or ll_k > best[2]:
-                        best = (kk, th_k, ll_k)
-            k0, th, ll = best
+                        best = (kk, th_k, ll_k, llw_k, lld_k, kept_k)
+            k0, th, ll, ll_warm, ll_default, kept = best
             assert math.isfinite(ll), f'{key}: no dollar factor between 0.5 and 1.5 can give every answer'
             n_tried = len(tried)
         assert math.isfinite(ll), f'{key}: the fit gives some answer a chance of zero'
         self.theta[key], self.k[key] = th, k0
-        row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll, 'k': k0,
+        row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll,
+               'log-likelihood per unit, warm start': ll_warm, 'log-likelihood per unit, default start': ll_default,
+               'start kept': kept, 'k': k0,
                'k values tried': n_tried, 'a': float(th[0]), 'c1': float(th[1]),
                'half report at ($)': float(np.exp(np.clip(-float(th[0]) / float(th[1]), -700, 700))) if th[1] > 0
                else float('nan'),
