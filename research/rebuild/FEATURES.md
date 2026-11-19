@@ -508,7 +508,9 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    1. the previous pass's parameters;
    2. the starting point of the first pass (half of holders report at $100, no shifts, delta 0);
    3. on an item with a loss shift, the same with delta at -5 (a loss holder starts at about 1/150 the odds of a gain
-      holder).
+      holder);
+   4. on an item with a loss shift, every gain holder reports and a loss holder reports about 12%, at any size
+      (a = 5, c1 = 0, no shifts, delta = -7).
 
    With k fit on the grid, this is done at each k. A fit started only from the previous pass's parameters can stay
    there: on the real data of 17-18 November, refitting the pass-80 forms from the starting point gained more than
@@ -516,7 +518,11 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    `explore/2026-11-17/reporting_form_real/RESULTS.md`, section 3b). The third start is needed because a fit can stop
    where every holder reports: there the chance of reporting is 1 whatever delta is, so delta has no slope and a start
    at delta 0 cannot move it (SCF rents on the saved networks of 18 November, `RESULTS_LOSSES.md` section 5). The
-   second start adds about 6 seconds a pass on an H200.
+   fourth is needed because the third alone missed the better fit on the SCF Schedule E total while the tax side held
+   fewer Schedule E holders than the SCF reports (pass 3 and 20 of a trial run, 19 November:
+   `explore/2026-11-19/next_round/RESULTS_PRECHECK.md`); from the fourth start every gain holder reports and a $5,000
+   loss holder reports 18-39%, against every holder, gain or loss, reporting. The second start adds about 6 seconds a
+   pass on an H200.
 3. *The draw.* Each unit whose amount is uncertain (a zero-reporter; with k not fixed at 1, every reporter) gets a band
    drawn with chance proportional to the tax side given z0 and its other items' current draws, times the form's chance
    of its answer, times W: the network's chance of the band under the survey's label with the survey-only items shown,

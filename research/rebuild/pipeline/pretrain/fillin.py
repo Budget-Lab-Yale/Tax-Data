@@ -83,8 +83,10 @@ N_GROUPS = M.LABELS[LABEL]
 ADULT = common.ADULT_RANGES
 AGE_BASE = 2                                            # the age range without a shift (35-44)
 WAGE_CENTRE = 50_000.0                                  # ln(wages / WAGE_CENTRE) is the wage shift's variable
-LOSS_START = -5.0                                       # the loss shift of the extra start: a loss holder reports with
+LOSS_START = -5.0                                       # the loss shift of the third start: a loss holder reports with
                                                         # about 1/150 the odds of a gain holder of the same size
+ALL_GAINS_START = (5.0, 0.0, -7.0)                      # a, c1 and the loss shift of the fourth start: every gain holder
+                                                        # reports (99.3%), a loss holder about 12%, whatever the size
 K_ALL = np.round(np.arange(0.50, 1.5001, 0.01), 2)      # the dollar factors k may take when it is fit
 K_COARSE = np.round(np.arange(0.50, 1.5001, 0.05), 2)   # tried first; then every 0.01 within 0.04 of the best
 CPS = 'cps'                                             # the source whose rows carry a filing flag
@@ -282,18 +284,26 @@ class ReportingForms:
         return torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key])
                             + ([loss_shift] if self.loss_term[key] else []), dtype=torch.float64, device=self.device)
 
+    def all_gains_start(self, key):
+        """The fourth start of an item with losses: every gain holder reports and a loss holder reports about 12%, at
+        any size (a = 5, c1 = 0, no shifts, loss shift -7: logistic(5) = 99.3%, logistic(5 - 7) = 11.9%)."""
+        a, c1, d = ALL_GAINS_START
+        return torch.tensor([a, c1] + [0.0] * len(self.shifts[key]) + [d], dtype=torch.float64, device=self.device)
+
     def fit(self, key, act, f, epoch):
         """Fits the form's parameters for a row by maximum likelihood: the weighted sum over the records act of
         log(sum over bands of f x g). f is the tax side given z0 [records act, bands]. With k fit, k is chosen over a
         grid (steps of 0.05, then 0.01 within 0.04 of the best), with term 1 fit for each k.
         Each fit is run from several starts, on the same tax side and records: from the previous pass's parameters
         (the warm start), from the default start, and on an item with losses also from the default start with the loss
-        shift at -5 (loss holders report rarely). The one with the highest likelihood is kept; a tie keeps the earlier
-        start in that order, so the warm start first. A warm start alone can stay where an earlier pass left it; the
-        default start alone is sometimes worse. The third start is needed because a fit can stop where every holder
-        reports: there the chance of reporting is 1 whatever the loss shift is, so the loss shift has no slope and a
-        start at 0 cannot move it (SCF rents, 18 November 2026: explore/2026-11-17/reporting_form_real/RESULTS_LOSSES.md,
-        section 5)."""
+        shift at -5 (loss holders report rarely) and from a start where every gain holder reports and a loss holder
+        reports about 12%. The one with the highest likelihood is kept; a tie keeps the earlier start in that order, so
+        the warm start first. A warm start alone can stay where an earlier pass left it; the default start alone is
+        sometimes worse. The third and fourth starts are needed because a fit can stop where every holder reports:
+        there the chance of reporting is 1 whatever the loss shift is, so the loss shift has no slope and a start at 0
+        cannot move it (SCF rents, 18 November 2026: explore/2026-11-17/reporting_form_real/RESULTS_LOSSES.md, section
+        5). The third start alone missed the better fit on the SCF Schedule E total while the tax side held fewer
+        holders than the SCF reports; the fourth found it (explore/2026-11-19/next_round/RESULTS_PRECHECK.md)."""
         rep, w = self.rep[key][act], self.weight[key[0]][act]
         logf = torch.log(f.clamp(min=1e-300))
 
@@ -326,6 +336,7 @@ class ReportingForms:
             starts = [('warm', self.theta[key]), ('default', self.default_start(key))]
             if self.loss_term[key]:
                 starts.append(('default, loss shift -5', self.default_start(key, LOSS_START)))
+                starts.append(('every gain holder reports', self.all_gains_start(key)))
             best_, lls = None, {}
             for name, th0 in starts:
                 th_, ll_ = run(k, th0)
@@ -361,6 +372,7 @@ class ReportingForms:
         row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll,
                'log-likelihood per unit, warm start': lls['warm'], 'log-likelihood per unit, default start': lls['default'],
                'log-likelihood per unit, default start with loss shift -5': lls.get('default, loss shift -5', float('nan')),
+               'log-likelihood per unit, every gain holder reports start': lls.get('every gain holder reports', float('nan')),
                'start kept': kept, 'k': k0,
                'k values tried': n_tried, 'a': float(th[0]), 'c1': float(th[1]),
                'half report at ($)': float(np.exp(np.clip(-float(th[0]) / float(th[1]), -700, 700))) if th[1] > 0
