@@ -1284,8 +1284,11 @@ after another on one machine with one GPU it would be roughly 20 hours.
   them meanwhile. A dollar factor k fit together with the reporting curve is weakly pinned down for dividends and
   capital gains.
 - The reporting forms explain a survey's zeros by holders who do not report; a survey with more holders than the tax
-  data (the SCF's Schedule E income) needs term 3 of the form, which is not built. The tax side reads the 2015 PUF, not the tax
-  data of each survey year, and has no non-filers.
+  data (the SCF's Schedule E income) needs term 3 of the form, which is not built. The filers' part of the tax side
+  reads the network under the PUF's 2015 label, not the tax data of each survey year. Its non-filers' part holds none
+  of an item the CPS rows do not carry in training, while the tax data's non-filers hold some: the SCF's Schedule E
+  total (4.0-4.8% of non-filers in the tax data, from the CPS's rents and estate income) and, from tax year 2021,
+  capital gains (3.6-4.3%).
 - One loss shift per item is not enough for SCF capital gains: on the saved networks of 18 November the form with it
   still predicts 1.1-2.0 times the loss answers the SCF gives, more so for large losses.
 - The CEX: BLS stopped marking dependent filers in 2024; education spending is nearly empty in 2021 and 2022; food at
