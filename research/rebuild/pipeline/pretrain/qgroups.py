@@ -24,7 +24,7 @@ PUF_LABELS = ['AGI below -$1M', 'AGI -$1M to -$50k', 'AGI -$50k to 0', 'below p5
 # make up band-income.
 SCF_LINES = [0.5, 0.9, 0.99, 0.999]
 SCF_LABELS = ['below p50', 'p50-90', 'p90-99', 'p99-99.9', 'p99.9+']
-SCF_INCOME = ['wages', 'txbl_int', 'dividends', 'capital_gains', 'gross_ss', 'sch_cf_income', 'sche_rent', 'sche_rest']
+SCF_INCOME = ['wages', 'txbl_int', 'dividends', 'capital_gains', 'gross_ss', 'sch_cf_income', 'sch_e_income']
 
 
 def puf_group(agi, cuts):
@@ -92,14 +92,19 @@ def _scale(e_to, e_from, side):
 
 def scf_band_income(d):
     """Band-income of SCF rows: the sum of the income items in SCF_INCOME, each read from the representative amount
-    of the row's reported band and grown from the PUF year to the wave by the growth of the item's cut points."""
+    of the row's reported band and grown from the PUF year to the wave by the growth of the item's cut points. A row
+    whose Schedules C and F or Schedule E amount the SCF withheld (code -9, given only where the family's total income
+    is negative) has no band for it; its band-income is missing (NaN), and scf_groups puts it in the lowest class."""
     rep, edges = rep_maps(), common.edges()
     inc = np.zeros(len(d))
     yr = d['year'].to_numpy()
     for v in SCF_INCOME:
         col = f'{v}_reported_band' if f'{v}_reported_band' in d else f'{v}_band'
         b = d[col].to_numpy()
-        assert (b >= 0).all(), f'SCF rows with no band for {col}'
+        withheld = b < 0
+        assert v in ('sch_cf_income', 'sch_e_income') or not withheld.any(), f'SCF rows with no band for {col}'
+        inc[withheld] = np.nan
+        b = np.where(withheld, 0, b)
         base = rep[v].set_index('band')['value'].reindex(b).to_numpy(float)
         assert not np.isnan(base).any(), f'{v}: SCF bands the PUF map lacks'
         e_puf = edges[f'puf/{common.PUF_YEAR}/{v}']
@@ -148,10 +153,17 @@ def scf_groups(table):
     w = d['weight'].to_numpy(float)
     yr = d['year'].to_numpy()
     cls = np.zeros(len(d), dtype=np.int64)
+    # A row with a withheld amount has a negative total income in the SCF, so it is put in the lowest class; the lines
+    # are cut on the other rows.
+    withheld = np.isnan(inc)
     for y in np.unique(yr):
-        m = yr == y
+        m = (yr == y) & ~withheld
         cuts = common.wquantile(inc[m], w[m], SCF_LINES)
         cls[m] = np.searchsorted(cuts, inc[m], side='right')
+    cls[withheld] = 0
+    if withheld.any():
+        common.say(f'SCF classes: {int(withheld.sum())} rows with a withheld amount ({w[withheld].sum() / 1e6:.3f}M units, '
+                   f'all waves) put in the lowest class')
     return pd.DataFrame({'year': yr, 'cls': cls, 'weight': w, 'income': inc}, index=d.index)
 
 

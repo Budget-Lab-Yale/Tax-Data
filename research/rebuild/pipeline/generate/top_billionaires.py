@@ -487,7 +487,9 @@ def build_billionaires(lst, df, w, year, notes):
     for k in kp:
         out[f'biz_industry_{k}'] = np.where(anyk[k], mix['industry'][k], 0)
         out[f'biz_workers_{k}'] = np.where(anyk[k], kp[k] * mix['workers per dollar'][k], 0.0)
-    out['k1_owner'] = anyk['ps'].astype(int).to_numpy()
+    # The presence flags (the partnership flag, Schedules C and F), each 1 where any of its PUF parts is nonzero.
+    for flag, parts in D.META['computed_flags'].items():
+        out[flag] = (out[parts] != 0).any(axis=1).astype(int).to_numpy()
 
     # 7. Consumption at the mix group's average, and weeks and hours of work at its median where there are wages.
     for c, v in mix['consumption'].items():

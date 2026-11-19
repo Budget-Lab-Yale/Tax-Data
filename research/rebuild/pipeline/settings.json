@@ -72,7 +72,7 @@
   "log_every_passes": 10
  },
  "translation": {
-  "_what": "The translation table: one row per survey variable shared with the PUF, with how the survey's amount is defined (items, first_year, part, loss_cap, less_traditional_deferrals), how function 1 maps it beyond the dollar line (dollar_line, loss_line, match, rank_against; a null line keeps dollars throughout, a line of 0 maps by rank throughout), and the reporting form of a survey item whose answers differ from the tax return (reporting_form; pretrain/fillin.py). Each row's reason says why it departs from the default of dollars and no fill-in. report_lines are the dollar lines of the report's size ranges. See FEATURES.md, \"Translation: putting the surveys on the PUF's terms\".",
+  "_what": "The translation table: one row per survey variable shared with the PUF, with how the survey's amount is defined (items, first_year, part, loss_cap, less_traditional_deferrals), how function 1 maps it beyond the dollar line (dollar_line, loss_line, match, loss_match, ties, rank_against; a null line keeps dollars throughout, a line of 0 maps by rank throughout), and the reporting form of a survey item whose answers differ from the tax return (reporting_form; pretrain/fillin.py). A presence row (presence_of) takes from the survey only whether its items are nonzero, as a yes-or-no slot that the PUF computes from the PUF amounts it names. Each row's reason says why it departs from the default of dollars and no reporting form. report_lines are the dollar lines of the report's size ranges. See FEATURES.md, \"Translation: putting the surveys on the PUF's terms\".",
   "table": [
    {
     "survey": "scf",
@@ -118,9 +118,21 @@
     "survey": "scf",
     "variable": "k1_owner",
     "items": [
-     "k1_owner"
+     "passthrough_interest"
     ],
-    "reason": "a partnership, S corporation or LLC interest (build_scf.R)"
+    "presence_of": [
+     "part_passive",
+     "part_active",
+     "part_passive_loss",
+     "part_active_loss",
+     "part_179",
+     "scorp_passive",
+     "scorp_active",
+     "scorp_passive_loss",
+     "scorp_active_loss",
+     "scorp_179"
+    ],
+    "reason": "presence only (John, 16 November 2026): the SCF gives whether the unit holds a partnership, S corporation or LLC interest (the business section: the legal form of actively managed businesses 1 and 2, and the kinds of businesses not actively managed; on the unit that holds the business; build_scf.R), not an amount. On the PUF the flag is 1 where any partnership or S corporation amount is nonzero"
    },
    {
     "survey": "scf",
@@ -163,11 +175,11 @@
      "capital_gains"
     ],
     "dollar_line": 50000,
-    "loss_cap": -3000,
+    "loss_cap": null,
     "loss_line": 2999,
-    "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, while the SCF reports it as on the return, where a loss stops at the limit; losses past the $2,999 line are matched to the tax data's losses past $3,000.",
+    "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, as the SCF asks it (Schedule D line 16; codebook, X5712). Losses past the $2,999 line are matched by percentile to the tax data's losses past $3,000, in the order the SCF reports them. In the 2019 wave 0.47 million households report a loss beyond $3,000 ($29.6 billion).",
     "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
-    "reason": "losses past $3,000 are not on the return (definition); zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
+    "reason": "the SCF asks the gain or loss before the $3,000 limit, as the slot holds it; zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
     "match": "percentile"
    },
    {
@@ -204,27 +216,16 @@
    },
    {
     "survey": "scf",
-    "variable": "sche_rent",
+    "variable": "sch_e_income",
     "items": [
-     "rental_income"
+     "rent_royalty_estate"
     ],
     "dollar_line": 0,
     "match": "percentile",
+    "ties": "random",
     "loss_cap": null,
     "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
-    "reason": "Schedule E split in two (John, 27 October): rental income, the property section's net income per property (X1730, X1830, X2010, X2020) plus gross rent from part of the home or farm (X1224, X505), against the PUF's rents and royalties; function 2 fills in missing holders, losses included (zeros only), then amounts by percentile among holders, income and losses separately; no depreciation estimate (explore/2026-10-28/scf_schedule_e/). Not steered by an owner flag: the tax data has no measure of owning rental property other than a rental amount itself (RESULTS.md of 28 October)"
-   },
-   {
-    "survey": "scf",
-    "variable": "sche_rest",
-    "items": [
-     "sche_rest"
-    ],
-    "dollar_line": 0,
-    "match": "percentile",
-    "loss_cap": null,
-    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
-    "reason": "Schedule E split in two (John, 27 October): the rest, X5714 less rental income floored at zero, against the PUF's other Schedule E parts (partnerships, S corporations, estates and trusts, farm rental); function 2 fills in missing holders, losses included (zeros only), steered to owners of a pass-through (the partnership flag in its type), then amounts by percentile among holders, income and losses separately. The SCF's business-section profit share is not used (book profit)"
+    "reason": "Schedule E as one total (John, 16 November 2026): X5714, the SCF's net income from other businesses or investments, net rent, trusts and royalties, which the codebook ties to Schedule 1 line 17, against the PUF's Schedule E total (E02000: partnerships, S corporations, rents and royalties, estates and trusts, farm rental). It replaces the split into rents (the property section's income, before depreciation) and the rest, which no ranking or scaling could line up with the return. Income and losses each by percentile among holders (John, 16 November 2026): the SCF's k-th percentile income among units with income gets the tax data's k-th percentile among its units with income, and the same for losses among loss holders, so the SCF's mix of sizes is kept. The SCF has more units with income than the tax data (15.0 million against 12.6 million in 2018); a count from the top gave its 2.4 million smallest holders amounts near zero. Units with the same amount are put in a fixed random order keyed by the record id. Where the SCF withholds a loss (code -9: total income negative) the amount is missing, not zero (build_scf.R). The reporting form (function 2) draws the missing holders, losses included, with its own fitted reporting rate for losses: the SCF reports about one seventh of the tax data's units with a Schedule E loss (explore/2026-11-15/translation_review/scf/SCHE_TOTAL_CHECK.md)"
    },
    {
     "survey": "cex",
@@ -289,14 +290,15 @@
    },
    {
     "survey": "cex",
-    "variable": "sch_cf_income",
+    "variable": "sch_cf_any",
     "items": [
      "se_income"
     ],
-    "dollar_line": 0,
-    "loss_cap": null,
-    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
-    "reason": "the CEX's self-employment income is not measured as on Schedules C and F; by count from the top; function 2 (28 October) fills in the missing small holders and losses (11.5% against 18.8% with any, losses 0.4% against 4.3%: AUDIT.md)"
+    "presence_of": [
+     "sole_prop",
+     "farm"
+    ],
+    "reason": "presence only (John, 16 November 2026): the CEX's self-employment income or loss (SEMPFRMM) is broader than Schedules C and F (the items it replaced read 'own nonfarm business, partnership or professional practice'; $769 billion against $457 billion on Schedules C and F in 2019: explore/2026-11-15/translation_review/cex_sipp/REVIEW.md), so its dollars are not used and the CEX gives only whether the unit has any. On the PUF the flag is 1 where Schedule C or Schedule F is nonzero"
    },
    {
     "survey": "cps",
@@ -369,14 +371,6 @@
      "n_dep_eitc"
     ],
     "reason": "EITC children: dependents who are qualifying children (build_cps.R, the approximation tax_units.py makes); the PUF's EIC counts only children on returns that claim the credit"
-   },
-   {
-    "survey": "cps",
-    "variable": "k1_owner",
-    "items": [
-     "k1_owner"
-    ],
-    "reason": "computed from the partnership and S corporation parts, as on the PUF; the CPS does not ask them, so it is 0 on every CPS unit"
    },
    {
     "survey": "cps",
@@ -458,6 +452,8 @@
    {
     "survey": "cps",
     "variable": "other_gains",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -509,6 +505,8 @@
    {
     "survey": "cps",
     "variable": "alimony",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -517,6 +515,8 @@
    {
     "survey": "cps",
     "variable": "state_ref",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -525,6 +525,8 @@
    {
     "survey": "cps",
     "variable": "exempt_int",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -533,6 +535,8 @@
    {
     "survey": "cps",
     "variable": "first_mort_int",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -541,6 +545,8 @@
    {
     "survey": "cps",
     "variable": "salt_prop",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -560,6 +566,8 @@
    {
     "survey": "cps",
     "variable": "part_passive",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -568,6 +576,8 @@
    {
     "survey": "cps",
     "variable": "part_active",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -576,6 +586,8 @@
    {
     "survey": "cps",
     "variable": "part_passive_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -584,6 +596,8 @@
    {
     "survey": "cps",
     "variable": "part_active_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -592,6 +606,8 @@
    {
     "survey": "cps",
     "variable": "part_179",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -600,6 +616,8 @@
    {
     "survey": "cps",
     "variable": "scorp_passive",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -608,6 +626,8 @@
    {
     "survey": "cps",
     "variable": "scorp_active",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -616,6 +636,8 @@
    {
     "survey": "cps",
     "variable": "scorp_passive_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -624,6 +646,8 @@
    {
     "survey": "cps",
     "variable": "scorp_active_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -632,6 +656,8 @@
    {
     "survey": "cps",
     "variable": "scorp_179",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -670,6 +696,8 @@
    {
     "survey": "cps",
     "variable": "estate_loss",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -678,6 +706,8 @@
    {
     "survey": "cps",
     "variable": "farm_rent",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,
@@ -686,6 +716,8 @@
    {
     "survey": "cps",
     "variable": "sche_other",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows, as the CPS's capital gains are, so the network does not learn that CPS units never hold it. The tax data's CPS non-filers and generated non-filers still carry it as zero.",
     "items": [],
     "dollar_line": null,
     "loss_cap": null,

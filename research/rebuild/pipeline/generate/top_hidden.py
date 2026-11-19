@@ -175,7 +175,7 @@ EXCLUDED_FROM_SELECTION = {
     'derived': ['div_ord', 'kg_dist (zero on the aggregate records)', 'sche_other', 'part_se',
                 'nontxbl_pens_dist (selected through gross pensions, E01500)',
                 'other_item_exp', 'other_agi_remainder', 'se_tax_ded', 'se_health', 'business_income',
-                'sch_cf_income', 'sche_rent', 'sche_rest', 'adjustments']}
+                'sch_cf_income', 'adjustments']}
 
 
 def top_by_weight(x, w, n, side):

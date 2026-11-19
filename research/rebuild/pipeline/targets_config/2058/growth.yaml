@@ -66,16 +66,6 @@ items:
     negative: same
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
-  sche_rent:
-    source: {series: soi 1.4, item: sche_rent}
-    negative: same
-    measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
-    reason: 'SOI Table 1.4 publishes the item; grown per return with it'
-  sche_rest:
-    source: {series: soi 1.4, item: sche_rest}
-    negative: same
-    measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
-    reason: 'SOI Table 1.4 publishes the item; grown per return with it'
   other_gains:
     source: {series: soi 1.4, item: other_gains}
     negative: same

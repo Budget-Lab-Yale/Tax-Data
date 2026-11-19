@@ -258,9 +258,6 @@ SOI_ITEMS = {
     'sch_cf_income': NET('business or profession') + NET('farm'),
     'sch_e_income': NET('partnership and s corporation') + NET('rent') + NET('royalty') + NET('estate and trust')
     + NET('farm rental'),
-    # the two parts of Schedule E that the SCF shares: rents and royalties, and the rest
-    'sche_rent': NET('rent') + NET('royalty'),
-    'sche_rest': NET('partnership and s corporation') + NET('estate and trust') + NET('farm rental'),
     'business_income': NET('business or profession') + NET('partnership and s corporation') + NET('farm')
     + NET('rent') + NET('royalty') + NET('estate and trust') + NET('farm rental'),
     'other_gains': [('sales of property other than capital assets > net gain', 1),
@@ -393,7 +390,6 @@ CBO_CONCEPT = {
     'div_ord': 'Taxable interest and ordinary dividends', 'dividends': 'Qualified dividends',
     'div_pref': 'Qualified dividends', 'sch_d_net_gain': 'Capital gain or loss', 'kg_dist': 'Capital gain or loss',
     'business_income': 'Net business income', 'sch_cf_income': 'Net business income', 'sch_e_income': 'Net business income',
-    'sche_rent': 'Net business income', 'sche_rest': 'Net business income',
     'txbl_pens_dist': 'Taxable pensions and annuities', 'txbl_ira_dist': 'Taxable pensions and annuities',
     # CBO publishes no line for total or non-taxable pensions; the taxable line is the closest
     'nontxbl_pens_dist': 'Taxable pensions and annuities',

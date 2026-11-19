@@ -17,6 +17,13 @@ suppressPackageStartupMessages({
   library(jsonlite)
 })
 settings = fromJSON(Sys.getenv('REBUILD_SETTINGS', 'research/rebuild/pipeline/settings.json'))
+# The withheld amounts. In the public file a loss on Schedules C and F (X5704) or on Schedule E (X5714) is replaced
+# by -9 when the family's total income (X5729) is negative, and -2 on X5704 marks a loss inferred from the business
+# section (it too becomes -9 when total income is negative). The amount is unknown, so it is missing on the
+# household's units: not zero, and not shown in training. X5724 (other income) has the same -9 code, but it enters
+# only the division of a couple's dollars, as an account withdrawal (type X5725 = 11), and the code never meets that
+# type (checked below). X5729 itself is not read.
+WITHHELD_CODES = list(X5704 = c(-9, -2), X5714 = -9)
 OUT = file.path(Sys.getenv('REBUILD_OUT', settings$paths$out), 'data')
 dir.create(OUT, recursive = TRUE, showWarnings = FALSE)
 source('src/imputations/wealth_schema.R')       # only the names of the balance sheet's items
@@ -150,6 +157,13 @@ for (wave in settings$paths$raw$scf_waves) {
   names(hh) = toupper(names(hh))
   stopifnot(!anyDuplicated(hh$Y1), !anyNA(hh), nrow(hh) == nrow(scfp))
   hh = hh %>% mutate(across(all_of(unname(INCOME)), minus_one_to_zero))
+  stopifnot(!any(hh$X5724 == -9 & hh$X5725 == 11))   # the withheld code on X5724 never enters the withdrawals
+  for (x in names(WITHHELD_CODES)) {
+    code = hh[[x]] %in% WITHHELD_CODES[[x]]
+    cat(sprintf('wave %d: %s withheld (code %s, a loss of unknown size): %d rows, %.3f m households, missing\n',
+                wave, x, paste(WITHHELD_CODES[[x]], collapse = ' or '), sum(code), sum(hh$X42001[code] / 5) / 1e6))
+    hh[[x]] = if_else(code, NA_real_, hh[[x]])
+  }
   stopifnot(all(hh$X5702 >= 0), all(hh$X5706 >= 0), all(hh$X5708 >= 0), all(hh$X5710 >= 0), all(hh$X5722 >= 0))
 
   # 2. Interest on auto loans: each loan's balance times its interest rate (a rate code below 0 is read as 0).
@@ -173,10 +187,7 @@ for (wave in settings$paths$raw$scf_waves) {
                 sum(hh$X42001[got & hh[[who[2]]] == 7] / 5) / 1e6, sum(got & ss_factor(per) == 0)))
     hh[[paste0(who[1], '_ss')]] = if_else(got & hh[[who[2]]] != 7, amt * ss_factor(per), 0)
   }
-  # 4. Rental income: the net income of the properties, plus gross rent from part of the home or from farm land. Also
-  #    the household's real estate flags, which are used only in reports.
-  hh = hh %>% mutate(rental_hh = minus_one_to_zero(X1730) + minus_one_to_zero(X1830) + minus_one_to_zero(X2010) +
-                       minus_one_to_zero(X2020) + pmax(X1224, 0) * aconv(X1225) + pmax(X505, 0) * aconv(X506))
+  # 4. The household's real estate flags, which are used only in reports.
   re_flags = hh %>% select(Y1) %>% inner_join(scfp %>% select(Y1, ORESRE, NNRESRE), by = 'Y1') %>%
     inner_join(hh %>% select(Y1, all_of(RENTAL_ITEMS)), by = 'Y1') %>%
     transmute(hh = Y1,
@@ -185,7 +196,7 @@ for (wave in settings$paths$raw$scf_waves) {
               inc_re_narrow = X1729 == 1 | X1829 == 1 | X2010 != 0 | X2020 != 0,
               oth_re = X1700 == 1 | ORESRE > 0 | NNRESRE != 0,
               home_part = X1224 > 0 | X505 > 0)
-  stopifnot(nrow(re_flags) == nrow(hh), !anyNA(re_flags), !anyNA(hh$rental_hh), !anyNA(hh$r_ss), !anyNA(hh$s_ss))
+  stopifnot(nrow(re_flags) == nrow(hh), !anyNA(re_flags), !anyNA(hh$r_ss), !anyNA(hh$s_ss))
   cat(sprintf(paste0('wave %d: households owning real estate with income %.2f m (by the income question on properties 1 ',
                      'and 2 and the remaining amounts alone: %.2f m), owning other real estate %.2f m, renting part of ',
                      'the home or farm %.2f m\n'), wave, sum(hh$X42001[re_flags$inc_re] / 5) / 1e6,
@@ -219,10 +230,11 @@ for (wave in settings$paths$raw$scf_waves) {
   # The balance sheet under Tax-Simulator's names (value.<item>), and the unrealized gains as w_kg_<item>
   names(peu)[-1] = if_else(names(peu)[-1] %in% wealth_kg_vars, paste0('w_', names(peu)[-1]), paste0('value.', names(peu)[-1]))
   WCOLS = setdiff(names(peu), 'Y1')
-  peu = peu %>% inner_join(hh %>% select(Y1, all_of(unname(INCOME)), auto_int_exp, r_ss, s_ss, rental_hh), by = 'Y1') %>%
+  peu = peu %>% inner_join(hh %>% select(Y1, all_of(unname(INCOME)), auto_int_exp, r_ss, s_ss), by = 'Y1') %>%
     inner_join(ret, by = 'Y1') %>%
     inner_join(person_incomes(hh), by = 'Y1')
-  stopifnot(nrow(peu) == nrow(hh), !anyNA(peu))
+  # Only the withheld amounts are missing.
+  stopifnot(nrow(peu) == nrow(hh), !anyNA(select(peu, -all_of(names(WITHHELD_CODES)))))
 
   # 7. Elective deferrals per person, from up to two plans on the main job. Each plan's amount is the amount per
   #    period, or else the percent of pay. The total is held to the year's legal limit (with the higher catch-up
@@ -301,8 +313,7 @@ for (wave in settings$paths$raw$scf_waves) {
   }
   for (v in WCOLS) p[[v]] = p[[v]] * (if (sub('^(w_|value[.])', '', v) %in% HOUSING) p$sh_house else p$sh_earn)
   p$auto_int_exp = p$auto_int_exp * p$sh_earn     # divided as installment debt (value.installment_debt) is
-  # Rental income is divided as X5714 is. Social Security goes by person, as elective deferrals do below.
-  p$rental_income = p$rental_hh * p$sh_earn
+  # Social Security goes by person, as elective deferrals do below. A withheld amount stays missing on each unit.
   p$gross_ss = case_when(p$peu_dollars == 'all' ~ p$r_ss + p$s_ss, p$peu_dollars == 'r' ~ p$r_ss, TRUE ~ p$s_ss)
   # Elective deferrals: elective1 is the unit's head's, and elective2 the spouse's (0 without a spouse). A joint
   # unit holding the whole PEU gives each person their own, by who heads the unit. Any other unit holding the whole
@@ -321,31 +332,26 @@ for (wave in settings$paths$raw$scf_waves) {
   p$w_dc_stock_share = if_else(p$value.dc > 0, pmin(p$ret_stock_share, 1), 0)
   # taxunit_code: 0 the whole PEU, 1 the respondent's part, 2 the spouse's or partner's part, 8 other, 9 outside the PEU
   p = p %>% mutate(taxunit_code = case_when(peu_dollars == 'all' ~ 0L, peu_dollars == 'r' ~ 1L, TRUE ~ 2L)) %>%
-    select(uid, all_of(names(INCOME)), gross_ss, rental_income, all_of(WCOLS), auto_int_exp, elective_deferrals,
+    select(uid, all_of(names(INCOME)), gross_ss, all_of(WCOLS), auto_int_exp, elective_deferrals,
            elective1, elective2, w_dc_stock_share, inheritance, taxunit_code)
 
   # 11. Units outside the PEU take their members' shares of the group's dollars. Items the SCF asks only of the PEU
-  #     are missing on these units, not zero. Other units hold nothing. Then net worth, and the rest of Schedule E
-  #     (X5714 less the rental part, held at zero from below).
+  #     are missing on these units, not zero. Other units hold nothing. Then net worth.
   npeu = mu %>% filter(source == 'npeu') %>% select(uid) %>% left_join(nd, by = 'uid')
   stopifnot(!anyNA(npeu$wages), 'gross_ss' %in% names(npeu), !anyNA(npeu$gross_ss))
   for (v in setdiff(c(names(INCOME), WCOLS, 'auto_int_exp'), names(npeu))) npeu[[v]] = 0
   for (v in c('elective_deferrals', 'elective1', 'elective2', 'w_dc_stock_share', 'inheritance')) npeu[[v]] = NA_real_   # not asked: missing
-  # The SCF asks its property section of the PEU only. Units outside the PEU have no rental part: the group's real
-  # estate income is all in its rent_royalty_estate, and from there in sche_rest.
-  npeu$rental_income = 0
   npeu = npeu %>% mutate(taxunit_code = 9L) %>%
-    select(uid, all_of(names(INCOME)), gross_ss, rental_income, all_of(WCOLS), auto_int_exp, elective_deferrals,
+    select(uid, all_of(names(INCOME)), gross_ss, all_of(WCOLS), auto_int_exp, elective_deferrals,
            elective1, elective2, w_dc_stock_share, inheritance, taxunit_code)
   other = mu %>% filter(source == 'other') %>% select(uid)
-  for (v in c(names(INCOME), 'gross_ss', 'rental_income', WCOLS, 'auto_int_exp')) other[[v]] = 0
+  for (v in c(names(INCOME), 'gross_ss', WCOLS, 'auto_int_exp')) other[[v]] = 0
   for (v in c('elective_deferrals', 'elective1', 'elective2', 'w_dc_stock_share', 'inheritance')) other[[v]] = rep(NA_real_, nrow(other))   # not asked
   other$taxunit_code = rep(8L, nrow(other))
   dollars = bind_rows(p, npeu, other)
   stopifnot(nrow(dollars) == nrow(mu), !anyDuplicated(dollars$uid))
   dollars$net_worth = rowSums(as.matrix(dollars[, paste0('value.', wealth_asset_vars)])) -
     rowSums(as.matrix(dollars[, paste0('value.', wealth_debt_vars)]))
-  dollars$sche_rest = pmax(dollars$rent_royalty_estate - dollars$rental_income, 0)
 
   # 12. Business ownership goes to the units that hold the household's business equity, or else to the respondent's
   #     unit.
@@ -360,11 +366,12 @@ for (wave in settings$paths$raw$scf_waves) {
     ungroup()
   stopifnot(!anyNA(ub$owns), all((ub %>% group_by(hh) %>% summarise(n = sum(holder)))$n >= 1))
   # 13. The real estate flags (used only in reports) go to the units that carry the household's X5714 share, or
-  #     else to the respondent's unit.
+  #     else to the respondent's unit. A withheld X5714 is a loss, so its units carry a share.
   ur = mu %>% filter(source == 'peu') %>% select(uid, hh, peu_dollars) %>%
     inner_join(dollars %>% select(uid, rent_royalty_estate), by = 'uid') %>%
+    mutate(x5714_share = is.na(rent_royalty_estate) | rent_royalty_estate != 0) %>%
     left_join(re_flags, by = 'hh') %>% group_by(hh) %>%
-    mutate(holder = if (any(rent_royalty_estate != 0)) rent_royalty_estate != 0 else peu_dollars %in% c('all', 'r')) %>%
+    mutate(holder = if (any(x5714_share)) x5714_share else peu_dollars %in% c('all', 'r')) %>%
     ungroup()
   stopifnot(!anyNA(ur$inc_re), all((ur %>% group_by(hh) %>% summarise(n = sum(holder)))$n >= 1))
 
@@ -413,13 +420,14 @@ for (wave in settings$paths$raw$scf_waves) {
   # 15. Assemble one row per unit. Units outside the PEU and other units own no business or real estate, because
   #     the business and property sections are asked of the PEU only.
   units = mu %>% inner_join(dollars, by = 'uid') %>%
-    left_join(ub %>% transmute(uid, owns_business = as.integer(owns & holder), k1_owner = as.integer(k1 & holder)),
+    left_join(ub %>% transmute(uid, owns_business = as.integer(owns & holder),
+                               passthrough_interest = as.integer(k1 & holder)),
               by = 'uid') %>%
     left_join(uq %>% select(uid, all_of(QBI_COLS)), by = 'uid') %>%
     left_join(ur %>% transmute(uid, owns_income_re = as.integer(inc_re & holder),
                                owns_other_re = as.integer(oth_re & holder), rents_home_part = as.integer(home_part & holder)),
               by = 'uid') %>%
-    mutate(across(c(owns_business, k1_owner, owns_income_re, owns_other_re, rents_home_part), ~ replace_na(.x, 0L)),
+    mutate(across(c(owns_business, passthrough_interest, owns_income_re, owns_other_re, rents_home_part), ~ replace_na(.x, 0L)),
            across(all_of(QBI_COLS), ~ replace_na(.x, 0))) %>%
     transmute(record_id = if_else(separate, uid, uid * 10), household_id = hh %/% 10,
               implicate = as.integer(hh %% 10), year = wave - 1L, weight, married = as.integer(filing_status == 'joint'),
@@ -427,19 +435,25 @@ for (wave in settings$paths$raw$scf_waves) {
               age2 = as.integer(if_else(filing_status == 'joint', spouse_age, -1L)),
               male1 = if_else(head_sex == 0, NA_integer_, as.integer(head_sex == 1)),
               male2 = if_else(filing_status == 'joint', if_else(spouse_sex == 0, NA_integer_, as.integer(spouse_sex == 1)), -1L),
-              taxunit_code, across(all_of(names(INCOME))), gross_ss, rental_income, sche_rest, net_worth,
+              taxunit_code, across(all_of(names(INCOME))), gross_ss, net_worth,
               asset_factor = asset_factor, across(all_of(WCOLS)), auto_int_exp, elective_deferrals, elective1, elective2,
               w_dc_stock_share, inheritance, across(all_of(QBI_COLS)),
-              owns_business, k1_owner, owns_income_re, owns_other_re, rents_home_part, filing_status, n_child_away,
+              owns_business, passthrough_interest, owns_income_re, owns_other_re, rents_home_part, filing_status, n_child_away,
               group_level = as.integer(group_level), npeu_people,
               any_age_assumed = as.integer(any_age_assumed), any_link_assumed = as.integer(any_link_assumed),
               any_income_assumed = as.integer(any_income_assumed),
               any_dep_by_support = as.integer(any_dep_by_support),
               any_claimed_in_group = as.integer(any_claimed_in_group))
   # Sex may be missing: it is observed only for the respondent and the spouse or partner. Elective deferrals, the
-  # stock share and inheritances may be missing: they are asked only of the PEU.
+  # stock share and inheritances may be missing: they are asked only of the PEU. Schedules C and F (business_income)
+  # and Schedule E (rent_royalty_estate) are missing exactly on the PEU units of a household whose amount is withheld.
+  wh = units %>% transmute(Y1 = household_id * 10 + implicate) %>%
+    left_join(hh %>% transmute(Y1, cf = is.na(X5704), e = is.na(X5714)), by = 'Y1')
+  stopifnot(!anyNA(wh$cf), all(is.na(units$business_income) == (wh$cf & units$taxunit_code <= 2)),
+            all(is.na(units$rent_royalty_estate) == (wh$e & units$taxunit_code <= 2)))
   stopifnot(nrow(units) == nrow(mu), !anyDuplicated(units$record_id),
-            !anyNA(select(units, -male1, -male2, -elective_deferrals, -elective1, -elective2, -w_dc_stock_share, -inheritance)),
+            !anyNA(select(units, -male1, -male2, -elective_deferrals, -elective1, -elective2, -w_dc_stock_share, -inheritance,
+                          -business_income, -rent_royalty_estate)),
             all(is.na(units$w_dc_stock_share) == (units$taxunit_code > 2)),
             all(is.na(units$inheritance) == (units$taxunit_code > 2)),
             all(is.na(units$elective_deferrals) == (units$taxunit_code > 2)),
@@ -448,54 +462,43 @@ for (wave in settings$paths$raw$scf_waves) {
             all(units$age2[units$married == 1] >= 0),
             all(units$taxunit_code[is.na(units$male1) | is.na(units$male2)] > 2))
 
-  # 16. Check that the PEU's dollars are divided between units, never created or lost.
+  # 16. Check that the PEU's dollars are divided between units, never created or lost. A withheld amount is left out
+  #     on both sides: it is missing on the household and on each of its PEU units (checked above).
   for (v in c(names(INCOME), WCOLS, 'auto_int_exp')) {
-    a = sum(hh$X42001 / 5 * peu[[if (v %in% names(INCOME)) INCOME[[v]] else v]])
+    hx = peu[[if (v %in% names(INCOME)) INCOME[[v]] else v]]
+    ux = units[[v]][units$taxunit_code <= 2]
+    a = sum((hh$X42001 / 5 * hx)[!is.na(hx)])
+    z = sum((units$weight[units$taxunit_code <= 2] * ux)[!is.na(ux)])
+    stopifnot(abs(z - a) <= 1e-6 * max(1, abs(a)))
+  }
+  for (v in c('gross_ss', 'inheritance')) {
+    a = sum(hh$X42001 / 5 * (if (v == 'gross_ss') hh$r_ss + hh$s_ss else peu$inheritance))
     z = sum((units$weight * units[[v]])[units$taxunit_code <= 2])
     stopifnot(abs(z - a) <= 1e-6 * max(1, abs(a)))
   }
-  for (v in c('gross_ss', 'rental_income', 'inheritance')) {
-    a = sum(hh$X42001 / 5 * (if (v == 'gross_ss') hh$r_ss + hh$s_ss else if (v == 'inheritance') peu$inheritance else hh$rental_hh))
-    z = sum((units$weight * units[[v]])[units$taxunit_code <= 2])
-    stopifnot(abs(z - a) <= 1e-6 * max(1, abs(a)))
-  }
-  # 17. Print checks on Social Security, the two parts of Schedule E, the real estate flags and inheritances, and
-  #     write the units.
+  # 17. Print checks on Social Security, Schedules C and F, Schedule E, the real estate flags, the partnership flag and
+  #     inheritances, and write the units. A withheld amount is counted apart, not in the dollars.
   W = sum(units$weight)
-  summ = function(x) c(net_b = sum(units$weight * x) / 1e9, income_b = sum((units$weight * x)[x > 0]) / 1e9,
-                       losses_b = -sum((units$weight * x)[x < 0]) / 1e9,
-                       any_m = sum(units$weight[x != 0]) / 1e6, any_pct = 100 * sum(units$weight[x != 0]) / W,
-                       income_pct = 100 * sum(units$weight[x > 0]) / W,
-                       loss_m = sum(units$weight[x < 0]) / 1e6, loss_pct = 100 * sum(units$weight[x < 0]) / W)
-  cat(sprintf('wave %d: new columns, all %.2f m units ($ billion, millions of units, %% of units)\n', wave, W / 1e6))
-  print(round(t(sapply(c('gross_ss', 'rental_income', 'sche_rest', 'rent_royalty_estate'),
-                       function(v) summ(units[[v]]))), 3))
+  summ = function(x) {
+    k = !is.na(x)
+    w = units$weight[k]; x = x[k]
+    c(withheld_m = sum(units$weight[!k]) / 1e6, net_b = sum(w * x) / 1e9, income_b = sum((w * x)[x > 0]) / 1e9,
+      losses_b = -sum((w * x)[x < 0]) / 1e9, any_m = sum(w[x != 0]) / 1e6, any_pct = 100 * sum(w[x != 0]) / W,
+      income_pct = 100 * sum(w[x > 0]) / W, loss_m = sum(w[x < 0]) / 1e6, loss_pct = 100 * sum(w[x < 0]) / W)
+  }
+  cat(sprintf('wave %d: all %.2f m units ($ billion, millions of units, %% of units)\n', wave, W / 1e6))
+  print(round(t(sapply(c('gross_ss', 'business_income', 'rent_royalty_estate'), function(v) summ(units[[v]]))), 3))
   cat(sprintf('wave %d: Social Security by kind of unit ($ billion): %s\n', wave,
               paste(sprintf('%d: %.1f', sort(unique(units$taxunit_code)),
                             sapply(sort(unique(units$taxunit_code)), function(k)
                               sum((units$weight * units$gross_ss)[units$taxunit_code == k]) / 1e9)), collapse = ', ')))
-  bind = units$rental_income > units$rent_royalty_estate
-  cat(sprintf(paste0('wave %d: sche_rest held at 0 (rental above X5714): %d rows, %.3f m units, $%.2f billion dropped ',
-                     '(of which X5714 itself a loss: %.3f m units, $%.2f billion; rental above a nonnegative X5714: ',
-                     '%.3f m units, $%.2f billion)\n'), wave, sum(bind), sum(units$weight[bind]) / 1e6,
-              sum((units$weight * (units$rental_income - units$rent_royalty_estate))[bind]) / 1e9,
-              sum(units$weight[bind & units$rent_royalty_estate < 0]) / 1e6,
-              sum((units$weight * (units$rental_income - units$rent_royalty_estate))[bind & units$rent_royalty_estate < 0]) / 1e9,
-              sum(units$weight[bind & units$rent_royalty_estate >= 0]) / 1e6,
-              sum((units$weight * (units$rental_income - units$rent_royalty_estate))[bind & units$rent_royalty_estate >= 0]) / 1e9))
-  gap = max(abs(units$rental_income + units$sche_rest - units$rent_royalty_estate)[!bind])
-  cat(sprintf('wave %d: rental_income + sche_rest - rent_royalty_estate where the floor does not bind: largest %.2e\n',
-              wave, gap))
-  stopifnot(gap < 1e-6)
+  e0 = !is.na(units$rent_royalty_estate) & units$rent_royalty_estate == 0
   fl = list(owns_income_re = units$owns_income_re == 1, owns_other_re = units$owns_other_re == 1,
-            rents_home_part = units$rents_home_part == 1)
+            rents_home_part = units$rents_home_part == 1, passthrough_interest = units$passthrough_interest == 1)
   for (f in names(fl)) {
-    cat(sprintf('wave %d: %s: %.2f m units (%d rows); with zero rental_income %.2f m\n', wave, f,
-                sum(units$weight[fl[[f]]]) / 1e6, sum(fl[[f]]), sum(units$weight[fl[[f]] & units$rental_income == 0]) / 1e6))
+    cat(sprintf('wave %d: %s: %.2f m units (%d rows); with X5714 zero %.2f m\n', wave, f,
+                sum(units$weight[fl[[f]]]) / 1e6, sum(fl[[f]]), sum(units$weight[fl[[f]] & e0]) / 1e6))
   }
-  cat(sprintf('wave %d: k1_owner = 1: %.2f m units; with zero sche_rest %.2f m\n', wave,
-              sum(units$weight[units$k1_owner == 1]) / 1e6,
-              sum(units$weight[units$k1_owner == 1 & units$sche_rest == 0]) / 1e6))
   pe = units$taxunit_code <= 2
   cat(sprintf(paste0('wave %d: inheritances received this year: $%.1f billion on the PEU units (income-year %d dollars), units with any ',
                      '%.3f m; not asked (missing) on %.2f m units outside the PEU or other (%d rows)\n'), wave,

@@ -133,7 +133,8 @@ income (equally when none has any); spending is divided by the number of people 
 householder then; people who left before the interview are not members. A sample unit holding more than one
 householder at the interview is divided into one household per householder, each person going with their December
 residence's householder. Census's family codes are rebuilt from the spouse and parent pointers. Income is summed over
-the reference year's twelve months. Separate returns are drawn as for the CEX (settings `sipp.mfs_salt`). Dependent
+the reference year's twelve months, except property income (TPPRPINC), a yearly amount repeated in every month,
+which is read once (the person's largest month), as dividends are. Separate returns are drawn as for the CEX (settings `sipp.mfs_salt`). Dependent
 filers are folded into the claiming unit, their own income going nowhere, as in the CPS.
 
 ## Separate returns

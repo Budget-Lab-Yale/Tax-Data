@@ -180,19 +180,31 @@ def frame(wave, year):
     return _FRAMES[key]
 
 
+# The income items the SCF can withhold: where a family's total income is negative, the public file replaces a loss on
+# Schedules C and F or on Schedule E by the code -9 (build_scf.R), and the item is missing on the family's units.
+WITHHELD = ['sch_cf_income', 'sch_e_income']
+
+
 def rank_income(wave, year, parts):
     """Each of the wave's units' value of a ranking variable: the sum of its items (catalog survey_parts), in the
-    wave's own income year. The values are not grown, because each wave ranks its own units. A missing item stops the
-    run."""
+    wave's own income year. The values are not grown, because each wave ranks its own units. A unit whose Schedules C
+    and F or Schedule E amount was withheld has a negative total income in the SCF; it ranks below every unit with
+    all items known (minus infinity). Any other missing item stops the run."""
     key = (wave, year, tuple(parts))
     if key not in _FRAMES:
         u = frame(wave, year)[0]
         t = _table(list(parts))
         t = t[t.year == wave - 1]
         j = u[['record_id']].merge(t[['record_id'] + list(parts)], on='record_id', how='left', validate='one_to_one')
-        nan = int(j[list(parts)].isna().any(axis=1).sum())
-        assert nan == 0, f'SCF wave {wave}: {nan} unit rows with an income item missing ({parts})'
-        _FRAMES[key] = j[list(parts)].to_numpy(float).sum(1)
+        other = [p for p in parts if p not in WITHHELD]
+        nan = int(j[other].isna().any(axis=1).sum())
+        assert nan == 0, f'SCF wave {wave}: {nan} unit rows with an income item missing ({other})'
+        withheld = j[[p for p in parts if p in WITHHELD]].isna().any(axis=1).to_numpy()
+        inc = j[list(parts)].fillna(0.0).to_numpy(float).sum(1)
+        if withheld.any():
+            common.say(f'SCF wave {wave}: {int(withheld.sum())} unit rows with a withheld amount, '
+                       f'{u["weight"].to_numpy(float)[withheld].sum() / 1e6:.3f}M units, ranked lowest in income')
+        _FRAMES[key] = np.where(withheld, -np.inf, inc)
     return _FRAMES[key]
 
 

@@ -39,9 +39,16 @@ refit does three things for every survey and item:
    draw, and are hidden when W is computed for one of their parts. Each batch of the pass trains on the draws.
 
 The form (FRAMEWORK.md, section 5): term 1, the chance a holder of d dollars reports any amount,
-logistic(a + c1 x ln|d| + shifts by age range and wages); term 2, a reporter reports k x d (k fixed, or fit over a grid).
-A unit with none reports none. A row matched against another variable by function 1 (the CPS's dividends and pensions)
-takes the tax side of its own slot.
+logistic(a + c1 x ln|d| + shifts by age range and wages + delta x [d is a loss]); term 2, a reporter reports k x d (k
+fixed, or fit over a grid). The loss shift delta is on every item whose amount can be a loss (an item with loss bands):
+it lets a loss holder report at a different rate from a gain holder of the same size. Example: with a = -4, c1 = 0.6 and
+delta = -3, a holder of a $5,000 gain reports with chance logistic(-4 + 0.6 x 8.52) = 75%, and a holder of a $5,000 loss
+with chance logistic(-4 + 0.6 x 8.52 - 3) = 13%. A unit with none reports none. A row matched against another variable
+by function 1 (the CPS's dividends and pensions) takes the tax side of its own slot.
+
+A record whose answer the survey withheld (the SCF's code -9: a loss of unknown size; the amount is missing) is left out
+of the fit and is not drawn: its amount stays missing and is not shown in training, as for an item the survey does not
+ask.
 
 Writes to the model folder: fill_log.csv (the draws, each pass), form_fits.csv (the fitted parameters, each pass),
 tax_side_log.csv, and at the last pass posterior_<survey>_<item>.parquet and chances_<survey>_<item>.pt (each drawn
@@ -76,6 +83,8 @@ N_GROUPS = M.LABELS[LABEL]
 ADULT = common.ADULT_RANGES
 AGE_BASE = 2                                            # the age range without a shift (35-44)
 WAGE_CENTRE = 50_000.0                                  # ln(wages / WAGE_CENTRE) is the wage shift's variable
+LOSS_START = -5.0                                       # the loss shift of the extra start: a loss holder reports with
+                                                        # about 1/150 the odds of a gain holder of the same size
 K_ALL = np.round(np.arange(0.50, 1.5001, 0.01), 2)      # the dollar factors k may take when it is fit
 K_COARSE = np.round(np.arange(0.50, 1.5001, 0.05), 2)   # tried first; then every 0.01 within 0.04 of the best
 CPS = 'cps'                                             # the source whose rows carry a filing flag
@@ -154,15 +163,23 @@ class ReportingForms:
                 self.log_f[s] = torch.tensor([math.log(counts[int(y)][0]) for y in yr], dtype=torch.float64, device=device)
                 self.log_n[s] = torch.tensor([math.log(counts[int(y)][1]) for y in yr], dtype=torch.float64, device=device)
         self.counts = counts
-        # 4. For each row: the records in a year with the form, what each reported, the form's shift variables, its
-        #    dollar factor (and term 2 as chances over bands), and the parameters (a, c1, shifts) to start from: half
-        #    of holders report at $100.
-        self.form_year, self.rep, self.X, self.theta, self.k, self.T, self.shifts = {}, {}, {}, {}, {}, {}, {}
+        # 4. For each row: the records in a year with the form, what each reported, which answers are known (an answer
+        #    the survey withheld is missing: the SCF's code -9), the form's shift variables, whether it has the loss
+        #    shift, its dollar factor (and term 2 as chances over bands), and the parameters (a, c1, shifts, and the
+        #    loss shift) to start from: half of holders report at $100, no shifts.
+        self.form_year, self.rep, self.known, self.X, self.theta, self.k, self.T, self.shifts = {}, {}, {}, {}, {}, {}, {}, {}
+        self.loss_term = {}
         for key in KEYS:
             s, v = key
             self.form_year[key] = torch.tensor([TR.has_form(ROW[key], int(y)) for y in self.years[s]], device=device)
             self.rep[key] = tr['rep_band'][v][self.recs[s]]
-            assert bool((self.rep[key][self.form_year[key]] >= 0).all()), f'{key}: a missing answer in a year with the form'
+            self.known[key] = self.rep[key] >= 0
+            withheld = self.form_year[key] & ~self.known[key]
+            common.say(f'  reporting forms {key}: records with the answer withheld (missing; not fit and not drawn): '
+                       f'{int(withheld.sum()):,}, {100 * float(self.weight[s][withheld].sum() / self.weight[s].sum()):.3f}% '
+                       f'of the survey\'s weight')
+            assert bool((self.form_year[key] & self.known[key]).any()), f'{key}: no known answer in a year with the form'
+            self.loss_term[key] = bool((self.dollars[v] < 0).any())
             self.X[key] = self.shift_variables(key)
             self.shifts[key] = shift_names(ROW[key])
             self.theta[key] = self.default_start(key)
@@ -183,7 +200,8 @@ class ReportingForms:
         for s in SURVEYS:
             common.say(f'  reporting forms {s}: {len(self.recs[s]):,} training records; '
                        + ', '.join(f'{v} (zero-reporters {int((self.form_year[(s, v)] & (self.rep[(s, v)] == 0)).sum()):,}, '
-                                   f'shifts {self.shifts[(s, v)]}, k {self.k[(s, v)]}'
+                                   f'shifts {self.shifts[(s, v)]}{" and the loss shift" if self.loss_term[(s, v)] else ""}, '
+                                   f'k {self.k[(s, v)]}'
                                    f'{" fit" if TR.form_scale(ROW[(s, v)])[1] else ""})' for ss, v in KEYS if ss == s)
                        + (f'; totals recomputed from drawn parts: {list(self.totals[s])}' if s in self.totals else ''))
         common.say('  tax data filers and non-filers by survey year (millions): '
@@ -229,9 +247,15 @@ class ReportingForms:
         return torch.tensor(T, dtype=torch.float64, device=self.device)
 
     def report_logit(self, key, theta, idx):
-        """The log-odds that a holder reports, for records idx and every band [records, bands]."""
-        L = torch.log(self.dollars[key[1]].abs().clamp(min=1.0))
-        return theta[0] + theta[1] * L[None, :] + (self.X[key][idx] @ theta[2:])[:, None]
+        """The log-odds that a holder reports, for records idx and every band [records, bands]: a + c1 x ln|d| + the
+        shifts, plus the loss shift (the last parameter) on the loss bands of an item with losses."""
+        d = self.dollars[key[1]]
+        L = torch.log(d.abs().clamp(min=1.0))
+        nx = self.X[key].shape[1]
+        lo = theta[0] + theta[1] * L[None, :] + (self.X[key][idx] @ theta[2:2 + nx])[:, None]
+        if self.loss_term[key]:
+            lo = lo + theta[2 + nx] * (d < 0).double()[None, :]
+        return lo
 
     def answer_chance(self, key, theta, k, rep, idx):
         """The log of g for records idx: the chance that a unit with each band gives the record's answer rep
@@ -252,18 +276,24 @@ class ReportingForms:
         g_amt = torch.where(is0[None, :], none, g_amt)
         return torch.where((rep == 0)[:, None], g_zero, g_amt)
 
-    def default_start(self, key):
-        """The parameters every form starts from at its first fit: half of holders report at $100, no shifts."""
-        return torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key]), dtype=torch.float64,
-                            device=self.device)
+    def default_start(self, key, loss_shift=0.0):
+        """The parameters every form starts from at its first fit: half of holders report at $100, no shifts, and on
+        an item with losses the loss shift at loss_shift (0: losses reported as gains of the same size)."""
+        return torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key])
+                            + ([loss_shift] if self.loss_term[key] else []), dtype=torch.float64, device=self.device)
 
     def fit(self, key, act, f, epoch):
         """Fits the form's parameters for a row by maximum likelihood: the weighted sum over the records act of
         log(sum over bands of f x g). f is the tax side given z0 [records act, bands]. With k fit, k is chosen over a
         grid (steps of 0.05, then 0.01 within 0.04 of the best), with term 1 fit for each k.
-        Each fit is run twice, on the same tax side and records: from the previous pass's parameters (the warm start)
-        and from the default start, and the one with the higher likelihood is kept (a tie keeps the warm start). A
-        warm start alone can stay where an earlier pass left it; the default start alone is sometimes worse."""
+        Each fit is run from several starts, on the same tax side and records: from the previous pass's parameters
+        (the warm start), from the default start, and on an item with losses also from the default start with the loss
+        shift at -5 (loss holders report rarely). The one with the highest likelihood is kept; a tie keeps the earlier
+        start in that order, so the warm start first. A warm start alone can stay where an earlier pass left it; the
+        default start alone is sometimes worse. The third start is needed because a fit can stop where every holder
+        reports: there the chance of reporting is 1 whatever the loss shift is, so the loss shift has no slope and a
+        start at 0 cannot move it (SCF rents, 18 November 2026: explore/2026-11-17/reporting_form_real/RESULTS_LOSSES.md,
+        section 5)."""
         rep, w = self.rep[key][act], self.weight[key[0]][act]
         logf = torch.log(f.clamp(min=1e-300))
 
@@ -291,17 +321,22 @@ class ReportingForms:
                 return (th.detach(), out) if math.isfinite(out) else (theta0, -math.inf)
 
         def run_both(k):
-            """The fit from the warm start and from the default start; the better one, both likelihoods, and which
+            """The fit from each start; the best one, the likelihood from each start ({start: likelihood}), and which
             start was kept."""
-            th_w, ll_w = run(k, self.theta[key])
-            th_d, ll_d = run(k, self.default_start(key))
-            if ll_d > ll_w:
-                return th_d, ll_d, ll_w, ll_d, 'default'
-            return th_w, ll_w, ll_w, ll_d, 'warm'
+            starts = [('warm', self.theta[key]), ('default', self.default_start(key))]
+            if self.loss_term[key]:
+                starts.append(('default, loss shift -5', self.default_start(key, LOSS_START)))
+            best_, lls = None, {}
+            for name, th0 in starts:
+                th_, ll_ = run(k, th0)
+                lls[name] = ll_
+                if best_ is None or ll_ > best_[1]:
+                    best_ = (th_, ll_, name)
+            return best_[0], best_[1], lls, best_[2]
 
         k0, fit_k = TR.form_scale(ROW[key])
         if not fit_k:
-            th, ll, ll_warm, ll_default, kept = run_both(k0)
+            th, ll, lls, kept = run_both(k0)
             n_tried = 1
         else:
             best, tried = None, {}
@@ -311,24 +346,31 @@ class ReportingForms:
                     kk = float(kk)
                     if kk in tried:
                         continue
-                    th_k, ll_k, llw_k, lld_k, kept_k = run_both(kk)
+                    th_k, ll_k, lls_k, kept_k = run_both(kk)
                     tried[kk] = ll_k
                     if best is None or ll_k > best[2]:
-                        best = (kk, th_k, ll_k, llw_k, lld_k, kept_k)
-            k0, th, ll, ll_warm, ll_default, kept = best
+                        best = (kk, th_k, ll_k, lls_k, kept_k)
+            k0, th, ll, lls, kept = best
             assert math.isfinite(ll), f'{key}: no dollar factor between 0.5 and 1.5 can give every answer'
             n_tried = len(tried)
         assert math.isfinite(ll), f'{key}: the fit gives some answer a chance of zero'
         self.theta[key], self.k[key] = th, k0
+        nx = self.X[key].shape[1]
+        delta = float(th[2 + nx]) if self.loss_term[key] else float('nan')
+        logistic = lambda x: 100 / (1 + float(np.exp(np.clip(-x, -700, 700))))
         row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll,
-               'log-likelihood per unit, warm start': ll_warm, 'log-likelihood per unit, default start': ll_default,
+               'log-likelihood per unit, warm start': lls['warm'], 'log-likelihood per unit, default start': lls['default'],
+               'log-likelihood per unit, default start with loss shift -5': lls.get('default, loss shift -5', float('nan')),
                'start kept': kept, 'k': k0,
                'k values tried': n_tried, 'a': float(th[0]), 'c1': float(th[1]),
                'half report at ($)': float(np.exp(np.clip(-float(th[0]) / float(th[1]), -700, 700))) if th[1] > 0
                else float('nan'),
-               **{f'reports at ${x:,} (%)': 100 / (1 + float(np.exp(np.clip(-(float(th[0]) + float(th[1]) * math.log(x)), -700, 700))))
+               **{f'reports at ${x:,} (%)': logistic(float(th[0]) + float(th[1]) * math.log(x))
                   for x in (50, 500, 5000, 50000)},
-               **{n: float(x) for n, x in zip(self.shifts[key], th[2:])}}
+               'loss shift': delta,
+               'reports at a $5,000 loss (%)': logistic(float(th[0]) + float(th[1]) * math.log(5000) + delta)
+               if self.loss_term[key] else float('nan'),
+               **{n: float(x) for n, x in zip(self.shifts[key], th[2:2 + nx])}}
         self.fit_log.append(row)
         return row
 
@@ -337,13 +379,14 @@ class ReportingForms:
     def puf_rows(self, keys, shown):
         """Records as the PUF would see them: the PUF label and year, the slots in shown (a mask over the predicted
         slots) shown with the values in keys [records, predicted], every other PUF slot hidden, slots the PUF lacks
-        absent. One copy of each record for each AGI group, with the label set to the group."""
+        absent. A shown slot whose value is missing on a record (-1: an answer the survey withheld) is hidden on that
+        record. One copy of each record for each AGI group, with the label set to the group."""
         n = len(keys)
         pres = self.present['puf']
         v = torch.zeros(n, C + len(P), dtype=torch.long, device=self.device)
         v[:, 0], v[:, 1] = M.SOURCES.index('puf'), M.YEARS.index(common.PUF_YEAR)
         v[:, C:] = torch.where(pres[None, :], keys.clamp(min=0), torch.full_like(keys, -1))
-        hid = (pres & ~shown)[None, :].expand(n, -1).clone()
+        hid = (pres & ~shown)[None, :] | (pres & shown)[None, :] & (keys < 0)
         hid[:, self.j_label] = False
         v, hid = v.repeat_interleave(N_GROUPS, 0), hid.repeat_interleave(N_GROUPS, 0)
         v[:, C + self.j_label] = torch.arange(N_GROUPS, device=self.device).repeat(n)
@@ -352,8 +395,8 @@ class ReportingForms:
     @torch.no_grad()
     def puf_call(self, keys, shown, read, full=(), net=None):
         """Runs the network under the PUF label for each record and AGI group. For each slot in read, the log of the
-        chance of the record's own value [records, groups]; for each slot in full, the logs of the chances of every
-        value [records, groups, values]."""
+        chance of the record's own value [records, groups], 0 where the value is missing (no information); for each
+        slot in full, the logs of the chances of every value [records, groups, values]."""
         n = len(keys)
         out = {j: [] for j in read}
         out_full = {j: [] for j in full}
@@ -365,7 +408,8 @@ class ReportingForms:
             m = len(kk)
             for j in read:
                 val = kk[:, j].clamp(min=0).repeat_interleave(N_GROUPS)
-                out[j].append(lp(j).gather(1, val[:, None]).squeeze(1).double().view(m, N_GROUPS))
+                r = lp(j).gather(1, val[:, None]).squeeze(1).double().view(m, N_GROUPS)
+                out[j].append(torch.where((kk[:, j] < 0)[:, None], torch.zeros_like(r), r))
             for j in full:
                 out_full[j].append(lp(j)[:, :M.N_CHOICES[P[j]]].double().view(m, N_GROUPS, -1))
         return {j: torch.cat(x) for j, x in out.items()}, {j: torch.cat(x) for j, x in out_full.items()}
@@ -406,8 +450,8 @@ class ReportingForms:
 
     def cps_rows(self, keys, years, shown, filer_shown):
         """Records as the CPS would see them at the CPS years given (indices into YEARS): the slots in shown shown with
-        the values in keys, the filing flag shown as 0 if filer_shown (else hidden), every other CPS slot hidden, slots
-        the CPS lacks absent."""
+        the values in keys (hidden on a record where the value is missing), the filing flag shown as 0 if filer_shown
+        (else hidden), every other CPS slot hidden, slots the CPS lacks absent."""
         n = len(keys)
         pres = self.present[CPS]
         v = torch.zeros(n, C + len(P), dtype=torch.long, device=self.device)
@@ -416,13 +460,14 @@ class ReportingForms:
         v[:, C + self.j_filer] = 0
         sh = shown.clone()
         sh[self.j_filer] = filer_shown
-        hid = (pres & ~sh)[None, :].expand(n, -1).clone()
+        hid = (pres & ~sh)[None, :] | (pres & sh)[None, :] & (keys < 0)
         return M.share_presence(v, hid)
 
     @torch.no_grad()
     def cps_call(self, keys, years, shown, filer_shown, read, full=(), net=None):
         """Runs the network under the CPS label. For each slot in read, the log of the chance of the record's own value
-        (for the filing flag, of 0) [records]; for each slot in full, the logs of the chances of every value."""
+        (for the filing flag, of 0) [records], 0 where the value is missing; for each slot in full, the logs of the
+        chances of every value."""
         out = {j: [] for j in read}
         out_full = {j: [] for j in full}
         for a in range(0, len(keys), self.cps_chunk):
@@ -431,7 +476,8 @@ class ReportingForms:
             lp = M.log_probs_as(self.tax_model if net is None else net, v, hid, CPS)
             for j in read:
                 val = torch.zeros(len(kk), dtype=torch.long, device=self.device) if j == self.j_filer else kk[:, j].clamp(min=0)
-                out[j].append(lp(j).gather(1, val[:, None]).squeeze(1).double())
+                r = lp(j).gather(1, val[:, None]).squeeze(1).double()
+                out[j].append(r if j == self.j_filer else torch.where(kk[:, j] < 0, torch.zeros_like(r), r))
             for j in full:
                 out_full[j].append(lp(j)[:, :M.N_CHOICES[P[j]]].double())
         return {j: torch.cat(x) for j, x in out.items()}, {j: torch.cat(x) for j, x in out_full.items()}
@@ -440,7 +486,7 @@ class ReportingForms:
         """The non-filers' side for records with values keys at CPS years: each item's distribution given z0, the
         filing flag 0 and the slots in given, and the log of P_CPS(z0, given | not filing). A slot the CPS does not
         measure is zero for every non-filer: an item's distribution is all at zero, and a given amount other than zero
-        has chance zero."""
+        has chance zero. A given amount that is missing on a record (withheld by the survey) says nothing."""
         n = len(keys)
         logp = torch.zeros(n, dtype=torch.float64, device=self.device)
         shown = torch.zeros(len(P), dtype=torch.bool, device=self.device)
@@ -459,7 +505,7 @@ class ReportingForms:
                 shown = shown.clone()
                 shown[j] = True
             else:
-                logp = logp + torch.where(keys[:, j] == 0, 0.0, -math.inf).double()
+                logp = logp + torch.where(keys[:, j] <= 0, 0.0, -math.inf).double()
         on = [v for v in items if CPS in M.PRESENT_ON[v]]
         _, full = self.cps_call(keys, years, shown, True, [], [self.slot[v] for v in on], net=net)
         out = {}
@@ -612,10 +658,10 @@ class ReportingForms:
     # ---- Each pass ----
 
     def active(self, key):
-        """The records drawn and fitted for a row this pass: those in a year with the form, and on the CPS only those
-        whose filing flag is 1 this pass."""
+        """The records drawn and fitted for a row this pass: those in a year with the form whose answer is known (not
+        withheld), and on the CPS only those whose filing flag is 1 this pass."""
         s = key[0]
-        act = self.form_year[key]
+        act = self.form_year[key] & self.known[key]
         if s == CPS:
             act = act & (self.tr['values'][self.recs[s], C + self.j_filer] == 1)
         return act
@@ -667,6 +713,8 @@ class ReportingForms:
         pd.DataFrame(self.side_log).to_csv(os.path.join(common.MODEL, 'tax_side_log.csv'), index=False)
         common.say(f'  pass {epoch} forms: ' + ' | '.join(
             f"{r['survey']} {r['item']} half report at ${r['half report at ($)']:,.0f}, c1 {r['c1']:.3f}"
+            + (f", loss shift {r['loss shift']:.2f} ({r['start kept']})" if math.isfinite(r['loss shift'])
+               else f" ({r['start kept']})")
             for r in self.fit_log[-len(KEYS):]) + ' || draws: ' + ' | '.join(
             f"{r['survey']} {r['item']} {r['zero-reporters drawn holding (%)']:.2f}%" for r in self.log[-len(KEYS):]))
         torch.backends.cuda.matmul.allow_tf32 = tf32
