@@ -199,6 +199,8 @@ class ReportingForms:
             self.restore_cols[CPS] = torch.tensor([C + j for j in cols], device=device)
             self.reported_cps = tr['values'][self.recs[CPS]][:, self.restore_cols[CPS]].clone()
         self.log, self.fit_log, self.side_log = [], [], []
+        # 6. The answers kept within one survey's forms step (see asked), and the survey's items in order.
+        self.kept, self.kept_items = None, []
         for s in SURVEYS:
             common.say(f'  reporting forms {s}: {len(self.recs[s]):,} training records; '
                        + ', '.join(f'{v} (zero-reporters {int((self.form_year[(s, v)] & (self.rep[(s, v)] == 0)).sum()):,}, '
@@ -429,6 +431,99 @@ class ReportingForms:
     def z0_code(self, keys):
         return (keys[:, self.jz].clamp(min=0) * self.z0_mult).sum(1)
 
+    # ---- Asking the network once for each distinct question, under the PUF's label ----
+    # A call's answer for a record depends only on what the call shows of the record: for each shown slot, its value,
+    # or that the value is missing (an answer the survey withheld: the slot is then hidden on that record, puf_rows).
+    # A slot that is not shown enters as the mask token whatever its value, and a share's presence depends only on
+    # shown values (model.share_presence). So the network is run once for each distinct combination of the shown
+    # slots, each slot taken as its value or as "missing", and every record takes its combination's answer. Example:
+    # on the SCF, the chance of dividends given z0 and taxable interest is asked for every record drawn for another
+    # item, but those records hold far fewer distinct combinations of z0 and interest.
+    # Within one survey's forms step the network does not change, and the draws go through the items in order. The
+    # question "the next item given z0 and the first k items" is therefore asked again, with the same values for the
+    # records that have not changed, by every later item's draw. Its answers are kept (self.kept) for the rest of the
+    # survey and only combinations not yet asked are run.
+    # The answers are the same numbers, to the last digit, as running every record: on the GPU a record's answer does
+    # not depend on which other records share its call, as long as the call is not small. A small call can take a
+    # different route through the card's arithmetic (checked 19 November 2026, explore/2026-11-19/forms_speed: on a
+    # B200, calls of 1, 3 or 6 records; on an H200, calls of up to 12 and of 132-192 records, among others). So every
+    # call here is padded to a full chunk (see run, below). The non-filers' calls under the CPS's label are not split
+    # this way (see nonfiler_side).
+
+    def kept_slots(self, cols):
+        """The slots whose answers are kept for a question that shows the columns cols, or None if the answers are not
+        kept. Kept: a question that shows z0 in full and then the survey's first items in order (every later draw asks
+        it again), and step 1's questions that show part of z0 (no draw asks these again; they are a few
+        combinations). For each, every slot a later question of the same kind may read."""
+        items = [self.slot[v] for v in self.kept_items]
+        z = len([j for j in cols if j in self.jz])
+        if cols[:z] != self.jz[:z] or (z < len(self.jz) and len(cols) > z):
+            return None
+        if z < len(self.jz):
+            return self.jz[z:]
+        k = len(cols) - z
+        if cols[z:] != items[:k]:
+            return None
+        return items[k:]
+
+    def asked(self, keys, cols, slots, net=None):
+        """The network's log-chances, under the PUF's label, of every value of each slot in slots, with the columns
+        cols of keys shown (a missing value, below zero, hidden on its record as puf_rows does). Runs the network once
+        for each distinct combination of the shown columns. Returns {slot: [distinct, groups, values]} and each
+        record's index among the distinct combinations."""
+        # 1. The distinct combinations of the shown columns as the network sees them: each value, or -1 for a missing
+        #    one (every value below zero is hidden alike). A missing value is kept apart from a zero, which is shown.
+        sub = keys[:, cols].clamp(min=-1)
+        if sub.shape[1] == 0:
+            sub = torch.zeros(len(keys), 1, dtype=torch.long, device=self.device)
+        u, inv = torch.unique(sub, dim=0, return_inverse=True)
+        uk = torch.zeros(len(u), len(P), dtype=torch.long, device=self.device)
+        if cols:
+            uk[:, cols] = u
+        shown = torch.zeros(len(P), dtype=torch.bool, device=self.device)
+        shown[cols] = True
+        step = max(1, self.chunk // N_GROUPS)
+
+        def run(rows, sl):
+            # Every call holds a full chunk of records, as the old code's calls but its last did: the combinations are
+            # padded with copies of the first to a whole number of chunks, and the copies' answers are dropped. (On an
+            # H200 card a call of a few hundred records or fewer can take a different route through the card's
+            # arithmetic than a full one.)
+            n = len(rows)
+            rows = torch.cat([rows, rows[:1].expand(-(-n // step) * step - n)])
+            return {j: x[:n] for j, x in self.puf_call(uk[rows], shown, [], sl, net=net)[1].items()}
+
+        # 2. A question no later draw asks again is run on its distinct combinations alone.
+        keep = self.kept_slots(cols) if (self.kept is not None and net is None) else None
+        if keep is None:
+            return run(torch.arange(len(u), device=self.device), list(slots)), inv
+        assert set(slots) <= set(keep), f'{slots}: not among the kept slots {keep}'
+        # 3. Otherwise the combinations already asked keep their answers and only the new ones are run. old_u holds
+        #    the combinations asked so far, old_out their answers.
+        old_u, old_out = self.kept.get(tuple(cols), (u[:0], {j: None for j in keep}))
+        n_old = len(old_u)
+        both, at = torch.unique(torch.cat([old_u, u]), dim=0, return_inverse=True)
+        seen = torch.zeros(len(both), dtype=torch.bool, device=self.device)
+        seen[at[:n_old]] = True
+        new = (~seen[at[n_old:]]).nonzero().squeeze(1)
+        if len(new):
+            out = run(new, keep)
+            old_out = {j: out[j] if old_out[j] is None else torch.cat([old_out[j], out[j]]) for j in keep}
+            old_u = torch.cat([old_u, u[new]])
+            self.kept[tuple(cols)] = (old_u, old_out)
+        # 4. Each distinct combination's place among those kept.
+        place = torch.empty(len(both), dtype=torch.long, device=self.device)
+        place[at[:n_old]] = torch.arange(n_old, device=self.device)
+        place[at[n_old:][new]] = torch.arange(n_old, n_old + len(new), device=self.device)
+        return {j: old_out[j][place[at[n_old:]]] for j in slots}, inv
+
+    def own_value(self, lp, inv, keys, j):
+        """From asked's answers for slot j [distinct, groups, values]: the log-chance of each record's own value of
+        slot j in each group [records, groups], 0 where the value is missing (no information), as puf_call gives."""
+        val = keys[:, j].clamp(min=0)
+        r = lp[inv[:, None], torch.arange(N_GROUPS, device=self.device)[None, :], val[:, None]]
+        return torch.where((keys[:, j] < 0)[:, None], torch.zeros_like(r), r)
+
     def tax_side(self, keys, given, items, z0_logw=None, net=None):
         """The filers' side for records with values keys [records, predicted]: each item's distribution given z0 and
         the slots in given (in order), mixed over the AGI groups. P(group | z0, given) is proportional to the group's
@@ -436,27 +531,25 @@ class ReportingForms:
         value, one slot at a time. z0_logw, if given, holds the first part for each record. Returns {item: [records,
         bands]}, the log weight of each group given z0 alone [records, groups], and the log of P_PUF(z0, given)
         [records]."""
-        shown = torch.zeros(len(P), dtype=torch.bool, device=self.device)
+        cols = []
         if z0_logw is None:
             logw = self.log_prior[None, :].expand(len(keys), -1).clone()
             for j in self.jz:
-                r, _ = self.puf_call(keys, shown, [j], net=net)
-                logw = logw + r[j]
-                shown = shown.clone()
-                shown[j] = True
+                lp, inv = self.asked(keys, cols, [j], net=net)
+                logw = logw + self.own_value(lp[j], inv, keys, j)
+                cols = cols + [j]
         else:
             logw = z0_logw.clone()
-            shown[self.jz] = True
+            cols = list(self.jz)
         w0 = logw.clone()
         for g in given:
             j = self.slot[g]
-            r, _ = self.puf_call(keys, shown, [j], net=net)
-            logw = logw + r[j]
-            shown = shown.clone()
-            shown[j] = True
-        _, full = self.puf_call(keys, shown, [], [self.slot[v] for v in items], net=net)
+            lp, inv = self.asked(keys, cols, [j], net=net)
+            logw = logw + self.own_value(lp[j], inv, keys, j)
+            cols = cols + [j]
+        full, inv = self.asked(keys, cols, [self.slot[v] for v in items], net=net)
         pg = torch.softmax(logw, 1)
-        return {v: (pg[:, :, None] * full[self.slot[v]].exp()).sum(1) for v in items}, w0, torch.logsumexp(logw, 1)
+        return {v: (pg[:, :, None] * full[self.slot[v]][inv].exp()).sum(1) for v in items}, w0, torch.logsumexp(logw, 1)
 
     # ---- The tax side: non-filers from the network under the CPS's label, filing flag 0 ----
 
@@ -494,21 +587,27 @@ class ReportingForms:
                 out_full[j].append(lp(j)[:, :M.N_CHOICES[P[j]]].double())
         return {j: torch.cat(x) for j, x in out.items()}, {j: torch.cat(x) for j, x in out_full.items()}
 
-    def nonfiler_side(self, keys, years, given, items, net=None):
+    def nonfiler_side(self, keys, years, given, items, net=None, z0_logq=None):
         """The non-filers' side for records with values keys at CPS years: each item's distribution given z0, the
         filing flag 0 and the slots in given, and the log of P_CPS(z0, given | not filing). A slot the CPS does not
         measure is zero for every non-filer: an item's distribution is all at zero, and a given amount other than zero
-        has chance zero. A given amount that is missing on a record (withheld by the survey) says nothing."""
+        has chance zero. A given amount that is missing on a record (withheld by the survey) says nothing. z0_logq, if
+        given, holds the first part (the chances of z0 and of the filing flag 0) for each record: step 1 computes it
+        once for each CPS year and z0, and the draws reuse it."""
         n = len(keys)
-        logp = torch.zeros(n, dtype=torch.float64, device=self.device)
         shown = torch.zeros(len(P), dtype=torch.bool, device=self.device)
-        for j in self.jz:
-            r, _ = self.cps_call(keys, years, shown, False, [j], net=net)
-            logp = logp + r[j]
-            shown = shown.clone()
-            shown[j] = True
-        r, _ = self.cps_call(keys, years, shown, False, [self.j_filer], net=net)
-        logp = logp + r[self.j_filer]
+        if z0_logq is None:
+            logp = torch.zeros(n, dtype=torch.float64, device=self.device)
+            for j in self.jz:
+                r, _ = self.cps_call(keys, years, shown, False, [j], net=net)
+                logp = logp + r[j]
+                shown = shown.clone()
+                shown[j] = True
+            r, _ = self.cps_call(keys, years, shown, False, [self.j_filer], net=net)
+            logp = logp + r[self.j_filer]
+        else:
+            logp = z0_logq.clone()
+            shown[self.jz] = True
         for g in given:
             j = self.slot[g]
             if CPS in M.PRESENT_ON[g]:
@@ -518,8 +617,10 @@ class ReportingForms:
                 shown[j] = True
             else:
                 logp = logp + torch.where(keys[:, j] <= 0, 0.0, -math.inf).double()
+        # The items' distributions; the network is not run when none of the items is on the CPS (its answer would not
+        # be used: a non-filer holds none of such an item).
         on = [v for v in items if CPS in M.PRESENT_ON[v]]
-        _, full = self.cps_call(keys, years, shown, True, [], [self.slot[v] for v in on], net=net)
+        full = self.cps_call(keys, years, shown, True, [], [self.slot[v] for v in on], net=net)[1] if on else {}
         out = {}
         for v in items:
             if v in on:
@@ -541,11 +642,13 @@ class ReportingForms:
             out[yi] = float(r[self.j_filer][0])
         return out
 
-    def tax_side_mixed(self, s, vals, rows, given, items, zcodes=None, z0_logw=None, net=None, lnf0=None):
+    def tax_side_mixed(self, s, vals, rows, given, items, zcodes=None, z0_logw=None, net=None, lnf0=None, nf_z0=None):
         """The tax side for records rows (positions among survey s's records) with values vals: filers only on the CPS;
         elsewhere filers and non-filers mixed in proportion to the tax data's expected units of each kind like the
         record. Returns {item: [records, bands]}, the filers' share [records], and for z0 alone (given empty) the
-        distinct z0, their codes and their log weights by group."""
+        distinct z0 and their log weights by group, and the non-filers' first part (see nonfiler_side) by CPS year and
+        z0, as codes and logs. The draws pass these back as z0_logw (with zcodes, the codes of the distinct z0) and
+        nf_z0."""
         cols = self.jz + [self.slot[g] for g in given]
         keys, inv = self.unique_keys(vals, cols)
         if z0_logw is None:
@@ -556,21 +659,32 @@ class ReportingForms:
             fp, w0, logp = self.tax_side(keys, given, items, z0_logw[zi])
         if s == CPS:
             return {v: x[inv] for v, x in fp.items()}, torch.ones(len(vals), dtype=torch.float64, device=self.device), \
-                (keys, w0)
-        # The non-filers' side, once for each distinct CPS year, z0 and given amounts.
+                (keys, w0, None)
+        # The non-filers' side, once for each distinct CPS year, z0 and given amounts. Its first part (z0 and the
+        # filing flag) depends only on the CPS year and z0: step 1 computes it, the draws look it up.
         cy = self.cps_year[s][rows]
         sub = torch.cat([cy[:, None], vals[:, [C + j for j in cols]]], 1)
         u, inv2 = torch.unique(sub, dim=0, return_inverse=True)
         k2 = torch.zeros(len(u), len(P), dtype=torch.long, device=self.device)
         k2[:, cols] = u[:, 1:]
-        fn, logq = self.nonfiler_side(k2, u[:, 0], given, items, net=net)
+        code2 = u[:, 0] * self.z0_mult[0] * M.N_CHOICES['married'] + self.z0_code(k2)
+        if nf_z0 is None:
+            fn, logq = self.nonfiler_side(k2, u[:, 0], given, items, net=net)
+            nf = (code2, logq) if not given else None
+            if nf is not None:
+                assert bool((code2[1:] > code2[:-1]).all()), 'the CPS years and z0 are not in the order of their codes'
+        else:
+            ci = torch.searchsorted(nf_z0[0], code2)
+            assert bool((nf_z0[0][ci] == code2).all()), 'a CPS year and z0 not among the survey\'s'
+            fn, logq = self.nonfiler_side(k2, u[:, 0], given, items, net=net, z0_logq=nf_z0[1][ci])
+            nf = None
         lnf0 = self.lnf0 if lnf0 is None else lnf0
         lnf = torch.tensor([lnf0[int(y)] for y in u[:, 0].tolist()], dtype=torch.float64, device=self.device)
         a = self.log_f[s][rows] + logp[inv]
         b = self.log_n[s][rows] + (logq - lnf)[inv2]
         share = torch.sigmoid(a - b)
         f = {v: share[:, None] * fp[v][inv] + (1 - share)[:, None] * fn[v][inv2] for v in items}
-        return f, share, (keys, w0)
+        return f, share, (keys, w0, nf)
 
     def unique_keys(self, vals, cols):
         """The distinct rows of vals on the given predicted columns: a [distinct, predicted] tensor holding only those
@@ -696,8 +810,10 @@ class ReportingForms:
                 self.tr['values'][ii[:, None], self.restore_cols[s][None, :]] = self.reported_cps[nf]
             vals = self.tr['values'][self.recs[s]]
             rows = torch.arange(len(vals), device=self.device)
+            # The network's answers kept for this survey's later questions (see asked).
+            self.kept, self.kept_items = {}, items
             # 1. The tax side given z0 only.
-            fz, share_z, (zkeys, z0_logw) = self.tax_side_mixed(s, vals, rows, [], items)
+            fz, share_z, (zkeys, z0_logw, nf_z0) = self.tax_side_mixed(s, vals, rows, [], items)
             fz_trained, _, _ = self.tax_side_mixed(s, vals, rows, [], items, net=self.model,
                                                    lnf0=self.log_not_filing(net=self.model))   # for the log only
             zcodes = self.z0_code(zkeys)
@@ -719,7 +835,8 @@ class ReportingForms:
                     self.fit(key, act.nonzero().squeeze(1), fz[v][act], epoch)
             # 3. The draws, items in turn, each given z0 and the current amounts of the others.
             for key in keys_s:
-                self.draw_item(key, items, epoch, last, zcodes, z0_logw, fz[key[1]])
+                self.draw_item(key, items, epoch, last, zcodes, z0_logw, nf_z0, fz[key[1]])
+            self.kept, self.kept_items = None, []
         pd.DataFrame(self.log).to_csv(os.path.join(common.MODEL, 'fill_log.csv'), index=False)
         pd.DataFrame(self.fit_log).to_csv(os.path.join(common.MODEL, 'form_fits.csv'), index=False)
         pd.DataFrame(self.side_log).to_csv(os.path.join(common.MODEL, 'tax_side_log.csv'), index=False)
@@ -732,7 +849,7 @@ class ReportingForms:
         torch.backends.cuda.matmul.allow_tf32 = tf32
         self.model.train()
 
-    def draw_item(self, key, items, epoch, last, zcodes, z0_logw, fz):
+    def draw_item(self, key, items, epoch, last, zcodes, z0_logw, nf_z0, fz):
         """Draws the item's amount for every active record whose amount is uncertain: the zero-reporters, and with
         term 2 every reporter. Writes the draws into the training values, recomputes the totals that have the item as
         a part, and adds the item's line to the log. fz is the tax side given z0 alone, used only in the log."""
@@ -743,7 +860,7 @@ class ReportingForms:
         ii = self.recs[s][R]
         others = [u for u in items if u != v]
         # f: the tax side given z0 and the other items' current amounts.
-        f, share, _ = self.tax_side_mixed(s, self.tr['values'][ii], R, others, [v], zcodes, z0_logw)
+        f, share, _ = self.tax_side_mixed(s, self.tr['values'][ii], R, others, [v], zcodes, z0_logw, nf_z0=nf_z0)
         fv = f[v]
         # g: the fitted form applied to each record's answer; W: the survey-only items, under the survey's label.
         logg = self.answer_chance(key, self.theta[key], self.k[key], rep[R], R)
