@@ -1280,3 +1280,13 @@ long-term near SOI, short-term $4.8 trillion in 2023 from one rebuilt top return
 962); Table 1.4A's loss totals as targets 2015-2023 (run 3: every total and count on SOI, reweighting cost within 1% of
 run 2). PSL's Tax-Calculator, taxdata and TMD use the two fields as lines 7 and 15. Run 3 (networks retrained in run 2)
 installed. Notes: `experiments/issue33_2026-11-12/NOTES.md`; runs: `explore/2026-11-12/issue33/STATUS.md`.
+
+**19-20 November: the SCF's capital gains as this year's net (branch `rebuild-scf-gains-this-year`; not merged).**
+John judged the gap between the SCF's capital gains answers and Schedule D line 16 with carryovers a definition
+problem. The investigation (`explore/2026-11-19/scf_capital_gains_concept/RESULTS.md`) found this year's net, before the
+limit and without carryovers, fits the answers better (2018: 2.82% of units with a loss against 5.05%; the SCF 1.11%).
+The branch keeps each PUF record's two carryovers as PUF-only items, computes this year's net from the parts, and
+stores the SCF's answer in that slot; the file's capital gains and everything the calculator and the targets read are
+unchanged. The checks before training found two open questions for John: the carryovers' own growth line makes the
+net wrong outside 2015, and generation's computed band does not let a carryover cancel its loss
+(`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`).
