@@ -64,24 +64,43 @@ def calibration_factor(raw, weight, actual_total):
     return actual_total / total
 
 
-# ---- The heirs option (John's decision of 20 November 2026) ----
-# The estate tax borne by the people who receive the estates, not by the people expected to leave them.
-# 1. Each inheritance received this year implies an estate of the inheritance x HEIRS_PER_ESTATE.
-# 2. The tax on that estate is the top rate x (estate - the exemption), floored at zero.
-# 3. The heir bears the tax / HEIRS_PER_ESTATE.
-# 4. One factor (calibration_factor) scales every unit so the total equals the actual estate tax of the year.
-# So the heir's raw tax is the top rate x (inheritance - exemption / HEIRS_PER_ESTATE), floored at zero.
-#
-# The file carries each unit's inheritances received this year as one total (the SCF's up to three inheritances,
-# summed). The rule is applied to that total as if it were one inheritance.
+# ---- The heirs option (John's decision of 20 November 2026, corrected the same day) ----
+# The estate tax borne by the people who receive estates, by a ranking rule. No exemption formula and no scaling:
+# 1. Rank the units by the inheritances they received this year, largest first.
+# 2. Take the largest until their weighted count equals the number of taxable estate tax returns of the year x
+#    HEIRS_PER_ESTATE heirs per estate. Units tied at the cut-off amount are all included with the same fraction of
+#    their weight, so the count is met exactly and tied units are treated alike.
+# 3. Divide the actual estate tax of the year among the units taken, in proportion to their inheritance.
+# The file carries each unit's inheritances received this year as one total (the SCF's up to three, summed); the
+# ranking is on that total.
 HEIRS_PER_ESTATE = 2.8
+# Taxable estate tax returns for decedents who died in the year: 2,129 for 2019 (IRS SOI, estate tax year-of-death
+# table 1, 2019, returns filed 2019-2021), the same table as the $14.6 billion of net estate tax.
+TAXABLE_ESTATES = {2019: 2129}
 
 
-def raw_heirs_estate_tax(df, year):
-    """Each record's estate tax borne as an heir this year, before the calibration factor, per tax unit."""
-    law = LAW[year]
+def heirs_included(df, year):
+    """Each record's fraction included among the heirs who bear the tax (1 above the cut-off amount, a common
+    fraction at it, 0 below), and the cut-off amount."""
     h = df['inheritance'].to_numpy(float)
+    w = df['weight'].to_numpy(float)
     assert np.isfinite(h).all() and (h >= 0).all(), 'inheritance missing or negative on a record'
-    estate = HEIRS_PER_ESTATE * h
-    tax_on_estate = law['top_rate'] * np.maximum(estate - law['exemption'], 0.0)
-    return tax_on_estate / HEIRS_PER_ESTATE
+    target = TAXABLE_ESTATES[year] * HEIRS_PER_ESTATE
+    values = np.unique(h[h > 0])[::-1]
+    count_above = 0.0
+    for v in values:
+        at = w[h == v].sum()
+        if count_above + at >= target:
+            frac_at = (target - count_above) / at
+            return np.where(h > v, 1.0, np.where(h == v, frac_at, 0.0)), v
+        count_above += at
+    raise AssertionError('fewer units with an inheritance than the heirs to be taxed')
+
+
+def heirs_estate_tax(df, year, actual_total):
+    """Each record's estate tax borne as an heir this year, per tax unit: the actual total divided among the
+    included heirs in proportion to their inheritance."""
+    h = df['inheritance'].to_numpy(float)
+    w = df['weight'].to_numpy(float)
+    inc, _ = heirs_included(df, year)
+    return actual_total * inc * h / float((w * inc * h).sum())
