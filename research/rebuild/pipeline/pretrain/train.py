@@ -288,6 +288,12 @@ def main():
                    + f'  {row["seconds"]:.1f}s (forms {t_refit:.1f}s, batches {t_batches:.1f}s)  peak {row["peak_gpu_gb"]:.2f} GB')
         if epoch == 1 or epoch % T['log_every_passes'] == 0 or epoch == T['passes']:
             log_variables(model, te, logged, var_log, epoch, device)
+        # A copy of the network and of its averaged copy every log_every_passes passes before the last, so that the
+        # reporting forms can be checked part way through training (model_pass<n>.pt, model_tax_side_pass<n>.pt).
+        # Saving reads the weights only; it changes no draw and no weight.
+        if epoch % T['log_every_passes'] == 0 and epoch < T['passes']:
+            M.save_model(model, os.path.join(common.MODEL, f'model_pass{epoch}.pt'))
+            M.save_model(tax_model, os.path.join(common.MODEL, f'model_tax_side_pass{epoch}.pt'))
 
     # 5. Save the network and a record of the run (settings, seed, timing).
     pd.DataFrame(log).to_csv(os.path.join(common.MODEL, 'train_log.csv'), index=False)
