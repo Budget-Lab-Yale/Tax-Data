@@ -2362,6 +2362,7 @@
      "corporate_owner_shares": "financial_accounts",
      "corporate_tax_incidence": "as_wages_and_capital",
      "corporate_tax_capital_split": "owner_shares_bond_9pct",
+     "corporate_tax_household_equity": "as_dividends_and_gains",
      "tax_exempt_partners": "none",
      "top_tail_forbes": "bsyz_overlay",
      "nonprofit_and_small_items": "mixed",
@@ -2391,6 +2392,7 @@
      "corporate_owner_shares": "psz_equal_yield",
      "corporate_tax_incidence": "psz_shareholders",
      "corporate_tax_capital_split": "owner_shares_bond_9pct",
+     "corporate_tax_household_equity": "as_dividends_and_gains",
      "tax_exempt_partners": "none",
      "top_tail_forbes": "psz_forbes_wealth",
      "nonprofit_and_small_items": "psz_in_proportion_to_income",
@@ -2420,6 +2422,7 @@
      "corporate_owner_shares": "as_workbook",
      "corporate_tax_incidence": "as_wages_and_capital",
      "corporate_tax_capital_split": "as_asset_shares",
+     "corporate_tax_household_equity": "as_dividends_and_gains",
      "tax_exempt_partners": "as_ten_percent",
      "top_tail_forbes": "none",
      "nonprofit_and_small_items": "as_transfers_with_sales_taxes",
@@ -2612,6 +2615,18 @@
      "psz": "owner_shares_bond_9pct",
      "as": "as_asset_shares",
      "ours": "owner_shares_bond_9pct",
+     "note": "Has no effect when corporate_tax_incidence is psz_shareholders."
+    },
+    "corporate_tax_household_equity": {
+     "inventory_row": "12",
+     "description": "Under AS's incidence, who receives the household equity part of the capital three quarters of the corporate tax.",
+     "values": {
+      "as_dividends_and_gains": "Ours and AS (2024, p. 2197; appendix pp. 14-15): three quarters by dividends, one quarter by realized gains on Schedule D and Form 4797 (the record shares of retained_earnings_owners = as_dividends_and_gains).",
+      "holdings": "In proportion to holdings in the file (stocks and stock funds, 60% of trusts, the C corporation share of business equity): the record shares of retained_earnings_owners = holdings. John's wealth version of 20 November 2026."
+     },
+     "psz": "as_dividends_and_gains",
+     "as": "as_dividends_and_gains",
+     "ours": "as_dividends_and_gains",
      "note": "Has no effect when corporate_tax_incidence is psz_shareholders."
     },
     "tax_exempt_partners": {

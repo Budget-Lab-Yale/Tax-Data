@@ -808,7 +808,8 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R, state):
     3. The corporate tax, switch corporate_tax_incidence.
        - as_wages_and_capital (ours, decision 6; AS 2024 page 2197): a quarter by wages; three quarters among
          household equity, household bonds (by taxable interest), retirement plans, and nonprofits, with the parts
-         of the switch corporate_tax_capital_split; household equity by AS's dividends and gains.
+         of the switch corporate_tax_capital_split; household equity by the switch corporate_tax_household_equity
+         (ours: AS's dividends and gains; or holdings).
        - psz_shareholders (PSZ update log page 10): all of it with the same record shares as retained earnings
          (tax_on_shareholders; under the overlay the Forbes records keep the overlay's tax)."""
     n = len(w)
@@ -871,7 +872,9 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R, state):
     amount, apart = forbes_amounts(df, w, sw, fo, base, cc, parts['equity'] * capital, 'corp_tax')
     equity = parts['equity'] * capital - float((w * amount).sum())
     assert equity > 0, 'corporate tax: the Forbes records take more than the household equity part'
-    col = col + equity * household_equity_shares(df, w, 'as_dividends_and_gains', cc, apart) + amount
+    of_household_equity = equity * household_equity_shares(df, w, sw['corporate_tax_household_equity'], cc, apart) + amount
+    add_piece(state, 'corporate tax, household equity part', of_household_equity)
+    col = col + of_household_equity
     out['corp_tax'] = col
     np_dollars['corp_tax'] = parts['nonprofit'] * capital
     return out, np_dollars
