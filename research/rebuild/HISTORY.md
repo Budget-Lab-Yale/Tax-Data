@@ -1287,6 +1287,8 @@ problem. The investigation (`explore/2026-11-19/scf_capital_gains_concept/RESULT
 limit and without carryovers, fits the answers better (2018: 2.82% of units with a loss against 5.05%; the SCF 1.11%).
 The branch keeps each PUF record's two carryovers as PUF-only items, computes this year's net from the parts, and
 stores the SCF's answer in that slot; the file's capital gains and everything the calculator and the targets read are
-unchanged. The checks before training found two open questions for John: the carryovers' own growth line makes the
-net wrong outside 2015, and generation's computed band does not let a carryover cancel its loss
-(`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`).
+unchanged. The checks before training found that the carryovers, grown by Table 1.4A's own carryover lines, no
+longer cancelled the losses holding them outside 2015 (2.1 million filers with a spurious this-year loss in 2018); they
+now grow with their loss's factor, and the tax data's net matches the investigation's in every SCF year. Open for
+John: generation computes the net from part bands, where a carryover rarely cancels its loss
+(`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`, `RESULTS_PASS20.md`).

@@ -129,9 +129,33 @@ record's AGI is still the PUF's.
 
 Losses before the limit grow with their own line, not with gains: from the PUF year to each year through 2023 with
 Table 1.4A's net short-term or long-term loss per return with one (growth series `soi 1.4A`), and after 2023 with
-CBO's capital gains per return, which keeps 2023's ratio of losses to gains. The two carryovers grow the same way with
-their own lines: Table 1.4A's short-term or long-term loss carryover per return with one through 2023, CBO's capital
-gains per return after. Gains grow as before. Each past year
+CBO's capital gains per return, which keeps 2023's ratio of losses to gains. Gains grow as before.
+
+The two carryovers grow with the factor of the loss that holds them: `kg_st_carryover` with `kg_st`'s loss factor
+(Table 1.4A's net short-term loss per return with one through 2023, CBO's capital gains per return after), and
+`kg_lt_carryover` with `kg_lt`'s. They do not follow Table 1.4A's own carryover lines. A carryover is part of a loss in
+`kg_st` or `kg_lt`, and grown by a different factor it would no longer cancel inside this year's net. Example: a record
+with a $50,000 short-term carryover and nothing else has `kg_st` = -$50,000 and a this-year net of zero. From 2015 to
+2021, net short-term loss per return grew by 1.32 and the carryover per return by 0.93. Grown by those two factors, the
+record would have a this-year loss of $19,700 in 2021. Grown that way, 2.1 million filers whose net is zero in 2015 had
+a this-year loss in 2018, and 4.36% of units held one against 2.82%
+(`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`). Grown with the loss factor, the tax data's this-year net
+matches the investigation's construction in every SCF income year (2018: 2.82% against 2.82% holding a loss, -$87.5
+billion against -$87.4 billion). The carryovers' totals against Table 1.4A's carryover lines (the tax data's filers,
+dependent filers left out; the file holds the number of returns with a carryover at 2015's share):
+
+| Year | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Short-term, file ($bn) | 198.7 | 200.5 | 203.9 | 169.6 | 168.2 | 212.1 | 180.9 | 177.3 | 204.8 | 242.3 | 252.4 | 344.2 |
+| Short-term, Table 1.4A ($bn) | 212.4 | 195.7 | 181.5 | 171.1 | 176.5 | 192.6 | 167.2 | 177.5 | 174.8 | 221.2 | 241.7 | 543.3 |
+| Long-term, file ($bn) | 241.0 | 267.7 | 293.6 | 286.6 | 260.7 | 316.7 | 324.6 | 316.1 | 317.0 | 379.4 | 285.1 | 258.7 |
+| Long-term, Table 1.4A ($bn) | 369.5 | 346.2 | 320.0 | 291.7 | 288.1 | 309.3 | 289.1 | 277.0 | 278.0 | 304.4 | 279.4 | 349.9 |
+
+The largest miss is 2023's short-term carryover, 0.63 of the table's: the table's returns with one jump from 2.5 to 5.2
+million that year, and the file keeps 2.1 million. The carryovers are not targeted. In projection years they take
+`kg_st`'s series, as the losses do.
+
+Each past year
 2015-2023 also targets Table 1.4A's all-returns totals: the returns with a net short-term loss and the loss, and the
 same for long-term (entry `irs_capital_losses`; errors borrowed from the nearest Table 1.4 cells). Without them the
 reweighting, which sees only line 13, raised one rebuilt top return with a $4.25 billion short-term loss to a weight
@@ -623,7 +647,8 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
   loss shows; a check of the share of filers with each of seven income items in each Table 1.4 AGI class against the
   PUF picks out a bad network without SCF data.
 - **Outputs** in `model/<run>/`: `model.pt` (with its slot list), `train_log.csv`, `train_meta.json`, `fill_*.csv`,
-  `var_log.csv`.
+  `var_log.csv`; and every 10 passes before the last a copy of the network and of its averaged copy
+  (`model_pass<n>.pt`, `model_tax_side_pass<n>.pt`), so the reporting forms can be checked part way through.
 - **Time.** About 62 minutes a network on an H200 (80 passes).
 
 ---
@@ -1317,20 +1342,17 @@ after another on one machine with one GPU it would be roughly 20 hours.
 ## 8. Known limitations
 
 **Data and translation.**
-- This year's net capital gain or loss outside 2015 (open, 20 November 2026; `explore/2026-11-19/gains_this_year/
-  RESULTS_PRECHECK.md`). Each part grows by its own line, and a carryover's line (Table 1.4A's carryover per return)
-  moves differently from the net loss line that grows the `kg_st` or `kg_lt` loss holding it. A record whose net is
-  zero in 2015 (a carryover and nothing else) then has a nonzero net in every other year: 2.1 million filers in 2018,
-  most with small losses. In the tax data of 2018 4.36% of units hold a this-year loss (the investigation's
-  construction: 2.82%); in 2021 losses are -$205 billion (-$107 billion). Growing each carryover with its own term's
-  net loss factor would keep such a record at zero; that choice is John's. The grown carryover totals miss Table 1.4A
-  by the change in the number of returns with a carryover, which the file holds at 2015's share: in 2015 0.99 and
-  0.98 of Table 1.4A's short-term and long-term amounts, in 2018 1.06 and 1.09, in 2023 0.42 and 0.84.
-- Generation computes this year's net from its parts' bands, each read at a random dollar point within its band. A
-  carryover and the `kg_st` or `kg_lt` loss holding it then rarely cancel: on the 2015 PUF records, read this way,
-  31% of the returns with a carryover hold a this-year loss (true: 8.9%), with -$65 billion (true: -$0.6 billion).
-  Training reads the true amounts on the PUF rows and is not affected; the generated records' this-year band, which
-  the survey phases of generation read, is.
+- The capital loss carryovers grow with their loss's factor, not with Table 1.4A's carryover lines ("Loss
+  carryovers"), and are not targeted: their totals miss the table's by up to a third (2012 long-term 0.65 of the
+  table's; 2023 short-term 0.63).
+- Generation's band of this year's net (an open design question for John, 20 November 2026;
+  `explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`, section 6). Generation computes this year's net from its
+  parts' bands, each read at a random dollar point within its band. A carryover and the `kg_st` or `kg_lt` loss holding
+  it then rarely cancel: on the 2015 PUF records, read this way, 31% of the returns with a carryover hold a this-year
+  loss (true: 8.9%), with -$65 billion (true: -$0.6 billion). Training reads the true amounts on the PUF rows and is
+  not affected. The generated records' this-year band is affected, and it is the only capital gains item that the SCF
+  phase of generation reads (`capital_gains`, with the carryovers, is no longer an SCF slot). The file's
+  `capital_gains_this_year` column has the same noise; no target or calculator input reads it.
 - The tax side the reporting forms fit against moves by several points between passes in the middle of training (in
   any network, with or without surveys), so the forms' draws swing until about pass 50-60 and the network trains on
   them meanwhile. A dollar factor k fit together with the reporting curve is weakly pinned down for dividends and
