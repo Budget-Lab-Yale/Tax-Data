@@ -60,6 +60,9 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
   7 and 15, loss carryovers included and before the $3,000 loss limit (P22250 and P23250 less each record's
   carryover, below), and capital gain distributions (`kg_dist`, E01100). The total `capital_gains` is computed from
   them (below);
+- each record's short-term and long-term capital loss carryover from earlier years (`kg_st_carryover`,
+  `kg_lt_carryover`, zero or positive; below, "Loss carryovers"), and this year's net capital gain or loss computed
+  from them (`capital_gains_this_year`, below);
 - other gains, taxable IRA distributions, taxable pensions (`txbl_pens_dist`, E01700), the non-taxable rest of
   pensions (`nontxbl_pens_dist`, E01500 less E01700, never below zero), unemployment, alimony, state refunds,
   tax-exempt interest, gross Social Security (`gross_ss`), and the eleven statutory adjustments (their total computed);
@@ -78,8 +81,12 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
 
 **Computed items, never drawn.** Ordinary dividends, the adjustments, capital gains, business income and its
 subtotals, and the presence flags are computed from their parts wherever records are made or grown, so every total equals the
-sum of its parts. Two more:
+sum of its parts. Three more:
 
+- this year's net capital gain or loss `capital_gains_this_year` = `kg_st` + `kg_st_carryover` + `kg_lt` +
+  `kg_lt_carryover` + `kg_dist`: Schedule D lines 7 and 15 with the loss carryovers from earlier years taken back
+  out, plus distributions, before the $3,000 limit. On a 2015 PUF record it is P22250 + P23250 + E01100. It is not
+  part of AGI and no target reads it; it is the slot the SCF's capital gains item is stored in (below, "Translation");
 - gross pensions `gross_pens_dist` = taxable pensions + the non-taxable rest;
 - taxable Social Security `ss_taxable`, on every record, by the section 86 worksheet as tax-simulator-gpu computes it
   (`shared/common.taxable_social_security`): provisional income is half the benefits plus modified AGI (AGI without
@@ -109,6 +116,10 @@ the two fields, and the difference is carryover. Each PUF record's carryover:
    plus an unobserved rest, drawn from an exponential distribution and scaled so that each AGI group's carryover
    dollars of each term equal Table 1.4A's.
 3. `kg_st` and `kg_lt` are the two fields less the carryovers, so each return's allowed net still equals its line 13.
+4. The two carryovers are kept as PUF-only items of their own, `kg_st_carryover` and `kg_lt_carryover` (since 19
+   November 2026), in the training table, in each year's tax data and on generated records, so that this year's net
+   gain or loss can be computed from the parts. The CPS does not ask them: they are zero on the tax data's non-filers
+   and on generated non-filers, as the other capital gains pieces the CPS does not ask.
 
 On the 2015 PUF, long-term losses before the limit are then $315 billion on 5.9 million returns (IRS $313 billion on
 6.4 million; the fields alone $49 billion on 3.2 million) and short-term losses $247 billion on 7.7 million (IRS $251
@@ -118,7 +129,9 @@ record's AGI is still the PUF's.
 
 Losses before the limit grow with their own line, not with gains: from the PUF year to each year through 2023 with
 Table 1.4A's net short-term or long-term loss per return with one (growth series `soi 1.4A`), and after 2023 with
-CBO's capital gains per return, which keeps 2023's ratio of losses to gains. Gains grow as before. Each past year
+CBO's capital gains per return, which keeps 2023's ratio of losses to gains. The two carryovers grow the same way with
+their own lines: Table 1.4A's short-term or long-term loss carryover per return with one through 2023, CBO's capital
+gains per return after. Gains grow as before. Each past year
 2015-2023 also targets Table 1.4A's all-returns totals: the returns with a net short-term loss and the loss, and the
 same for long-term (entry `irs_capital_losses`; errors borrowed from the nearest Table 1.4 cells). Without them the
 reweighting, which sees only line 13, raised one rebuilt top return with a $4.25 billion short-term loss to a weight
@@ -256,7 +269,21 @@ units by Moore's shares. 2019 wave: 162.8 million units.
   file has no SSI code, so its amounts include SSI). Adults outside the PEU get their share of X6406.
 - Schedule E as one total: X5714, net income from other businesses or investments, net rent, trusts and royalties
   (the codebook's Schedule 1 line 17), losses kept, against the PUF's Schedule E total (`sch_e_income`, E02000).
-- Schedules C and F (X5704); interest, dividends, capital gains, tax-exempt interest, wages.
+- Capital gains: X5712, "In total, what was your (family's) net annual income from gains or losses from mutual funds
+  or from the sale of stocks, bonds, or real estate in [the income year], before deductions for taxes and anything
+  else?", losses kept, against this year's net capital gain or loss (`capital_gains_this_year`): before the $3,000
+  limit, capital gain distributions included, loss carryovers from earlier years left out (since 19 November 2026;
+  before, against Schedule D line 16 with the carryovers, the file's `kg_st` + `kg_lt` + `kg_dist`). Why: the question
+  asks for the year's net from sales and says nothing of losses carried from earlier years or of the loss limit. The
+  interviewer note, in capitals and not read to the respondent, names Form 1040 lines 13 and 14 and, for a loss,
+  Schedule D line 16 in the 2013-2019 waves, and only Form 1040 line 7 in 2022 and 2025. Against line 16 with
+  carryovers the answers fit worst: in 2018 the tax data has 5.05% of tax units holding a loss, -$546 billion, against
+  1.11% and -$32 billion as the SCF reports them; this year's net has 2.82% and -$87 billion. Large losses ($2,950 and
+  over) are reported at a fifth to a half of the rate of large gains against line 16, and at roughly half to
+  nine-tenths against this year's net. A third to a half of the SCF's loss answers are exactly -$3,000, the limited
+  Form 1040 amount; function 1 reads them as losses of $3,000 or more. The shortfall that remains in the sizes of
+  large losses is measurement, not definition (`explore/2026-11-19/scf_capital_gains_concept/RESULTS.md`).
+- Schedules C and F (X5704); interest, dividends, tax-exempt interest, wages.
 - Withheld amounts. Where a family's total income (X5729) is negative, the public file replaces a loss on X5704 or
   X5714 by the code -9 (and -2 on X5704, a loss inferred from the business section, becomes -9). The amount is then
   missing on the family's PEU units: not zero, not shown in training, left out of function 1 and of the reporting
@@ -365,7 +392,9 @@ share the spouse's share of wages. The PUF also shares:
 - with the SCF and CPS, Schedules C and F (the CPS's as Schedule C); with the CEX, whether the unit has any
   (`sch_cf_any`);
 - with the SCF, CPS and SIPP, ordinary dividends (the CPS's as qualified dividends);
-- with the SCF, capital gains, the Schedule E total, the partnership flag, tax-exempt interest and taxable interest;
+- with the SCF, this year's net capital gain or loss (`capital_gains_this_year`), the Schedule E total, the
+  partnership flag, tax-exempt interest and taxable interest. The file's `capital_gains` (with the loss carryovers) is
+  the PUF's alone since 19 November 2026;
 - with the CPS and SIPP, taxable pensions;
 - with the CPS alone, the other PUF tax items the CPS asks (rents, unemployment, the rest of AGI and the like). The
   items it does not ask are PUF-only in training, but the CPS rows of the translation table still give the tax data's
@@ -448,7 +477,7 @@ can be a loss; "percentile" means the survey's p-th percentile holder gets the t
 |---|---|---|
 | every survey | wages | the link wage, then percentile counted over all units from the top; no reporting form |
 | SCF | taxable interest, dividends, tax-exempt interest | dollars, fill-in |
-| SCF | capital gains | the gain or loss before the $3,000 limit, as the SCF asks it (Schedule D line 16); losses past the $2,999 loss line matched by percentile to the tax data's losses past $3,000 (`loss_line`); fill-in; dollars to $50,000, percentile above |
+| SCF | capital gains | this year's net gain or loss (`capital_gains_this_year`: before the $3,000 limit, distributions included, carryovers from earlier years left out; 19 November 2026); losses past the $2,999 loss line matched by percentile to the tax data's losses past $3,000 on the same concept (`loss_line`), so an answer of exactly -$3,000 is read as a loss of $3,000 or more; fill-in; dollars to $50,000, percentile above |
 | SCF | Schedules C and F | fill-in, count from the top; withheld losses missing |
 | SCF | Schedule E total (X5714) | fill-in; income by percentile among units with income, losses by percentile among loss holders; ties in a fixed random order; withheld losses missing |
 | SCF | partnership or S corporation interest | presence only (`k1_owner`) |
@@ -461,7 +490,7 @@ can be a loss; "percentile" means the survey's p-th percentile holder gets the t
 | CPS | unemployment | fill-in, dollars |
 | CPS | Schedule C | fill-in, count from the top |
 | CPS | gross Social Security, rents, the filing flag, the rest | dollars |
-| CPS | the items it does not ask (partnership and S corporation parts, tax-exempt interest, mortgage interest, property tax, state refunds, alimony, other gains, estate losses, farm rent, the rest of Schedule E) | not shown in training; zero on the tax data's non-filers |
+| CPS | the items it does not ask (partnership and S corporation parts, tax-exempt interest, mortgage interest, property tax, state refunds, alimony, other gains, estate losses, farm rent, the rest of Schedule E, the two capital loss carryovers) | not shown in training; zero on the tax data's non-filers |
 | SIPP | dividends, against ordinary dividends | fill-in; dollars to $50,000, percentile above |
 | SIPP | gross Social Security | dollars |
 | SIPP | pensions, against taxable pensions | fill-in, percentile |

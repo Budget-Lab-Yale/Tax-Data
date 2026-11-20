@@ -338,14 +338,18 @@ def puf_rows(puf):
     # 3. Check that the parts add up exactly to the PUF's own totals (whole dollars).
     left = f['E01000'] - common.allowed_capital_gain(f['P22250'] + f['P23250'], f['MARS'])
     assert ((common.allowed_capital_gain(out['kg_st'] + out['kg_lt'], f['MARS']) == f['E01000']) | (left > 0)).all(), 'line 13 not restored'
-    # This year's net equals the PUF's own two Schedule D fields plus distributions. The carryovers are not whole
-    # dollars, so the sum can differ from the fields in its last binary digits; it must be zero exactly where they are.
+    # This year's net: its parts add up to the PUF's own two Schedule D fields plus distributions. The carryovers are not
+    # whole dollars, so the parts' sum in floating point can differ from the fields in its last binary digits, and can
+    # leave an amount of a billionth of a dollar where the fields give exactly zero (3 records on the 2015 PUF). The
+    # check allows a cent; the row then keeps the fields' exact sum, which is the parts' sum without the rounding.
     fields = f['P22250'] + f['P23250'] + f['E01100']
     diff = np.abs(out[KG_THIS_YEAR] - fields)
     zero_differs = (out[KG_THIS_YEAR] == 0) != (fields == 0)
-    common.say(f'PUF {KG_THIS_YEAR}: largest difference from P22250 + P23250 + E01100 ${diff.max():.2e} '
-               f'({int((diff > 0).sum()):,} records differ at all); zero on one side only: {int(zero_differs.sum())} records')
-    assert diff.max() < 0.01 and not zero_differs.any(), f'{KG_THIS_YEAR} is not the PUF\'s P22250 + P23250 + E01100'
+    common.say(f'PUF {KG_THIS_YEAR}: the parts\' sum less P22250 + P23250 + E01100: largest difference ${diff.max():.2e} '
+               f'({int((diff > 0).sum()):,} records differ at all); zero on one side only: {int(zero_differs.sum())} '
+               f'records; the fields\' exact sum is kept')
+    assert diff.max() < 0.01, f'{KG_THIS_YEAR}: its parts do not add up to the PUF\'s P22250 + P23250 + E01100'
+    out[KG_THIS_YEAR] = fields
     assert np.array_equal(out['business_income'], f['E00900'] + f['E02000'] + f['E02100'])
     assert np.array_equal(out['sch_cf_income'], f['E00900'] + f['E02100']) and np.array_equal(out['sch_e_income'], f['E02000'])
     assert (out['div_pref'] >= 0).all() and (out['div_ord'] >= 0).all(), 'qualified dividends above ordinary dividends'
