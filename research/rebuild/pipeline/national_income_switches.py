@@ -392,16 +392,23 @@ def add_piece(state, name, dollars):
     state['pieces'][name] = state['pieces'].get(name, 0.0) + dollars
 
 
-def reporting_gaps(base, sw):
-    """The national amounts of income missing from returns that the switch underreported_income sends by the audit
-    stand-in, by kind of income.
-    - as_audit_shares (AS appendix pages 18-21): AS's reporting gaps, the difference between the national accounts
-      and AS's tax data, for wages, S corporation income, rents and farm income (AS's program inputs, in
-      switch_amounts.csv); for nonfarm proprietors, BEA's misreporting allowance (NIPA Table 7.14).
+# The part of the income missing from returns that each value of underreported_income sends by AS's rule (the audit
+# stand-in). The rest of it stays where PSZ's rule puts it: wages in proportion to wages, business and rental income
+# with the rest of each component's gap. blend_psz_as_50 is the average of the two rules, record by record.
+WEIGHT_ON_AS = {'with_the_gap': 0.0, 'blend_psz_as_50': 0.5, 'as_audit_shares': 1.0,
+                'as_audit_shares_bea_allowances': 1.0}
+
+
+def reporting_gaps(base, value):
+    """The national amounts of income missing from returns under a value of the switch underreported_income, by kind
+    of income.
+    - as_audit_shares and blend_psz_as_50 (AS appendix pages 18-21): AS's reporting gaps, the difference between the
+      national accounts and AS's tax data, for wages, S corporation income, rents and farm income (AS's program
+      inputs, in switch_amounts.csv); for nonfarm proprietors, BEA's misreporting allowance (NIPA Table 7.14).
     - otherwise: BEA's allowances for wages, nonfarm proprietors and S corporations, and nothing for rents and farms.
     Under with_the_gap only the S corporation amount is read, to size S corporation exempt income."""
     A = base['amounts']
-    if sw['underreported_income'] == 'as_audit_shares':
+    if value in ('as_audit_shares', 'blend_psz_as_50'):
         return {'wages': A['as_gap_wages'], 'scorp': A['as_gap_scorp'], 'rents': A['as_gap_rents'],
                 'farm': A['as_gap_farm'], 'proprietors': A['misreporting_proprietors']}
     return {'wages': A['misreporting_wages'], 'scorp': A['misreporting_scorp'], 'rents': 0.0, 'farm': 0.0,
@@ -428,18 +435,22 @@ def wages_rule(df, w, C, base, sw, state, health_shares):
     """Wages. PSZ and ours: Social Security wages times one factor, so everything in the wage total that is not on
     Forms W-2 goes in proportion to wages. Two parts of the total can go another way.
     1. Wages missing from returns (switch underreported_income). AS: the amount (AS's reporting gap, or BEA's
-       allowance of NIPA Table 7.18) goes by the audit stand-in (audit_shares).
+       allowance of NIPA Table 7.18) goes by the audit stand-in (audit_shares). The blend: half of AS's reporting
+       gap goes by the audit stand-in and half stays in proportion to wages.
     2. Contributions to flexible spending accounts, which the national accounts count in wages (switch
        employer_insurance_and_fsa). AS (appendix pages 23-24): they go with the record shares of employer health
        insurance (health_shares).
     The rest of the column stays in proportion to wages."""
     col = base['cols']['ni_wages']
     moved, extra = 0.0, np.zeros(len(w))
-    if sw['underreported_income'] != 'with_the_gap':
-        m = reporting_gaps(base, sw)['wages']
+    a = WEIGHT_ON_AS[sw['underreported_income']]
+    if a > 0:
+        m = reporting_gaps(base, sw['underreported_income'])['wages']
         audit = lazy(base, 'audit', lambda: audit_shares(df, w, base['fiscal']))
-        add_piece(state, 'misreported income by the audit stand-in (AS)', m * audit)
-        moved, extra = moved + m, extra + m * audit
+        add_piece(state, 'misreported income by the audit stand-in (AS)', a * m * audit)
+        if a < 1:
+            add_piece(state, 'misreported income by the gap rule (PSZ)', (1 - a) * m * col / C['wages'])
+        moved, extra = moved + a * m, extra + a * m * audit
     if sw['employer_insurance_and_fsa'] == 'as_like_health_insurance':
         f = base['amounts']['fsa_contributions']
         add_piece(state, 'flexible spending account contributions like health insurance (AS)', f * health_shares)
@@ -498,7 +509,7 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
     2. Pieces of the gap that a switch gives to AS's rule are taken out of the control first:
        - misreported income (underreported_income at one of AS's values): NIPA Table 7.14's allowance less the
          Schedule C income that non-filing records already carry, and AS's reporting gap for farm income, by the
-         audit stand-in;
+         audit stand-in. Under the blend, half of it; the other half stays in the control and goes with the gap;
        - excess depreciation (partnership_excess_depreciation = as_2025_linked): NIPA's capital consumption
          adjustment for nonfarm proprietors; 85% of partnerships' section 179 expensing on the return is added back
          to the return, and the rest goes by AS's linked partnership distribution (linked_partnership_shares). S
@@ -527,22 +538,28 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
     keep = 1 - forbes_total / C['proprietors']
     total = {'partnership': partnership_control * keep, 'sole': (C['proprietors'] - partnership_control) * keep}
     extra = np.zeros(len(w))
+    # The misreported dollars that stay with the gap under the blend, by type (none under every other value).
+    misreported_in_gap = {'partnership': 0.0, 'sole': 0.0}
     # 2. The pieces that go by AS's rules.
-    if sw['underreported_income'] != 'with_the_gap':
+    a = WEIGHT_ON_AS[sw['underreported_income']]
+    if a > 0:
         # BEA counts all of non-filers' Schedule C income as misreported. The file already has it on the non-filing
         # records, so AS's step of taking it out of the allowance is repeated here (AS appendix, pages 19-20).
-        gaps = reporting_gaps(base, sw)
+        gaps = reporting_gaps(base, sw['underreported_income'])
         nonfilers_own = float((w * item(df, 'sole_prop') * (item(df, 'filer') != 1)).sum())
         m = gaps['proprietors'] - nonfilers_own
         assert m > 0, 'non-filers report more Schedule C income than the misreporting allowance'
         state['notes'].append(f'misreported proprietors\' income {gaps["proprietors"] / BN:,.1f} bn less '
                               f'non-filers\' own Schedule C income {nonfilers_own / BN:,.1f} bn; farm reporting gap '
-                              f'{gaps["farm"] / BN:,.1f} bn')
-        total['partnership'] -= float(T['partnership_share_of_misreporting']) * m
-        total['sole'] -= (1 - float(T['partnership_share_of_misreporting'])) * m + gaps['farm']
+                              f'{gaps["farm"] / BN:,.1f} bn; part by the audit stand-in {a:.2f}')
+        by_type = {'partnership': float(T['partnership_share_of_misreporting']) * m,
+                   'sole': (1 - float(T['partnership_share_of_misreporting'])) * m + gaps['farm']}
+        for k, v in by_type.items():
+            total[k] -= a * v
+            misreported_in_gap[k] = (1 - a) * v
         audit = audit_for_business(df, w, base, fo['forbes'])
-        add_piece(state, 'misreported income by the audit stand-in (AS)', (m + gaps['farm']) * audit)
-        extra = extra + (m + gaps['farm']) * audit
+        add_piece(state, 'misreported income by the audit stand-in (AS)', a * (m + gaps['farm']) * audit)
+        extra = extra + a * (m + gaps['farm']) * audit
     if sw['partnership_excess_depreciation'] == 'as_2025_linked':
         d = base['ctx']['memo']['proprietors_nonfarm_ccadj']
         total['partnership'] -= float(T['partnership_share_of_excess_depreciation']) * d
@@ -584,12 +601,13 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
                               'bn, and take no share of the gap')
     # 4. The rest by PSZ's rule, pooled or by type.
     if sw['business_types'] == 'pooled':
-        groups = [({k: parts[k] for k in ['sole_prop', 'farm', 'partnership']}, total['sole'] + total['partnership'])]
+        groups = [({k: parts[k] for k in ['sole_prop', 'farm', 'partnership']}, total['sole'] + total['partnership'],
+                   misreported_in_gap['sole'] + misreported_in_gap['partnership'])]
     else:
-        groups = [({k: parts[k] for k in ['sole_prop', 'farm']}, total['sole']),
-                  ({'partnership': parts['partnership']}, total['partnership'])]
-    col = np.zeros(len(w))
-    for group, amount in groups:
+        groups = [({k: parts[k] for k in ['sole_prop', 'farm']}, total['sole'], misreported_in_gap['sole']),
+                  ({'partnership': parts['partnership']}, total['partnership'], misreported_in_gap['partnership'])]
+
+    def by_gap_rule(group, amount):
         erased, kept = NI.losses_two_ways(group, amount, w, apart, 'proprietors')
         got = erased if sw['passthrough_losses'] == 'erase' else kept
         if list(group) == ['partnership'] and sw['partnership_income_split'] == 'psz_capital_and_labor':
@@ -601,6 +619,15 @@ def proprietors_rule(df, w, C, base, sw, fo, state):
                    + (1 - f) * share(labor * ~apart, w, 'labor part of partnership income'))
             reported = parts['partnership'] * ~apart
             got = amount * mix if sw['passthrough_losses'] == 'erase' else reported + (amount - float((w * reported).sum())) * mix
+        return got
+
+    col = np.zeros(len(w))
+    for group, amount, misreported in groups:
+        got = by_gap_rule(group, amount)
+        if misreported:
+            # Under the blend, the misreported dollars left in the gap are counted as its last dollars: what the
+            # gap rule gives with them less what it gives without them.
+            add_piece(state, 'misreported income by the gap rule (PSZ)', got - by_gap_rule(group, amount - misreported))
         col = col + got
         add_piece(state, f'gap of {" and ".join(group)} spread by the gap rule (PSZ)',
                   got - sum(group.values()) * ~apart)
@@ -618,29 +645,43 @@ def scorp_rule(df, w, C, base, sw, fo, state, retained_share):
        C corporation retained earnings, which is where AS's totals hold it.
     2. underreported_income at one of AS's values: the income missing from returns (AS's reporting gap, or BEA's
        allowance) goes by the audit stand-in (AS appendix page 19, footnote 33: S corporation reporting gaps are
-       allocated like other pass-through underreporting).
+       allocated like other pass-through underreporting). Under the blend, half of AS's reporting gap; the rest stays
+       in the control.
     3. What is left of the control is spread by PSZ's rule with reported losses erased or kept.
     Under the overlay the Forbes records have their measured profit and take no part of the pieces of steps 1 and 2."""
     parts = {'scorp': NI.scorp_net(df)}
     total = C['scorp'] - float((w * fo['scorp']).sum())
-    m = reporting_gaps(base, sw)['scorp']
+    value = sw['underreported_income']
+    a = WEIGHT_ON_AS[value]
+    m = reporting_gaps(base, value)['scorp']
+    # The misreported amount that stays with the gap rule: none under AS's values; under with_the_gap BEA's
+    # allowance; under the blend half of AS's reporting gap, or, when exempt income is spread like retained
+    # earnings, half of BEA's allowance, so that the blend is the average of the two values' columns.
+    m_psz = reporting_gaps(base, 'with_the_gap')['scorp'] if sw['scorp_exempt_income'] == 'c_corporation_shareholders' else m
     extra = np.zeros(len(w))
     if sw['scorp_exempt_income'] == 'c_corporation_shareholders':
         reported = float((w * parts['scorp'] * ~fo['forbes']).sum())
-        exempt = total - reported - m
+        exempt = total - reported - (a * m + (1 - a) * m_psz)
         assert exempt >= 0, f'S corporations: reported income and misreporting exceed the control by {-exempt / BN:.1f} bn'
         total -= exempt
         retained_share = off_records_apart(retained_share, fo['forbes'], w, 'retained earnings off the records set apart')
         extra = extra + exempt * retained_share
         add_piece(state, 'S corporation exempt income like retained earnings (AS)', exempt * retained_share)
         state['notes'].append(f'S corporation exempt income spread like C corporation retained earnings: {exempt / BN:,.1f} bn')
-    if sw['underreported_income'] != 'with_the_gap':
-        total -= m
+    if a > 0:
+        total -= a * m
         audit = audit_for_business(df, w, base, fo['forbes'])
-        add_piece(state, 'misreported income by the audit stand-in (AS)', m * audit)
-        extra = extra + m * audit
-    erased, kept = NI.losses_two_ways(parts, total, w, fo['forbes'], 'S corporations')
-    got = erased if sw['passthrough_losses'] == 'erase' else kept
+        add_piece(state, 'misreported income by the audit stand-in (AS)', a * m * audit)
+        extra = extra + a * m * audit
+
+    def by_gap_rule(amount):
+        erased, kept = NI.losses_two_ways(parts, amount, w, fo['forbes'], 'S corporations')
+        return erased if sw['passthrough_losses'] == 'erase' else kept
+
+    got = by_gap_rule(total)
+    if 0 < a < 1:
+        # The misreported dollars left in the gap, counted as its last dollars (as for proprietors).
+        add_piece(state, 'misreported income by the gap rule (PSZ)', got - by_gap_rule(total - (1 - a) * m_psz))
     add_piece(state, 'gap of S corporations spread by the gap rule (PSZ)', got - parts['scorp'] * ~fo['forbes'])
     return got + extra + fo['scorp']
 
@@ -1055,13 +1096,21 @@ def allocate(df, base, sw, pieces=None, taxes=None):
     cols['rent_owner'] = rent_owner_rule(df, w, C, base, sw)
     # Tenant rents: under AS's reporting gaps, the gap in rents goes by the audit stand-in and the rest of the
     # control by national_income.py's rule.
-    rent_gap = reporting_gaps(base, sw)['rents'] if sw['underreported_income'] != 'with_the_gap' else 0.0
-    cols['rent_tenant'] = NI.rent_tenant(df, w, dict(C, rent_tenant=C['rent_tenant'] - rent_gap),
-                                         ctx)['ni_rent_tenant_' + sw['passthrough_losses']]
+    # Under the blend, half of the gap in rents goes by the audit stand-in and half stays with the rest of the control.
+    a = WEIGHT_ON_AS[sw['underreported_income']]
+    rent_gap = reporting_gaps(base, sw['underreported_income'])['rents'] if a > 0 else 0.0
+
+    def tenant_rents(control):
+        return NI.rent_tenant(df, w, dict(C, rent_tenant=control), ctx)['ni_rent_tenant_' + sw['passthrough_losses']]
+
+    cols['rent_tenant'] = tenant_rents(C['rent_tenant'] - a * rent_gap)
     if rent_gap:
         audit = audit_for_business(df, w, base, fo['forbes'])
-        add_piece(state, 'misreported income by the audit stand-in (AS)', rent_gap * audit)
-        cols['rent_tenant'] = cols['rent_tenant'] + rent_gap * audit
+        add_piece(state, 'misreported income by the audit stand-in (AS)', a * rent_gap * audit)
+        if a < 1:
+            add_piece(state, 'misreported income by the gap rule (PSZ)',
+                      cols['rent_tenant'] - tenant_rents(C['rent_tenant'] - rent_gap))
+        cols['rent_tenant'] = cols['rent_tenant'] + a * rent_gap * audit
     # 3. The nonprofits' part of corporate income. AS's rule (also ours): half per person, half by wages. PSZ's:
     #    in proportion to income, here the positive income built so far (compensation, proprietors' and rental
     #    income, reported S corporation income, and corporate income without the nonprofits' part).
