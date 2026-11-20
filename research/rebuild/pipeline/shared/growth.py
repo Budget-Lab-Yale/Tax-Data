@@ -24,8 +24,8 @@ LINE_KEYS = {'source', 'negative', 'measure', 'reason'}   # the keys every growt
 # Each series: (what it measures, in words; its data files in RESOURCES, or None if it reads other sources)
 SERIES = {
     'soi 1.4': ('dollars per return with the item, SOI Table 1.4', None),
-    'soi 1.4A': ('net short-term or long-term capital loss, or short-term or long-term loss carryover, per return with '
-                 'it, SOI Table 1.4A; past its last year with CBO capital gain or loss per return', None),
+    'soi 1.4A': ('net short-term or long-term capital loss per return with the loss, SOI Table 1.4A; past its last year '
+                 'with CBO capital gain or loss per return', None),
     'agi per return': ('AGI per return, all returns (SOI Table 1.1), extended by BEA personal income per capita',
                        None),
     'bea mortgage interest per mortgaged owner': (

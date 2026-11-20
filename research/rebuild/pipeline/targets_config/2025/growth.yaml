@@ -50,15 +50,15 @@ items:
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
   kg_st_carryover:
-    source: {series: soi 1.4A, item: short term loss carryover}
+    source: {series: soi 1.4A, item: net short term capital loss}
     negative: 'none: a loss carryover is stored as a positive amount and is never negative'
-    measure: 'short-term capital loss carryover per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
-    reason: 'the short-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts; it grows with its own Table 1.4A line, as kg_st''s losses grow with theirs, and past Table 1.4A with CBO capital gains per return, as those losses do (John, 19 November 2026)'
+    measure: 'net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return: the factor that grows kg_st''s losses'
+    reason: 'the short-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts. It grows with the same factor as the kg_st loss that holds it, so the loss and the carryover inside it move together and a record whose net is zero in 2015 stays at zero. Grown with Table 1.4A''s own carryover line instead, 2.1 million filers with a carryover and nothing else had a this-year loss in 2018 (explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md; 20 November 2026)'
   kg_lt_carryover:
-    source: {series: soi 1.4A, item: long term loss carryover}
+    source: {series: soi 1.4A, item: net long term capital loss}
     negative: 'none: a loss carryover is stored as a positive amount and is never negative'
-    measure: 'long-term capital loss carryover per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
-    reason: 'the long-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts; it grows with its own Table 1.4A line, as kg_lt''s losses grow with theirs, and past Table 1.4A with CBO capital gains per return, as those losses do (John, 19 November 2026)'
+    measure: 'net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return: the factor that grows kg_lt''s losses'
+    reason: 'the long-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts. It grows with the same factor as the kg_lt loss that holds it, so the loss and the carryover inside it move together and a record whose net is zero in 2015 stays at zero. Grown with Table 1.4A''s own carryover line instead, 2.1 million filers with a carryover and nothing else had a this-year loss in 2018 (explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md; 20 November 2026)'
   capital_gains_this_year:
     source: {series: soi 1.4, item: sch_d_net_gain}
     negative: same

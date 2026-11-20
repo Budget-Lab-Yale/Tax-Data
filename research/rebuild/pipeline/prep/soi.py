@@ -483,14 +483,12 @@ def all_returns(y):
     return carried(lambda b: totals()[(b, 'number of returns')], y, 'Number of returns')
 
 
-# ---- Table 1.4A: net short-term and long-term capital losses, and the loss carryovers ----
+# ---- Table 1.4A: net short-term and long-term capital losses ----
 # Schedule D's net short-term and long-term losses (lines 7 and 15 where negative, loss carryovers included) are
-# grown with their own dollars per return with the loss, from Table 1.4A's all-returns totals. The short-term and
-# long-term loss carryovers (the PUF items kg_st_carryover and kg_lt_carryover) are grown the same way with their own
-# lines. Past the table's last year each grows with CBO's capital gain or loss per return, so the last year's ratio to
-# gains is kept.
-T14A_ITEMS = ('net short term capital loss', 'net long term capital loss', 'short term loss carryover',
-              'long term loss carryover')
+# grown with their own dollars per return with the loss, from Table 1.4A's all-returns totals. Past the table's last
+# year they grow with CBO's capital gain or loss per return, so the last year's ratio of losses to gains is kept. The
+# loss carryovers inside them (kg_st_carryover, kg_lt_carryover) grow with the same factor as their term's loss.
+T14A_ITEMS = ('net short term capital loss', 'net long term capital loss')
 _T14A = None   # Table 1.4A's all-returns totals, read once
 
 
@@ -505,8 +503,7 @@ def table_1_4a():
 
 
 def loss_growth(item, year):
-    """The growth of a net capital loss or a loss carryover (T14A_ITEMS) in dollars per return with it, from the PUF
-    year to year."""
+    """The growth of a net capital loss (T14A_ITEMS) in dollars per return with the loss, from the PUF year to year."""
     assert item in T14A_ITEMS, f'Table 1.4A item {item!r}: not one of {T14A_ITEMS}'
     t = table_1_4a()
     per = lambda b: t[(b, item + ' > amount')] / t[(b, item + ' > number of returns')]
