@@ -2575,7 +2575,8 @@
      "description": "Who receives the households' part of C corporation dividends ($773 billion in all in 2019).",
      "values": {
       "reported_dividends": "Ours and AS (2024, pp. 2195-2197): in proportion to the dividends on the return.",
-      "psz_equity_standin": "PSZ's programs (build_usdina.do line 1603): all of households' C corporation income, dividends included, is spread by one stand-in for equity wealth, so dividends take the record shares of households' retained earnings (retained_earnings_owners)."
+      "psz_equity_standin": "PSZ's programs (build_usdina.do line 1603): all of households' C corporation income, dividends included, is spread by one stand-in for equity wealth, so dividends take the record shares of households' retained earnings (retained_earnings_owners).",
+      "holdings": "In proportion to stock held in the file (stocks and stock funds, 60% of trusts, the C corporation share of business equity): the record shares of retained_earnings_owners = holdings. Taxes on reported dividends are unchanged. John's wealth version of 20 November 2026."
      },
      "psz": "psz_equity_standin",
      "as": "reported_dividends",

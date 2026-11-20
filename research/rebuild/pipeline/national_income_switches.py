@@ -800,7 +800,8 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R, state):
     1. Retained earnings: the household part by the switch retained_earnings_owners (household_equity_shares), after
        the Forbes records' dollars (forbes_amounts).
     2. Dividends, switch household_dividends. reported_dividends: the household part by reported dividends (Forbes
-       records keep their own under the overlay). psz_equity_standin (PSZ's programs, build_usdina.do line 1603):
+       records keep their own under the overlay). holdings: the household part in proportion to stock held (the
+       holdings shares of retained earnings; John's wealth version of 20 November 2026). psz_equity_standin (PSZ's programs, build_usdina.do line 1603):
        the household part with the same record shares as households' retained earnings, because PSZ spread all of
        households' C corporation income by one stand-in for equity wealth. With fiduciary_retained_income =
        as_by_trust_income, the dividends that trusts and estates keep are taken out of the household part and
@@ -835,9 +836,14 @@ def corporate_rules(df, w, C, base, sw, fo, cc, O, R, state):
         kept_by_trusts = f * share(item(df, 'estate'), w, 'trust and estate income')
     if sw['household_dividends'] == 'reported_dividends':
         by_households = share(item(df, 'dividends') * ~apart, w, 'dividends')
+    elif sw['household_dividends'] == 'holdings':
+        # John's decision of 20 November 2026 for the wealth version: the household part in proportion to stock
+        # held, the same holdings shares as retained_earnings_owners = holdings.
+        by_households = household_equity_shares(df, w, 'holdings', cc, apart)
     else:
         # Under the overlay the Forbes records keep their drawn dividends, as under the other value.
         by_households = share(of_households * ~apart, w, 'households\' retained earnings')
+    add_piece(state, 'dividends, households\' part', household * by_households + fo['dividends_c'] + kept_by_trusts)
     out['dividends_c'] = (O['retirement'] * total * R['equity'] + household * by_households + fo['dividends_c']
                           + kept_by_trusts)
     np_dollars['dividends_c'] = O['nonprofit'] * total
