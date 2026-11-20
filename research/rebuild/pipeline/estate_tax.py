@@ -62,3 +62,26 @@ def calibration_factor(raw, weight, actual_total):
     total = float((weight * raw).sum())
     assert total > 0
     return actual_total / total
+
+
+# ---- The heirs option (John's decision of 20 November 2026) ----
+# The estate tax borne by the people who receive the estates, not by the people expected to leave them.
+# 1. Each inheritance received this year implies an estate of the inheritance x HEIRS_PER_ESTATE.
+# 2. The tax on that estate is the top rate x (estate - the exemption), floored at zero.
+# 3. The heir bears the tax / HEIRS_PER_ESTATE.
+# 4. One factor (calibration_factor) scales every unit so the total equals the actual estate tax of the year.
+# So the heir's raw tax is the top rate x (inheritance - exemption / HEIRS_PER_ESTATE), floored at zero.
+#
+# The file carries each unit's inheritances received this year as one total (the SCF's up to three inheritances,
+# summed). The rule is applied to that total as if it were one inheritance.
+HEIRS_PER_ESTATE = 2.8
+
+
+def raw_heirs_estate_tax(df, year):
+    """Each record's estate tax borne as an heir this year, before the calibration factor, per tax unit."""
+    law = LAW[year]
+    h = df['inheritance'].to_numpy(float)
+    assert np.isfinite(h).all() and (h >= 0).all(), 'inheritance missing or negative on a record'
+    estate = HEIRS_PER_ESTATE * h
+    tax_on_estate = law['top_rate'] * np.maximum(estate - law['exemption'], 0.0)
+    return tax_on_estate / HEIRS_PER_ESTATE
