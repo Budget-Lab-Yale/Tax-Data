@@ -170,16 +170,16 @@
    },
    {
     "survey": "scf",
-    "variable": "capital_gains",
+    "variable": "capital_gains_this_year",
     "items": [
      "capital_gains"
     ],
     "dollar_line": 50000,
     "loss_cap": null,
     "loss_line": 2999,
-    "_loss_line": "The slot holds the capital gain or loss before the $3,000 limit, as the SCF asks it (Schedule D line 16; codebook, X5712). Losses past the $2,999 line are matched by percentile to the tax data's losses past $3,000, in the order the SCF reports them. In the 2019 wave 0.47 million households report a loss beyond $3,000 ($29.6 billion).",
+    "_loss_line": "The slot holds this year's net capital gain or loss before the $3,000 limit, capital gain distributions included and loss carryovers from earlier years left out (X5712). Losses past the $2,999 line are matched by percentile to the tax data's losses past $3,000 on the same concept, in the order the SCF reports them, so an answer of exactly -$3,000 (the limited Form 1040 amount, a third to a half of the SCF's loss answers) is read as a loss of $3,000 or more. In the 2019 wave 0.47 million households report a loss beyond $3,000 ($29.6 billion).",
     "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
-    "reason": "the SCF asks the gain or loss before the $3,000 limit, as the slot holds it; zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
+    "reason": "this year's net gain or loss (John, 19 November 2026): the SCF asks the family's 'net annual income from gains or losses from mutual funds or from the sale of stocks, bonds, or real estate' in the year, and says nothing of losses carried from earlier years; against Schedule D line 16 with carryovers its answers fit worst (2018: 5.05% of units hold a loss, -$546 billion, against 1.11% and -$32 billion reported), against this year's net better (2.82%, -$87 billion; explore/2026-11-19/scf_capital_gains_concept/RESULTS.md). Zero-reporters hide holders (function 2); above $50,000 (PUF-year dollars, grown to the year) by percentile among the units above the line in each data set (28 October): the SCF has 27% more units than the tax data at $100,000 or more and 44% more at $1 million (explore/2026-10-27/mapping/AUDIT.md)",
     "match": "percentile"
    },
    {
@@ -448,6 +448,26 @@
     "dollar_line": null,
     "loss_cap": null,
     "reason": "not asked by the CPS: zero (the old non-filer pool's mapping (nonfiler_pool/05_emit_pool.R), agreed 23 October)"
+   },
+   {
+    "survey": "cps",
+    "variable": "kg_st_carryover",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows. The tax data's CPS non-filers and generated non-filers carry it as zero.",
+    "items": [],
+    "dollar_line": null,
+    "loss_cap": null,
+    "reason": "not asked by the CPS: zero, as the CPS's other capital gains pieces it does not ask (19 November 2026). The row gives the tax data's non-filers the carryover that this year's net gain or loss is computed from"
+   },
+   {
+    "survey": "cps",
+    "variable": "kg_lt_carryover",
+    "in_training": false,
+    "_in_training": "Not asked by the CPS: missing on the CPS's training rows. The tax data's CPS non-filers and generated non-filers carry it as zero.",
+    "items": [],
+    "dollar_line": null,
+    "loss_cap": null,
+    "reason": "not asked by the CPS: zero, as the CPS's other capital gains pieces it does not ask (19 November 2026). The row gives the tax data's non-filers the carryover that this year's net gain or loss is computed from"
    },
    {
     "survey": "cps",

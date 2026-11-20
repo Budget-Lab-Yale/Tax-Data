@@ -676,10 +676,11 @@ variables:
       pensions are not in the SCF's net worth and not here
   # The seven income items the SCF and the file share, for ranking units by income (the income by net worth grid). On
   # the file: wages, interest, dividends, line-13 capital gains, gross Social Security, Schedules C and F, Schedule E;
-  # on the SCF's units the same items as the training table carries them.
+  # on the SCF's units the same items as the training table carries them. The SCF's capital gains answer is in the
+  # slot capital_gains_this_year since 19 November 2026 (before, in capital_gains); the ranking reads the same answer.
   income_7_items:
     parts: [wages, txbl_int, dividends, capital_gains_line13, gross_ss, sch_cf_income, sch_e_income]
-    survey_parts: [wages, txbl_int, dividends, capital_gains, gross_ss, sch_cf_income, sch_e_income]
+    survey_parts: [wages, txbl_int, dividends, capital_gains_this_year, gross_ss, sch_cf_income, sch_e_income]
     short: income
   c_clothing:              {record: c_clothing, short: c_clothing}
   c_motor_vehicles:        {record: c_motor_vehicles, short: c_motor_vehicles}

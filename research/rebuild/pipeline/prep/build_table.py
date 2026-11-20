@@ -46,6 +46,13 @@ assert N_BANDS == 84
 # ---- PUF items ----
 # The pieces of capital gains, before the $3,000 limit on a net loss: short-term, long-term and distributions.
 KG_PIECES = ['kg_st', 'kg_lt', 'kg_dist']
+# Each record's capital loss carryovers from earlier years, short-term and long-term (prep/loss_carryover.py), kept as
+# PUF items of their own: zero or positive. kg_st and kg_lt already include them, as losses.
+KG_CARRYOVERS = ['kg_st_carryover', 'kg_lt_carryover']
+# This year's net capital gain or loss: Schedule D lines 7 and 15 with the carryovers taken back out, plus capital gain
+# distributions, before the $3,000 limit (on a 2015 PUF record, P22250 + P23250 + E01100). It is computed from its
+# parts, never drawn, and it is the slot the SCF's capital gains item is stored in.
+KG_THIS_YEAR = 'capital_gains_this_year'
 # The PUF fields of the eleven statutory adjustments.
 ADJ_FIELDS = ['E03150', 'E03210', 'E03220', 'E03230', 'E03240', 'E03260', 'E03270', 'E03290',
               'E03300', 'E03400', 'E03500']
@@ -61,7 +68,10 @@ ITEMS = {
     'alimony': (1, False, None), 'state_ref': (1, False, None), 'adjustments': (-1, False, None),
     'exempt_int': (0, True, 'unchanged'),
     'first_mort_int': (0, False, None), 'salt_prop': (0, False, None),
-    'gross_ss': (0, True, 'unchanged')}   # gross Social Security benefits, which are not part of AGI
+    'gross_ss': (0, True, 'unchanged'),   # gross Social Security benefits, which are not part of AGI
+    # The two capital loss carryovers (PUF only) and this year's net capital gain or loss (shared with the SCF). None
+    # is part of AGI on its own: the carryovers are already in kg_st and kg_lt.
+    KG_CARRYOVERS[0]: (0, False, None), KG_CARRYOVERS[1]: (0, False, None), KG_THIS_YEAR: (0, True, 'percentile')}
 # The 18 parts of business income: each part's PUF field and its sign in business income. Losses are stored as
 # positive amounts. The unnamed rest of Schedule E (sche_other) has no field; it is computed in puf_items.
 PARTS = {
@@ -96,6 +106,7 @@ E_PARTS = [p for p in PARTS if p not in CF_PARTS]
 K1_PARTS = [p for p in PARTS if p.startswith(('part_', 'scorp_'))]
 # The totals that are computed from their parts, never drawn: {total: {part: sign}}.
 COMPUTED = {'capital_gains': {p: 1 for p in KG_PIECES},
+            KG_THIS_YEAR: {'kg_st': 1, KG_CARRYOVERS[0]: 1, 'kg_lt': 1, KG_CARRYOVERS[1]: 1, 'kg_dist': 1},
             'dividends': {p: 1 for p in DIV_PARTS}, 'adjustments': {p: 1 for p in ADJ_PARTS},
             'business_income': {p: s for p, (_, s) in PARTS.items()},
             'sch_cf_income': {p: PARTS[p][1] for p in CF_PARTS},
@@ -257,11 +268,12 @@ def puf_items(f, itemizer, medical_floor, recid=None):
     out = {'wages': f['E00200'], 'txbl_int': f['E00300'], 'div_pref': f['E00650'], 'div_ord': f['E00600'] - f['E00650']}
     # The PUF's Schedule D fields leave out the capital loss carryovers; kg_st and kg_lt are Schedule D lines 7 and 15,
     # which include them. Each record's carryover is made in loss_carryover.py (recid gives the record; without it
-    # the carryover is the part line 13 shows). Line 13 (E01000) again equals the allowed net. Where line 13 is above
-    # the allowed sum of the two fields (disclosure protection changes each field on its own), the gap stays in
-    # other_agi.
-    kg_st, kg_lt = LC.schedule_d_lines(f['P22250'], f['P23250'], f['E01000'], f['MARS'], recid)
+    # the carryover is the part line 13 shows), and is kept as an item of its own. Line 13 (E01000) again equals the
+    # allowed net. Where line 13 is above the allowed sum of the two fields (disclosure protection changes each field
+    # on its own), the gap stays in other_agi.
+    kg_st, kg_lt, co_st, co_lt = LC.schedule_d_lines(f['P22250'], f['P23250'], f['E01000'], f['MARS'], recid)
     out.update(kg_st=kg_st, kg_lt=kg_lt, kg_dist=f['E01100'])
+    out.update({KG_CARRYOVERS[0]: co_st, KG_CARRYOVERS[1]: co_lt})
     out.update({p: f[fld] for p, (fld, _) in PARTS.items() if fld})
     out['sche_other'] = f['E02000'] - sum(PARTS[p][1] * out[p] for p in SCHE_PARTS)
     out.update(other_gains=f['E01200'], txbl_ira_dist=f['E01400'], txbl_pens_dist=f['E01700'],
@@ -326,6 +338,14 @@ def puf_rows(puf):
     # 3. Check that the parts add up exactly to the PUF's own totals (whole dollars).
     left = f['E01000'] - common.allowed_capital_gain(f['P22250'] + f['P23250'], f['MARS'])
     assert ((common.allowed_capital_gain(out['kg_st'] + out['kg_lt'], f['MARS']) == f['E01000']) | (left > 0)).all(), 'line 13 not restored'
+    # This year's net equals the PUF's own two Schedule D fields plus distributions. The carryovers are not whole
+    # dollars, so the sum can differ from the fields in its last binary digits; it must be zero exactly where they are.
+    fields = f['P22250'] + f['P23250'] + f['E01100']
+    diff = np.abs(out[KG_THIS_YEAR] - fields)
+    zero_differs = (out[KG_THIS_YEAR] == 0) != (fields == 0)
+    common.say(f'PUF {KG_THIS_YEAR}: largest difference from P22250 + P23250 + E01100 ${diff.max():.2e} '
+               f'({int((diff > 0).sum()):,} records differ at all); zero on one side only: {int(zero_differs.sum())} records')
+    assert diff.max() < 0.01 and not zero_differs.any(), f'{KG_THIS_YEAR} is not the PUF\'s P22250 + P23250 + E01100'
     assert np.array_equal(out['business_income'], f['E00900'] + f['E02000'] + f['E02100'])
     assert np.array_equal(out['sch_cf_income'], f['E00900'] + f['E02100']) and np.array_equal(out['sch_e_income'], f['E02000'])
     assert (out['div_pref'] >= 0).all() and (out['div_ord'] >= 0).all(), 'qualified dividends above ordinary dividends'
@@ -1061,6 +1081,10 @@ def tax_data(t, y):
     rows = [r for src in surveys for r in TR.rows(src, amounts_only=True)]
     sums = {TR.against_name(r): TR.against(r) for r in rows if len(TR.against(r)) > 1}
     shared = sorted({r['variable'] for r in rows} | {a for r in rows for a in TR.against(r)})
+    # Where a survey shares this year's net capital gain or loss, the tax data also keeps its two carryovers and the
+    # file's capital gains (with the carryovers), so that both concepts can be compared in every year.
+    if KG_THIS_YEAR in shared:
+        shared = sorted(set(shared) | {'capital_gains'} | set(KG_CARRYOVERS))
     needed = sorted({p for v in shared for p in COMPUTED.get(v, {v: 1})})
     filers = grown(puf, y, columns=needed).assign(weight=puf.weight.to_numpy() * f)
     for k in range(common.ADULT_RANGES):
@@ -1255,7 +1279,7 @@ def table_meta(t, factor):
     item_order = list(ITEMS) + list(PARTS) + STAGE3
     return {'items': {v: ('shared' if v in ITEMS and ITEMS[v][1] else 'puf') for v in item_order},
             'computed_totals': {k: COMPUTED[k] for k in ['dividends', 'adjustments', 'business_income', 'sch_cf_income',
-                                                         'sch_e_income']},
+                                                         'sch_e_income', KG_THIS_YEAR]},
             'categories': CATEGORIES,
             'tax_categories': TAX_CATEGORIES,
             'puf_categories': PUF_CATEGORIES,
@@ -1308,6 +1332,7 @@ def table_meta(t, factor):
             'sums': {'tips': ['tips1', 'tips2'], 'ot': ['ot1', 'ot2']},
             'flags_with': {'tips_lh1': ['tips_lh_primary', 'tips1'], 'tips_lh2': ['tips_lh_spouse', 'tips2']},
             'kg_pieces': KG_PIECES,
+            'kg_carryovers': KG_CARRYOVERS,
             'agi_signs': {v: ITEMS[v][0] for v in ITEMS if ITEMS[v][0] != 0},
             'growth_factors': factor}
 

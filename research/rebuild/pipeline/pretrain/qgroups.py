@@ -24,7 +24,9 @@ PUF_LABELS = ['AGI below -$1M', 'AGI -$1M to -$50k', 'AGI -$50k to 0', 'below p5
 # make up band-income.
 SCF_LINES = [0.5, 0.9, 0.99, 0.999]
 SCF_LABELS = ['below p50', 'p50-90', 'p90-99', 'p99-99.9', 'p99.9+']
-SCF_INCOME = ['wages', 'txbl_int', 'dividends', 'capital_gains', 'gross_ss', 'sch_cf_income', 'sch_e_income']
+# The SCF's capital gains answer is stored in the slot capital_gains_this_year (this year's net gain or loss) since 19
+# November 2026; before, in capital_gains. The classes read the same SCF answer from its new slot.
+SCF_INCOME = ['wages', 'txbl_int', 'dividends', 'capital_gains_this_year', 'gross_ss', 'sch_cf_income', 'sch_e_income']
 
 
 def puf_group(agi, cuts):
@@ -65,9 +67,10 @@ def band_agi(df):
     """Band-AGI: each record's AGI computed from the representative amounts of its bands (rep_maps), in PUF-year
     dollars."""
     from shared import dollars as D
-    # The inputs of the section 86 worksheet, which computes taxable Social Security, are needed too.
+    # The inputs of the section 86 worksheet, which computes taxable Social Security, are needed too. The capital loss
+    # carryovers are not part of AGI; they are read only so that the dollars step can compute this year's net.
     need = set(D.AGI_PARTS) | set(D.KG_PIECES) | set(D.FOLD) | set(D.META['computed_totals']['business_income']) \
-        | set(D.SS_INPUTS)
+        | set(D.SS_INPUTS) | set(D.KG_CARRYOVERS)
     cols = [f'{v}_band' for v in D.ORDER if v in need]
     bands = df[cols].reset_index(drop=True)
     assert (bands >= 0).all().all(), 'a part with no band on a record'

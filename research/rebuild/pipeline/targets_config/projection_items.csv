@@ -4,6 +4,8 @@ txbl_int,file:projection_series_b.csv:int_remainder,total,1,0.01,"B: what is lef
 kg_st,file:projection_series_b.csv:cg_before_limit,total,1,0.01,B: growth before the loss limit that puts line 13 on CBO's line
 kg_lt,file:projection_series_b.csv:cg_before_limit,total,1,0.01,B: as kg_st
 kg_dist,file:projection_series_b.csv:cg_before_limit,total,1,0.01,B: as kg_st
+kg_st_carryover,file:projection_series_b.csv:cg_before_limit,total,0,,"the short-term loss carryover, which kg_st holds as a loss, grows as kg_st does; not targeted"
+kg_lt_carryover,file:projection_series_b.csv:cg_before_limit,total,0,,"the long-term loss carryover, which kg_lt holds as a loss, grows as kg_lt does; not targeted"
 business_income_drawn,file:projection_series_b.csv:rev_iit_business_income,total,0,,"B: CBO business line (checks only); today: CBO or macro series (total); 2023 total $1,965.3bn gains, $293.9bn losses; the drawn business total, kept for checks; business income is the sum of its 18 parts"
 other_gains,file:projection_series_b.csv:rev_iit_capital_gain_loss,total,1,0.01,B: CBO capital gain line (Form 4797 is in it; no loss limit)
 txbl_ira_dist,file:projection_series_b.csv:rev_iit_pensions,total,1,0.01,B: CBO pensions line

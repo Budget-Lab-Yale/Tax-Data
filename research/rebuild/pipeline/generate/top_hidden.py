@@ -40,7 +40,7 @@ def agi_group(agi):
 
 # ---- The parts the rebuild uses, from PUF fields (build_table.puf_items) ----
 
-PRIMITIVES = (['wages', 'txbl_int', 'div_pref', 'div_ord'] + BT.KG_PIECES + list(BT.PARTS)
+PRIMITIVES = (['wages', 'txbl_int', 'div_pref', 'div_ord'] + BT.KG_PIECES + BT.KG_CARRYOVERS + list(BT.PARTS)
               + ['other_gains', 'txbl_ira_dist', 'txbl_pens_dist', 'nontxbl_pens_dist', 'ui', 'alimony',
                  'state_ref', 'gross_ss', 'exempt_int', 'first_mort_int',
                  'salt_prop'] + list(BT.ADJ_PARTS) + list(BT.NEW_ITEMS) + ['other_agi_remainder'])

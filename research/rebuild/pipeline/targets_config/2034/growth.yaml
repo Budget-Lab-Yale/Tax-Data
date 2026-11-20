@@ -49,6 +49,21 @@ items:
     negative: 'none: capital gain distributions are not negative'
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
+  kg_st_carryover:
+    source: {series: soi 1.4A, item: short term loss carryover}
+    negative: 'none: a loss carryover is stored as a positive amount and is never negative'
+    measure: 'short-term capital loss carryover per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    reason: 'the short-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts; it grows with its own Table 1.4A line, as kg_st''s losses grow with theirs, and past Table 1.4A with CBO capital gains per return, as those losses do (John, 19 November 2026)'
+  kg_lt_carryover:
+    source: {series: soi 1.4A, item: long term loss carryover}
+    negative: 'none: a loss carryover is stored as a positive amount and is never negative'
+    measure: 'long-term capital loss carryover per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    reason: 'the long-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts; it grows with its own Table 1.4A line, as kg_lt''s losses grow with theirs, and past Table 1.4A with CBO capital gains per return, as those losses do (John, 19 November 2026)'
+  capital_gains_this_year:
+    source: {series: soi 1.4, item: sch_d_net_gain}
+    negative: same
+    measure: 'dollars per return with a Schedule D net gain (SOI Table 1.4)'
+    reason: 'this year''s net capital gain or loss is computed from its parts (kg_st, kg_lt, kg_dist and the two carryovers), each grown by its own line; this line grows only its band cut points and the SCF capital gains row''s dollar line, the same line as capital_gains, whose slot the SCF item held before 19 November 2026'
   business_income:
     source: {series: soi 1.4, item: business_income}
     negative: same

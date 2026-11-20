@@ -39,8 +39,12 @@ ORDER = ['wages', 'txbl_int', 'dividends', 'capital_gains', 'other_agi', 'net_wo
          'first_mort_int', 'salt_prop'] \
     + [v for v in META['scf_amounts'] if v not in TAIL and v != 'auto_int_exp'] + list(META['cex_amounts']) + ['gross_ss'] \
     + _CPS_ORDER + ['auto_int_exp'] + list(META.get('sipp_amounts', []))
-ORDER += [v for v in META['items'] if v not in ORDER and v not in META['computed_totals'] and v not in TAIL]
+# The capital loss carryovers (added 19 November 2026) come after TAIL, so that no earlier amount's stream moves.
+KG_CARRYOVERS = list(META.get('kg_carryovers', []))
+ORDER += [v for v in META['items'] if v not in ORDER and v not in META['computed_totals'] and v not in TAIL
+          and v not in KG_CARRYOVERS]
 ORDER += [v for v in TAIL if v in set(META['scf_amounts']) | set(OVERTIME) | set(META['items'])]
+ORDER += [v for v in KG_CARRYOVERS if v in META['items']]
 NET_WORTH_PARTS = META['net_worth_parts']
 RATIOS = META['ratios']                           # share slot: [the dollar item it makes, the amount it multiplies]
 REMAINDERS = META['remainders']                   # item: [total, other part]; the item is the total less the other part
@@ -468,7 +472,8 @@ def draw_dollars(df, maps, year=None):
     parts = META['computed_totals']['business_income']
     out['business_income_drawn'] = out['business_income']
     out['business_income'] = signed_sum(out, parts)
-    for sub in [k for k in META['computed_totals'] if k != 'business_income']:   # schedules, dividends, adjustments
+    # The schedules, dividends, adjustments and this year's net capital gain or loss.
+    for sub in [k for k in META['computed_totals'] if k != 'business_income']:
         sp = META['computed_totals'][sub]
         if sub in ('dividends', 'adjustments') and not all(f'{p}_band' in df for p in sp):
             # A frame with the total's band but not its parts' bands keeps the total's own dollars.
