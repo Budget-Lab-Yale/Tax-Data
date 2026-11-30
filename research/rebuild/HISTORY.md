@@ -1311,3 +1311,7 @@ approved the plan 30 November; not merged).** One commit per change; the round's
   without the dollar term (shifts by age range, no wages and wages), so their zeros can hide holders as the amounts'
   zeros can (John, 19 November). For the CEX flag, the tax side's non-filers hold the flag where the CPS's Schedule C
   says so, as the tax data's non-filers do.
+- Withheld answers (the SCF's code -9 on Schedules C and F and on the Schedule E total, a loss of unknown size) get
+  their own form, a known code with no parameters (FRAMEWORK.md section 5, term 4): the same chance on every loss band
+  and none elsewhere. Each pass such a unit's amount is drawn among losses from the tax side and W, and the network
+  trains on it; before, the amount stayed missing.

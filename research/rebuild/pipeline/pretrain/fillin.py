@@ -52,9 +52,11 @@ delta = -3, a holder of a $5,000 gain reports with chance logistic(-4 + 0.6 x 8.
 with chance logistic(-4 + 0.6 x 8.52 - 3) = 13%. A unit with none reports none. A row matched against another variable
 by function 1 (the CPS's dividends) takes the tax side of its own slot.
 
-A record whose answer the survey withheld (the SCF's code -9: a loss of unknown size; the amount is missing) is left out
-of the fit and is not drawn: its amount stays missing and is not shown in training, as for an item the survey does not
-ask.
+A record whose answer the survey withheld (the SCF's code -9: a loss of unknown size; the amount is missing) has the
+withheld-answer form (FRAMEWORK.md, section 5, term 4, a known code with no parameters): the chance of the answer
+"withheld" is the same for every loss band and zero for every other band. Its amount is drawn each pass from the tax
+side given z0 and the other items, times that form, times W, so it is always a loss; the network trains on the draw. It
+is left out of the fit: with no parameter its term in the likelihood is the same whatever the parameters are.
 
 Writes to the model folder: fill_log.csv (the draws, each pass), form_fits.csv (the fitted parameters, each pass),
 tax_side_log.csv, and at the last pass posterior_<survey>_<item>.parquet and chances_<survey>_<item>.pt (each drawn
@@ -215,11 +217,15 @@ class ReportingForms:
             self.rep[key] = tr['rep_band'][v][self.recs[s]]
             self.known[key] = self.rep[key] >= 0
             withheld = self.form_year[key] & ~self.known[key]
-            common.say(f'  reporting forms {key}: records with the answer withheld (missing; not fit and not drawn): '
-                       f'{int(withheld.sum()):,}, {100 * float(self.weight[s][withheld].sum() / self.weight[s].sum()):.3f}% '
-                       f'of the survey\'s weight')
+            common.say(f'  reporting forms {key}: records with the answer withheld (the withheld-answer form: drawn '
+                       f'among losses, left out of the fit): {int(withheld.sum()):,}, '
+                       f'{100 * float(self.weight[s][withheld].sum() / self.weight[s].sum()):.3f}% of the survey\'s weight')
             assert bool((self.form_year[key] & self.known[key]).any()), f'{key}: no known answer in a year with the form'
             self.loss_term[key] = bool((self.dollars[v] < 0).any())
+            # The only withheld answer the surveys code is a loss of unknown size (the SCF's -9), so the item must be
+            # able to be a loss.
+            assert self.loss_term[key] or not bool(withheld.any()), \
+                f'{key}: answers withheld on an item that cannot be a loss'
             self.X[key] = self.shift_variables(key)
             self.shifts[key] = shift_names(ROW[key])
             self.theta[key] = self.default_start(key)
@@ -308,7 +314,10 @@ class ReportingForms:
     def answer_chance(self, key, theta, k, rep, idx):
         """The log of g for records idx: the chance that a unit with each band gives the record's answer rep
         [records, bands]. A unit with none answers none. A holder answers none with chance 1 - rho; otherwise it
-        reports, and its answer falls in band r with chance T[b, r] (with k = 1, r = b)."""
+        reports, and its answer falls in band r with chance T[b, r] (with k = 1, r = b). An answer the survey withheld
+        (rep below zero: the SCF's code -9, a loss of unknown size) has the withheld-answer form, a known code with no
+        parameters: the same chance for every loss band (log 0 here; a constant does not change a record's draw) and
+        none for zero or a gain."""
         lo = self.report_logit(key, theta, idx)
         log_rho, log_not = torch.nn.functional.logsigmoid(lo), torch.nn.functional.logsigmoid(-lo)
         nb = lo.shape[1]
@@ -322,7 +331,9 @@ class ReportingForms:
         else:
             g_amt = log_rho + torch.log(self.T[key][float(round(k, 2))][:, rep.clamp(min=0)].T)
         g_amt = torch.where(is0[None, :], none, g_amt)
-        return torch.where((rep == 0)[:, None], g_zero, g_amt)
+        loss = (self.dollars[key[1]] < 0)[None, :]
+        g_withheld = torch.where(loss, torch.zeros_like(lo), none)
+        return torch.where((rep < 0)[:, None], g_withheld, torch.where((rep == 0)[:, None], g_zero, g_amt))
 
     def default_start(self, key, loss_shift=0.0):
         """The parameters every form starts from at its first fit: half of holders report at $100, no shifts, and on
@@ -904,11 +915,12 @@ class ReportingForms:
 
     # ---- Each pass ----
 
-    def active(self, key):
-        """The records drawn and fitted for a row this pass: those in a year with the form whose answer is known (not
-        withheld), and on the CPS only those whose filing flag is 1 this pass."""
+    def active(self, key, withheld=False):
+        """The records fitted for a row this pass: those in a year with the form whose answer is known (not withheld),
+        and on the CPS only those whose filing flag is 1 this pass. With withheld, the records drawn: the same and
+        those whose answer the survey withheld."""
         s = key[0]
-        act = self.form_year[key] & self.known[key]
+        act = self.form_year[key] & (self.known[key] | withheld)
         if s == CPS:
             act = act & (self.tr['values'][self.recs[s], C + self.j_filer] == 1)
         return act
@@ -973,12 +985,13 @@ class ReportingForms:
         self.model.train()
 
     def draw_item(self, key, items, epoch, last, zcodes, z0_logw, nf_z0, fz):
-        """Draws the item's amount for every active record whose amount is uncertain: the zero-reporters, and with
-        term 2 every reporter. Writes the draws into the training values, recomputes the totals that have the item as
-        a part, and adds the item's line to the log. fz is the tax side given z0 alone, used only in the log."""
+        """Draws the item's amount for every active record whose amount is uncertain: the zero-reporters, the records
+        whose answer the survey withheld, and with term 2 every reporter. Writes the draws into the training values,
+        recomputes the totals that have the item as a part, and adds the item's line to the log. fz is the tax side
+        given z0 alone, used only in the log."""
         s, v = key
         rep, act = self.rep[key], self.active(key)
-        uncertain = act & ((rep == 0) | (self.T[key] is not None))
+        uncertain = self.active(key, withheld=True) & ((rep <= 0) | (self.T[key] is not None))
         R = uncertain.nonzero().squeeze(1)
         ii = self.recs[s][R]
         others = [u for u in items if u != v]
@@ -1012,6 +1025,14 @@ class ReportingForms:
                'tax side holding at zero-reporters (%)': 100 * wavg(1 - fv[:, 0], zr),
                'filers\' share at zero-reporters (%)': 100 * wavg(share, zr),
                'mean W at zero, zero-reporters': wavg(logW[:, 0].exp(), zr)}
+        # The withheld answers (the withheld-answer form): how many, the tax side's chance of a loss at them (given z0
+        # and the other items), and the losses drawn.
+        wh = (rep[R] < 0).double()
+        loss = (d < 0).double()
+        row.update({'withheld answers drawn (millions)': float((wr * wh).sum()) / 1e6,
+                    'withheld: tax side holding a loss (%)': 100 * wavg(fv @ loss, wh) if bool(wh.any()) else float('nan'),
+                    'withheld: drawn a loss (%)': 100 * wavg(loss[draw], wh) if bool(wh.any()) else float('nan'),
+                    'withheld: loss dollars drawn ($bn, PUF-year dollars)': float((wr * wh * d[draw]).sum()) / 1e9})
         self.log.append(row)
         if last:
             pd.DataFrame({'record_id': self.ids[s][R.cpu().numpy()], 'year': self.years[s][R.cpu().numpy()],

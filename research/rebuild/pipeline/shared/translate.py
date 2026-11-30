@@ -10,7 +10,8 @@ percentile. Function 2, the reporting form of an item, draws the amount on the t
 whose answer leaves it uncertain (most often a zero); it is in pretrain/fillin.py. A presence row (presence_of) takes
 from the survey only whether its item is nonzero: it makes a yes-or-no slot, computed on the PUF from the PUF amounts
 it names, and may have a reporting form without the dollar term. A survey amount can be missing on a record where the survey withholds it (the SCF's code -9); such a record
-is left out of function 1, of the shares and of the reporting form, and the amount is not shown in training.
+is left out of function 1, of the shares and of the reporting form's fit, and in training the withheld-answer form
+draws its amount among losses (pretrain/fillin.py).
 FEATURES.md, "Translation: putting the surveys on the PUF's terms", describes the method.
 """
 import numpy as np

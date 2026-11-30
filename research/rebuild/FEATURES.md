@@ -326,8 +326,8 @@ units by Moore's shares. 2019 wave: 162.8 million units.
 - Schedules C and F (X5704); interest, dividends, tax-exempt interest, wages.
 - Withheld amounts. Where a family's total income (X5729) is negative, the public file replaces a loss on X5704 or
   X5714 by the code -9 (and -2 on X5704, a loss inferred from the business section, becomes -9). The amount is then
-  missing on the family's PEU units: not zero, not shown in training, left out of function 1 and of the reporting
-  form, so the network draws it from the family's other items. In the 2019 wave: 35 rows on X5704 and 65 on X5714
+  missing on the family's PEU units in the table: not zero, left out of function 1 and of the reporting form's fit;
+  during training the withheld-answer form draws it among losses (function 2, below). In the 2019 wave: 35 rows on X5704 and 65 on X5714
   (0.036 and 0.056 million households). X5724 carries the same code but enters only the division of a couple's
   dollars (as an account withdrawal), which the code never meets; X5729 is not read. The SCF's band-income classes
   (`pretrain/qgroups.py`) and its income ranking for the wealth targets (`reweight/scf_targets.py`) put a unit with a
@@ -491,9 +491,9 @@ November 2026; John, 19 November): a holder says yes with a chance that shifts b
 a unit with none says no (function 2, below). Before, a survey's yes or no was taken as right.
 
 **Withheld amounts.** A survey item can be missing on a record where the survey withheld its amount (the SCF's -9
-code, above). Function 1 leaves such a record out of its counts and percentiles, the shares compare the survey's
-units with a known amount, and the slot is absent on that record in training. Missing is not zero: the record is
-neither a zero-reporter nor a holder in function 2: it is not fit and not drawn.
+code, above). Function 1 leaves such a record out of its counts and percentiles, and the shares compare the survey's
+units with a known amount. Missing is not zero: in function 2 the record is neither a zero-reporter nor a holder; it
+has the withheld-answer form, which draws its amount among losses (below).
 
 **Function 1, amounts.** An amount within the dollar line (2015 dollars grown per return to the survey's year) keeps
 its dollars. Beyond the line, by the row's match:
@@ -523,8 +523,8 @@ can be a loss; "percentile" means the survey's p-th percentile holder gets the t
 | every survey | wages | the link wage, then percentile counted over all units from the top; no reporting form |
 | SCF | taxable interest, dividends, tax-exempt interest | dollars, fill-in |
 | SCF | capital gains | this year's net gain or loss (`capital_gains_this_year`: before the $3,000 limit, distributions included, carryovers from earlier years left out; 19 November 2026); losses past the $2,999 loss line matched by percentile to the tax data's losses past $3,000 on the same concept (`loss_line`), so an answer of exactly -$3,000 is read as a loss of $3,000 or more; fill-in; dollars to $50,000, percentile above |
-| SCF | Schedules C and F | fill-in, count from the top; withheld losses missing |
-| SCF | Schedule E total (X5714) | fill-in; income by percentile among units with income, losses by percentile among loss holders; ties in a fixed random order; withheld losses missing |
+| SCF | Schedules C and F | fill-in, count from the top; withheld losses drawn among losses by the withheld-answer form |
+| SCF | Schedule E total (X5714) | fill-in; income by percentile among units with income, losses by percentile among loss holders; ties in a fixed random order; withheld losses drawn among losses by the withheld-answer form |
 | SCF | partnership or S corporation interest | presence only (`k1_owner`); the form without the dollar term (30 November 2026) |
 | SCF | gross Social Security | dollars |
 | CEX | self-employment, against Schedules C and F | presence only (`sch_cf_any`); its dollars are broader than Schedules C and F and are not used; the form without the dollar term (30 November 2026) |
@@ -616,10 +616,19 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    `txbl_pens_dist` and its tax side asked about taxable pensions alone: 20.3% of 2019 tax-data units against 23.85%
    with either, so the 3.6 points of units with an IRA distribution and no pension could not be drawn
    (`explore/2026-11-19/pension_shortfall/RESULTS.md`).
-4. *Withheld answers.* A unit whose answer the survey withheld (the SCF's code -9 on Schedules C and F and on the
-   Schedule E total: a loss of unknown size) is left out of the fit and is not drawn; its amount stays missing and is
-   not shown in training. Where it is drawn for another item, the withheld amount is hidden in the tax side, not read
-   as zero.
+4. *Withheld answers* (since 30 November 2026; FRAMEWORK.md section 5, term 4). A unit whose answer the survey
+   withheld (the SCF's code -9 on Schedules C and F and on the Schedule E total: a loss of unknown size) has the
+   withheld-answer form, a known code with no parameters: the chance of the answer "withheld" is the same for every
+   loss band and zero for zero and for every gain. Each pass its amount is drawn like a zero-reporter's, from the tax
+   side given z0 and the other items times that form times W, so it is drawn among the loss bands in proportion to
+   how often units like it hold each loss; the batches train on the draw. It is left out of the fit: with no
+   parameter, its term in the likelihood does not depend on the form's parameters. `fill_log.csv` reports, for each
+   item and pass, the withheld answers drawn, the tax side's chance of a loss at them and the loss dollars drawn.
+   Before a unit's first draw (the first pass of the forms) a withheld amount is hidden in the tax side of the other
+   items, not read as zero. Before 30 November 2026 such a unit was not drawn and its amount stayed missing in
+   training. Example: a unit with a withheld Schedule E answer whose tax side gives a loss of $1,000-5,000 with chance
+   3% and a loss of $5,000-20,000 with chance 1% (and no other loss) is drawn into the first with chance 75% and the
+   second with 25%, each then times W.
 
 Example: a unit that reports no interest and whose tax side gives 52.7% none and 4.0% in the band around $50. If the
 fitted chance that a $50 holder reports is 24%, that band enters the draw with weight 4.0% x 76% = 3.0%, and none with
