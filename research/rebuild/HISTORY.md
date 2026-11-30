@@ -1307,3 +1307,7 @@ approved the plan 30 November; not merged).** One commit per change; the round's
   was compared with that sum but its tax side asked about taxable pensions alone, so the 3.6 points of 2019 units with
   an IRA distribution and no pension could not be drawn (`explore/2026-11-19/pension_shortfall/RESULTS.md`). The CPS's
   taxable pensions part follows each drawn total. The SIPP's pensions are unchanged.
+- The two yes-or-no items, the CEX's Schedules C and F flag and the SCF's partnership flag, get the reporting form
+  without the dollar term (shifts by age range, no wages and wages), so their zeros can hide holders as the amounts'
+  zeros can (John, 19 November). For the CEX flag, the tax side's non-filers hold the flag where the CPS's Schedule C
+  says so, as the tax data's non-filers do.

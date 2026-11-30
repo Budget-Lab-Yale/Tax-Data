@@ -132,7 +132,8 @@
      "scorp_active_loss",
      "scorp_179"
     ],
-    "reason": "presence only (John, 16 November 2026): the SCF gives whether the unit holds a partnership, S corporation or LLC interest (the business section: the legal form of actively managed businesses 1 and 2, and the kinds of businesses not actively managed; on the unit that holds the business; build_scf.R), not an amount. On the PUF the flag is 1 where any partnership or S corporation amount is nonzero"
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}},
+    "reason": "presence only (John, 16 November 2026): the SCF gives whether the unit holds a partnership, S corporation or LLC interest (the business section: the legal form of actively managed businesses 1 and 2, and the kinds of businesses not actively managed; on the unit that holds the business; build_scf.R), not an amount. On the PUF the flag is 1 where any partnership or S corporation amount is nonzero. Since 30 November 2026 (John, 19 November) the reporting form without the dollar term: a holder answers yes with a chance that shifts by age range, no wages and wages; a unit with none answers no; a no is drawn as a hidden holder from the tax side and W. The SCF's yes-share is above the tax data's from the 2019 wave on (2018: 6.5% against 5.4%), which this form cannot produce, so it may draw few hidden holders"
    },
    {
     "survey": "scf",
@@ -298,7 +299,8 @@
      "sole_prop",
      "farm"
     ],
-    "reason": "presence only (John, 16 November 2026): the CEX's self-employment income or loss (SEMPFRMM) is broader than Schedules C and F (the items it replaced read 'own nonfarm business, partnership or professional practice'; $769 billion against $457 billion on Schedules C and F in 2019: explore/2026-11-15/translation_review/cex_sipp/REVIEW.md), so its dollars are not used and the CEX gives only whether the unit has any. On the PUF the flag is 1 where Schedule C or Schedule F is nonzero"
+    "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}},
+    "reason": "presence only (John, 16 November 2026): the CEX's self-employment income or loss (SEMPFRMM) is broader than Schedules C and F (the items it replaced read 'own nonfarm business, partnership or professional practice'; $769 billion against $457 billion on Schedules C and F in 2019: explore/2026-11-15/translation_review/cex_sipp/REVIEW.md), so its dollars are not used and the CEX gives only whether the unit has any. On the PUF the flag is 1 where Schedule C or Schedule F is nonzero. Since 30 November 2026 (John, 19 November) the reporting form without the dollar term: a holder answers yes with a chance that shifts by age range, no wages and wages; a unit with none answers no; a no is drawn as a hidden holder from the tax side and W (2019: 11.5% of CEX units say yes against 18.8% of tax-data units holding Schedule C or F)"
    },
    {
     "survey": "cps",

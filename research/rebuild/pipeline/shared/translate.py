@@ -9,7 +9,7 @@ data's amount at the same position: the same weighted count of units above it (c
 percentile. Function 2, the reporting form of an item, draws the amount on the tax data's definition for the records
 whose answer leaves it uncertain (most often a zero); it is in pretrain/fillin.py. A presence row (presence_of) takes
 from the survey only whether its item is nonzero: it makes a yes-or-no slot, computed on the PUF from the PUF amounts
-it names. A survey amount can be missing on a record where the survey withholds it (the SCF's code -9); such a record
+it names, and may have a reporting form without the dollar term. A survey amount can be missing on a record where the survey withholds it (the SCF's code -9); such a record
 is left out of function 1, of the shares and of the reporting form, and the amount is not shown in training.
 FEATURES.md, "Translation: putting the surveys on the PUF's terms", describes the method.
 """
@@ -49,11 +49,17 @@ for _r in TABLE:
     if _r.get('shared_with'):
         assert not {'dollar_line', 'loss_cap', 'reporting_form'} & set(_r), f'{_key}: a row shared with a survey has no amount settings'
     elif 'presence_of' in _r:
-        assert not {'dollar_line', 'loss_cap', 'reporting_form', 'match', 'loss_match', 'ties'} & set(_r), \
+        assert not {'dollar_line', 'loss_cap', 'match', 'loss_match', 'ties'} & set(_r), \
             f'{_key}: a presence row has no amount settings'
         assert _r['items'], f'{_key}: a presence row has items'
         assert _r['presence_of'] and all(isinstance(v, str) for v in _r['presence_of']), \
             f'{_key}: presence_of names PUF amounts'
+        # A presence row may have a reporting form without the dollar term (John, 19 November 2026): a holder reports
+        # holding with a chance that shifts by the listed taken-as-right variables, and a unit with none reports none.
+        _f = _r.get('reporting_form')
+        assert not _f or (set(_f) <= {'zero_chance', '_name'}
+                          and set(_f['zero_chance'].get('shifts', [])) <= {'age_range', 'wages'}), \
+            f'{_key}: a presence row\'s reporting form has zero_chance only (no dollar factor)'
     elif _r['variable'] in CATEGORY_VARIABLES:
         assert not {'dollar_line', 'loss_cap', 'reporting_form'} & set(_r), f'{_key}: a category has no amount settings'
     else:
@@ -125,7 +131,7 @@ def with_form():
 
 def form_scale(row):
     """The row's dollar factor k and whether it is fit. Without term 2, k is 1 and fixed: reporters' dollars are
-    right."""
+    right (and a presence row, which has no dollars, reports exactly whether it holds)."""
     sc = row['reporting_form'].get('scale', {})
     return float(sc.get('k', 1.0)), bool(sc.get('fit', False))
 

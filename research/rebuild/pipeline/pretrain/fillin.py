@@ -19,7 +19,8 @@ refit does three things for every survey and item:
    - non-filers: the network under the CPS's label at the CPS year nearest the survey year, with the filing flag 0. A
      CPS row whose filing flag is 0 in a pass carries its answers as reported in that pass and is never drawn, so this
      answer is learned from the CPS's own answers, not from the method's draws. An item the CPS does not measure is
-     zero for every non-filer, as in the tax data;
+     zero for every non-filer, as in the tax data; a presence flag the CPS rows do not carry but whose parts they do
+     (the CEX's Schedules C and F flag) is 1 unless every part is zero, from the network's chances of the parts;
    - the two are mixed in proportion to the tax data's expected units of each kind like the record: F x P_PUF(z0) for
      filers and N x P_CPS(z0 | not filing) for non-filers, where F and N are the tax data's filers and non-filers in the
      survey year (tax_data_<year>.parquet) and the chances come from the network. Example, 2019: F = 148.5 million,
@@ -43,7 +44,9 @@ refit does three things for every survey and item:
 
 The form (FRAMEWORK.md, section 5): term 1, the chance a holder of d dollars reports any amount,
 logistic(a + c1 x ln|d| + shifts by age range and wages + delta x [d is a loss]); term 2, a reporter reports k x d (k
-fixed, or fit over a grid). The loss shift delta is on every item whose amount can be a loss (an item with loss bands):
+fixed, or fit over a grid). A yes-or-no item (a presence row: the SCF's partnership flag, the CEX's Schedules C and F
+flag) has the form without the dollar term: a holder answers yes with chance logistic(a + the shifts), a unit with
+none answers no. The loss shift delta is on every item whose amount can be a loss (an item with loss bands):
 it lets a loss holder report at a different rate from a gain holder of the same size. Example: with a = -4, c1 = 0.6 and
 delta = -3, a holder of a $5,000 gain reports with chance logistic(-4 + 0.6 x 8.52) = 75%, and a holder of a $5,000 loss
 with chance logistic(-4 + 0.6 x 8.52 - 3) = 13%. A unit with none reports none. A row matched against another variable
@@ -94,8 +97,13 @@ K_ALL = np.round(np.arange(0.50, 1.5001, 0.01), 2)      # the dollar factors k m
 K_COARSE = np.round(np.arange(0.50, 1.5001, 0.05), 2)   # tried first; then every 0.01 within 0.04 of the best
 CPS = 'cps'                                             # the source whose rows carry a filing flag
 CPS_YEARS = [y for y in common.SETTINGS['cps']['years'] if y in M.YEARS]
+# The yes-or-no items with a form (presence rows: the SCF's partnership flag, the CEX's Schedules C and F flag). Their
+# form has no dollar term: a holder answers yes with chance logistic(a + shifts), a unit with none answers no.
+FLAG_ITEMS = [v for v in MAPPED if v in M.COMPUTED_FLAGS]
 for _k in KEYS:
-    assert _k[1] in M.AMOUNTS and 'puf' in M.PRESENT_ON[_k[1]], f'{_k}: a form needs an amount the PUF has'
+    assert (_k[1] in M.AMOUNTS or _k[1] in FLAG_ITEMS) and 'puf' in M.PRESENT_ON[_k[1]], \
+        f'{_k}: a form needs an amount or a presence flag the PUF has'
+    assert _k[1] not in FLAG_ITEMS or TR.form_scale(ROW[_k]) == (1.0, False), f'{_k}: a yes-or-no item has no dollar factor'
 
 
 def copy_parts():
@@ -157,12 +165,15 @@ class ReportingForms:
                                     device=device)
         # 1. Each band's amount in PUF-year dollars (the weighted mean of the real PUF amounts in it), for the form's
         #    curve, the wage shift and the logs.
+        #    A yes-or-no item has no dollars: its two values (no, yes) count as zero dollars in the logs.
         rep = qgroups.rep_maps()
         self.dollars = {}
-        for v in set(MAPPED) | {'wages'}:
+        for v in (set(MAPPED) - set(FLAG_ITEMS)) | {'wages'}:
             d = rep[v].set_index('band')['value'].reindex(range(M.N_CHOICES[v])).to_numpy(float)
             assert not np.isnan(d).any(), f'{v}: a band with no amount in the PUF map'
             self.dollars[v] = torch.tensor(d, dtype=torch.float64, device=device)
+        for v in FLAG_ITEMS:
+            self.dollars[v] = torch.zeros(M.N_CHOICES[v], dtype=torch.float64, device=device)
         # 2. The PUF's share of returns in each AGI group: the prior over the label when the tax side is asked given z0.
         puf = train_rows[(train_rows['source'] == 'puf').to_numpy()]
         pw = puf.groupby(LABEL)['weight'].sum().reindex(range(N_GROUPS), fill_value=0.0).to_numpy(float)
@@ -195,8 +206,10 @@ class ReportingForms:
         #    shift, its dollar factor (and term 2 as chances over bands), and the parameters (a, c1, shifts, and the
         #    loss shift) to start from: half of holders report at $100, no shifts.
         self.form_year, self.rep, self.known, self.X, self.theta, self.k, self.T, self.shifts = {}, {}, {}, {}, {}, {}, {}, {}
-        self.loss_term = {}
+        self.loss_term, self.head = {}, {}
         for key in KEYS:
+            # The parameters before the shifts: a and c1, or a alone for a yes-or-no item (no dollar term).
+            self.head[key] = 1 if key[1] in FLAG_ITEMS else 2
             s, v = key
             self.form_year[key] = torch.tensor([TR.has_form(ROW[key], int(y)) for y in self.years[s]], device=device)
             self.rep[key] = tr['rep_band'][v][self.recs[s]]
@@ -279,13 +292,17 @@ class ReportingForms:
 
     def report_logit(self, key, theta, idx):
         """The log-odds that a holder reports, for records idx and every band [records, bands]: a + c1 x ln|d| + the
-        shifts, plus the loss shift (the last parameter) on the loss bands of an item with losses."""
+        shifts, plus the loss shift (the last parameter) on the loss bands of an item with losses. A yes-or-no item has
+        no dollar term: a + the shifts."""
         d = self.dollars[key[1]]
-        L = torch.log(d.abs().clamp(min=1.0))
-        nx = self.X[key].shape[1]
-        lo = theta[0] + theta[1] * L[None, :] + (self.X[key][idx] @ theta[2:2 + nx])[:, None]
+        nx, h = self.X[key].shape[1], self.head[key]
+        lo = theta[0] + (self.X[key][idx] @ theta[h:h + nx])[:, None]
+        if h == 2:
+            lo = lo + theta[1] * torch.log(d.abs().clamp(min=1.0))[None, :]
+        else:
+            lo = lo.expand(-1, len(d))
         if self.loss_term[key]:
-            lo = lo + theta[2 + nx] * (d < 0).double()[None, :]
+            lo = lo + theta[h + nx] * (d < 0).double()[None, :]
         return lo
 
     def answer_chance(self, key, theta, k, rep, idx):
@@ -309,8 +326,10 @@ class ReportingForms:
 
     def default_start(self, key, loss_shift=0.0):
         """The parameters every form starts from at its first fit: half of holders report at $100, no shifts, and on
-        an item with losses the loss shift at loss_shift (0: losses reported as gains of the same size)."""
-        return torch.tensor([-math.log(100.0), 1.0] + [0.0] * len(self.shifts[key])
+        an item with losses the loss shift at loss_shift (0: losses reported as gains of the same size). A yes-or-no
+        item starts with half of holders reporting (a = 0), no shifts."""
+        head = [-math.log(100.0), 1.0] if self.head[key] == 2 else [0.0]
+        return torch.tensor(head + [0.0] * len(self.shifts[key])
                             + ([loss_shift] if self.loss_term[key] else []), dtype=torch.float64, device=self.device)
 
     def all_gains_start(self, key):
@@ -395,23 +414,26 @@ class ReportingForms:
             n_tried = len(tried)
         assert math.isfinite(ll), f'{key}: the fit gives some answer a chance of zero'
         self.theta[key], self.k[key] = th, k0
-        nx = self.X[key].shape[1]
-        delta = float(th[2 + nx]) if self.loss_term[key] else float('nan')
+        nx, h = self.X[key].shape[1], self.head[key]
+        delta = float(th[h + nx]) if self.loss_term[key] else float('nan')
+        c1 = float(th[1]) if h == 2 else float('nan')        # a yes-or-no item has no dollar term
+        nan = float('nan')
         logistic = lambda x: 100 / (1 + float(np.exp(np.clip(-x, -700, 700))))
         row = {'pass': epoch, 'survey': key[0], 'item': key[1], 'log-likelihood per unit': ll,
                'log-likelihood per unit, warm start': lls['warm'], 'log-likelihood per unit, default start': lls['default'],
-               'log-likelihood per unit, default start with loss shift -5': lls.get('default, loss shift -5', float('nan')),
-               'log-likelihood per unit, every gain holder reports start': lls.get('every gain holder reports', float('nan')),
+               'log-likelihood per unit, default start with loss shift -5': lls.get('default, loss shift -5', nan),
+               'log-likelihood per unit, every gain holder reports start': lls.get('every gain holder reports', nan),
                'start kept': kept, 'k': k0,
-               'k values tried': n_tried, 'a': float(th[0]), 'c1': float(th[1]),
-               'half report at ($)': float(np.exp(np.clip(-float(th[0]) / float(th[1]), -700, 700))) if th[1] > 0
-               else float('nan'),
-               **{f'reports at ${x:,} (%)': logistic(float(th[0]) + float(th[1]) * math.log(x))
+               'k values tried': n_tried, 'a': float(th[0]), 'c1': c1,
+               'half report at ($)': float(np.exp(np.clip(-float(th[0]) / c1, -700, 700))) if h == 2 and c1 > 0 else nan,
+               **{f'reports at ${x:,} (%)': logistic(float(th[0]) + c1 * math.log(x)) if h == 2 else nan
                   for x in (50, 500, 5000, 50000)},
+               'yes-or-no item: a holder reports, age 35-44 with $50,000 of wages (%)': logistic(float(th[0])) if h == 1
+               else nan,
                'loss shift': delta,
-               'reports at a $5,000 loss (%)': logistic(float(th[0]) + float(th[1]) * math.log(5000) + delta)
-               if self.loss_term[key] else float('nan'),
-               **{n: float(x) for n, x in zip(self.shifts[key], th[2:2 + nx])}}
+               'reports at a $5,000 loss (%)': logistic(float(th[0]) + c1 * math.log(5000) + delta)
+               if self.loss_term[key] else nan,
+               **{n: float(x) for n, x in zip(self.shifts[key], th[h:h + nx])}}
         self.fit_log.append(row)
         return row
 
@@ -643,6 +665,8 @@ class ReportingForms:
                 shown = shown.clone()
                 shown[j] = True
             else:
+                assert not (g in M.COMPUTED_FLAGS and any(CPS in M.PRESENT_ON[q] for q in M.COMPUTED_FLAGS[g])), \
+                    f'{g}: a given presence flag whose parts the CPS carries is not handled on the non-filers\' side'
                 logp = logp + torch.where(keys[:, j] <= 0, 0.0, -math.inf).double()
         # The items' distributions; the network is not run when none of the items is on the CPS (its answer would not
         # be used: a non-filer holds none of such an item).
@@ -652,10 +676,31 @@ class ReportingForms:
         for v in items:
             if v in on:
                 out[v] = full[self.slot[v]].exp()
+            elif v in M.COMPUTED_FLAGS and any(CPS in M.PRESENT_ON[q] for q in M.COMPUTED_FLAGS[v]):
+                out[v] = self.nonfiler_flag(keys, years, shown, v, net)
             else:
                 out[v] = torch.zeros(n, M.N_CHOICES[v], dtype=torch.float64, device=self.device)
                 out[v][:, 0] = 1.0
         return out, logp
+
+    def nonfiler_flag(self, keys, years, shown, v, net=None):
+        """The non-filers' chances of a presence flag the CPS rows do not carry but whose parts they do (the CEX's
+        Schedules C and F flag: the CPS has Schedule C, and its farm income is zero by its rows): the flag is 0 when
+        every part is zero, so its chance of 0 is the chance that the first part on the CPS is zero, times the chance
+        that the next is zero given that, and so on. A part the CPS does not carry is zero for every non-filer, as in
+        the tax data. Returns [records, 2]."""
+        k0, sh = keys.clone(), shown.clone()
+        log0 = torch.zeros(len(keys), dtype=torch.float64, device=self.device)
+        for q in M.COMPUTED_FLAGS[v]:
+            if CPS not in M.PRESENT_ON[q]:
+                continue
+            j = self.slot[q]
+            k0[:, j] = 0
+            r, _ = self.cps_call(k0, years, sh, True, [j], net=net)
+            log0 = log0 + r[j]
+            sh[j] = True
+        p0 = log0.exp()
+        return torch.stack([p0, 1 - p0], 1)
 
     @torch.no_grad()
     def log_not_filing(self, net=None):
@@ -917,7 +962,9 @@ class ReportingForms:
         pd.DataFrame(self.fit_log).to_csv(os.path.join(common.MODEL, 'form_fits.csv'), index=False)
         pd.DataFrame(self.side_log).to_csv(os.path.join(common.MODEL, 'tax_side_log.csv'), index=False)
         common.say(f'  pass {epoch} forms: ' + ' | '.join(
-            f"{r['survey']} {r['item']} half report at ${r['half report at ($)']:,.0f}, c1 {r['c1']:.3f}"
+            (f"{r['survey']} {r['item']} half report at ${r['half report at ($)']:,.0f}, c1 {r['c1']:.3f}"
+             if math.isfinite(r['c1']) else f"{r['survey']} {r['item']} a holder reports "
+             f"{r['yes-or-no item: a holder reports, age 35-44 with $50,000 of wages (%)']:.1f}%")
             + (f", loss shift {r['loss shift']:.2f} ({r['start kept']})" if math.isfinite(r['loss shift'])
                else f" ({r['start kept']})")
             for r in self.fit_log[-len(KEYS):]) + ' || draws: ' + ' | '.join(

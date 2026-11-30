@@ -486,7 +486,9 @@ It makes a yes-or-no slot shared by the PUF and that survey: on the survey, 1 wh
 the tax data and generated records, 1 where any of the PUF amounts the row names is nonzero (computed, never drawn).
 The survey's amount slot for that concept is then absent on its rows. Two rows use it: the SCF's partnership and S
 corporation interest (`k1_owner`, against the ten partnership and S corporation parts) and the CEX's self-employment
-income (`sch_cf_any`, against Schedules C and F). Presence rows have no reporting form.
+income (`sch_cf_any`, against Schedules C and F). Both have the reporting form without the dollar term (since 30
+November 2026; John, 19 November): a holder says yes with a chance that shifts by age range, no wages and wages, and
+a unit with none says no (function 2, below). Before, a survey's yes or no was taken as right.
 
 **Withheld amounts.** A survey item can be missing on a record where the survey withheld its amount (the SCF's -9
 code, above). Function 1 leaves such a record out of its counts and percentiles, the shares compare the survey's
@@ -523,9 +525,9 @@ can be a loss; "percentile" means the survey's p-th percentile holder gets the t
 | SCF | capital gains | this year's net gain or loss (`capital_gains_this_year`: before the $3,000 limit, distributions included, carryovers from earlier years left out; 19 November 2026); losses past the $2,999 loss line matched by percentile to the tax data's losses past $3,000 on the same concept (`loss_line`), so an answer of exactly -$3,000 is read as a loss of $3,000 or more; fill-in; dollars to $50,000, percentile above |
 | SCF | Schedules C and F | fill-in, count from the top; withheld losses missing |
 | SCF | Schedule E total (X5714) | fill-in; income by percentile among units with income, losses by percentile among loss holders; ties in a fixed random order; withheld losses missing |
-| SCF | partnership or S corporation interest | presence only (`k1_owner`) |
+| SCF | partnership or S corporation interest | presence only (`k1_owner`); the form without the dollar term (30 November 2026) |
 | SCF | gross Social Security | dollars |
-| CEX | self-employment, against Schedules C and F | presence only (`sch_cf_any`); its dollars are broader than Schedules C and F and are not used |
+| CEX | self-employment, against Schedules C and F | presence only (`sch_cf_any`); its dollars are broader than Schedules C and F and are not used; the form without the dollar term (30 November 2026) |
 | CEX | gross Social Security | dollars |
 | CPS | dividends, into qualified dividends | ranked against the tax data's ordinary dividends; fill-in, percentile |
 | CPS | capital gains, into long-term gains | not shown in training; gives the tax data's non-filers their gains from tax year 2018 (zero before) |
@@ -558,7 +560,9 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    the filers' part comes from the network under the PUF's label, mixed over the 12 AGI groups (the label is never
    hidden on PUF rows) by each group's share of 2015 returns times the network's chance of the unit's z0 within the
    group; the non-filers' part from the network under the CPS label at the nearest CPS year with the filing flag 0
-   (an item the CPS does not measure is zero for them). The two are weighted by the tax data's filers F and
+   (an item the CPS does not measure is zero for them; a yes-or-no flag the CPS rows do not carry but whose parts
+   they do, the CEX's `sch_cf_any`, is no exactly when every part is zero: the network's chance that Schedule C is
+   zero times its chance that farm income, zero on CPS rows, is zero given that). The two are weighted by the tax data's filers F and
    non-filers N in the survey year times the network's chance of z0 among each: F x P_PUF(z0) against
    N x P_CPS(z0 | not filing). Example, 2019: F = 148.5 million, N = 21.5 million; with P_PUF(z0) = 0.4% and
    P_CPS(z0 | not filing) = 0.1%, the filers' share is 594,000 / 615,500 = 96.5%. A CPS row is drawn, against the
@@ -567,7 +571,10 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
 2. *The fit.* The form: a holder of d dollars reports any amount with chance logistic(a + c1 ln|d| + shifts +
    delta x [d is a loss]), the shifts an indicator for each age range other than 35-44, an indicator of no wages and
    ln(wages / $50,000); a reporter reports k x d (k fixed, 1 by default, or fit on a grid from 0.50 to 1.50); a unit
-   with none reports none. The loss shift delta is fitted on every item whose amount can be a loss (SCF capital gains,
+   with none reports none. A yes-or-no item has the same form without the dollar term: a holder says yes with chance
+   logistic(a + shifts), and a unit with none says no; it starts from a = 0 (half of holders say yes), and its log
+   (`form_fits.csv`) gives the chance at the base cell (age 35-44, wages $50,000). Example: with a = 1.0 and a shift
+   of -0.5 for no wages, a holder with no wages says yes with chance logistic(0.5) = 62%. The loss shift delta is fitted on every item whose amount can be a loss (SCF capital gains,
    Schedules C and F and the Schedule E total; CPS Schedule C): a loss holder may report at a different rate from a
    gain holder of the same size. Example: with a = -4, c1 = 0.6 and delta = -3, a holder of a $5,000 gain reports with
    chance 75% and a holder of a $5,000 loss with chance 13%. Without it the form treats a loss holder like a gain
@@ -1400,7 +1407,8 @@ after another on one machine with one GPU it would be roughly 20 hours.
   them meanwhile. A dollar factor k fit together with the reporting curve is weakly pinned down for dividends and
   capital gains.
 - The reporting forms explain a survey's zeros by holders who do not report; a survey with more holders than the tax
-  data (the SCF's Schedule E income) needs term 3 of the form, which is not built. The filers' part of the tax side
+  data (the SCF's Schedule E income; the SCF's partnership flag from the 2019 wave on, 6.5-9.0% saying yes against
+  5.3-5.4% of tax-data units) needs term 3 of the form, which is not built. The filers' part of the tax side
   reads the network under the PUF's 2015 label, not the tax data of each survey year. Its non-filers' part holds none
   of an item the CPS rows do not carry in training, while the tax data's non-filers hold some: the SCF's Schedule E
   total (4.0-4.8% of non-filers in the tax data, from the CPS's rents and estate income) and, from tax year 2021,
