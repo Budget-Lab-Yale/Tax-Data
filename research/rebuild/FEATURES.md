@@ -101,6 +101,9 @@ sum of its parts. More:
   gain this year and a $20,000 carryover has `kg_st` = -$15,000 and this-year short-term net $5,000; grown to 2019
   with the short-term loss factor 0.989, `kg_st` is -$14,835, the carryover $19,780 and the this-year net $4,945;
 - gross pensions `gross_pens_dist` = taxable pensions + the non-taxable rest;
+- taxable pensions plus taxable IRA distributions `txbl_pens_ira_dist` = `txbl_pens_dist` + `txbl_ira_dist`
+  (E01700 + E01400; since 30 November 2026). It is not part of AGI on its own (its parts are) and no target reads it;
+  it is the slot the CPS's pensions answer is stored in (below, "Translation");
 - taxable Social Security `ss_taxable`, on every record, by the section 86 worksheet as tax-simulator-gpu computes it
   (`shared/common.taxable_social_security`): provisional income is half the benefits plus modified AGI (AGI without
   taxable benefits, plus tax-exempt interest, plus the student loan interest deduction); 50% is taxable above $25,000
@@ -432,7 +435,10 @@ share the spouse's share of wages. The PUF also shares:
 - with the SCF, this year's net capital gain or loss (`capital_gains_this_year`), the Schedule E total, the
   partnership flag, tax-exempt interest and taxable interest. The file's `capital_gains` (with the loss carryovers) is
   the PUF's alone since 19 November 2026;
-- with the CPS and SIPP, taxable pensions;
+- with the SIPP, taxable pensions; with the CPS, taxable pensions plus taxable IRA distributions
+  (`txbl_pens_ira_dist`, since 30 November 2026), and its two parts as the CPS's rows give them: taxable pensions
+  holds the same answer and taxable IRA distributions are zero (the CPS takes every retirement distribution as a
+  pension);
 - with the CPS alone, the other PUF tax items the CPS asks (rents, unemployment, the rest of AGI and the like). The
   items it does not ask are PUF-only in training, but the CPS rows of the translation table still give the tax data's
   non-filers a zero for them.
@@ -523,7 +529,7 @@ can be a loss; "percentile" means the survey's p-th percentile holder gets the t
 | CEX | gross Social Security | dollars |
 | CPS | dividends, into qualified dividends | ranked against the tax data's ordinary dividends; fill-in, percentile |
 | CPS | capital gains, into long-term gains | not shown in training; gives the tax data's non-filers their gains from tax year 2018 (zero before) |
-| CPS | pensions, with the 1099-R survivor and disability pensions | all taken as taxable pensions, compared with taxable pensions plus taxable IRA distributions; fill-in, dollars; the non-taxable rest is zero |
+| CPS | pensions, with the 1099-R survivor and disability pensions | stored in the computed total `txbl_pens_ira_dist` (taxable pensions plus taxable IRA distributions; 30 November 2026), against which it is compared, and the reporting form's tax side asks about that total; fill-in, dollars. The same answer is the CPS's taxable pensions (the part, which follows the drawn total); its IRA distributions and the non-taxable rest of pensions are zero |
 | CPS | unemployment | fill-in, dollars |
 | CPS | Schedule C | fill-in, count from the top |
 | CPS | gross Social Security, rents, the filing flag, the rest | dollars |
@@ -595,8 +601,14 @@ reported is kept aside and enters only through the form. From pass `fill_from_pa
    over the same with them hidden. Items are drawn in turn, each given the others' new draws; the batches of the pass
    train on the draws. Totals the survey carries that have a drawn part (on the CPS: dividends, Schedules C and F,
    business income) are computed again from their parts after each draw, and hidden when W is computed for a part.
-   The CPS's dividends and pensions rows, matched against another variable by function 1, take the tax side of their
-   own slots (qualified dividends, taxable pensions).
+   The CPS's dividends row, matched against ordinary dividends by function 1, takes the tax side of its own slot
+   (qualified dividends). The CPS's pensions form is on the total `txbl_pens_ira_dist`, so its tax side asks the
+   network about taxable pensions plus taxable IRA distributions; the CPS row's part `txbl_pens_dist`, which holds the
+   same answer, is cut again from each drawn total (the survey year's median in the total's band, cut on the part's
+   cut points), and is hidden when W is computed for the total. Before 30 November 2026 the form was on
+   `txbl_pens_dist` and its tax side asked about taxable pensions alone: 20.3% of 2019 tax-data units against 23.85%
+   with either, so the 3.6 points of units with an IRA distribution and no pension could not be drawn
+   (`explore/2026-11-19/pension_shortfall/RESULTS.md`).
 4. *Withheld answers.* A unit whose answer the survey withheld (the SCF's code -9 on Schedules C and F and on the
    Schedule E total: a loss of unknown size) is left out of the fit and is not drawn; its amount stays missing and is
    not shown in training. Where it is drawn for another item, the withheld amount is hidden in the tax side, not read

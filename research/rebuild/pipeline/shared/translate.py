@@ -69,12 +69,12 @@ for _r in TABLE:
             assert set(_f.get('scale', {})) <= {'k', 'fit'} and _f.get('scale', {}).get('k', 1.0) > 0, \
                 f'{_key}: scale has k (above 0) and fit'
         assert _r.get('part') in (None, 'positive', 'loss'), f'{_key}: part is positive, loss or absent'
-        # rank_against: the PUF variable, or the list of variables summed, that the survey amount is matched against
-        # in place of the row's own. A survey that reports only a total (the CPS's dividends) is matched against the
-        # PUF's total and stored in one of its parts.
+        # rank_against: the PUF variable that the survey amount is matched against in place of the row's own. A survey
+        # that reports only a total (the CPS's dividends) is matched against the PUF's total and stored in one of its
+        # parts. (A survey item that stands for a sum of PUF items is stored in a computed total of its own instead,
+        # as the CPS's pensions are, since 30 November 2026.)
         _ra = _r.get('rank_against')
-        assert _ra is None or isinstance(_ra, str) or (isinstance(_ra, list) and all(isinstance(x, str) for x in _ra)), \
-            f'{_key}: rank_against is a name or a list of names'
+        assert _ra is None or isinstance(_ra, str), f'{_key}: rank_against is the name of one PUF variable'
         # match: how amounts beyond the dollar line are matched; loss_match: the same for losses, if they are
         # matched another way
         assert _r.get('match', 'count') in MATCHES, f'{_key}: match is one of {MATCHES}'
@@ -131,15 +131,9 @@ def form_scale(row):
 
 
 def against(row):
-    """The PUF variables that a row's amount is compared with, summed: rank_against, or else the row's own
-    variable."""
-    a = row.get('rank_against') or row['variable']
-    return [a] if isinstance(a, str) else list(a)
-
-
-def against_name(row):
-    """The tax data's column for against(row): the variable, or its parts joined by '+'."""
-    return '+'.join(against(row))
+    """The PUF variable that a row's amount is compared with: rank_against, or else the row's own variable. It is the
+    tax data's column of that name."""
+    return row.get('rank_against') or row['variable']
 
 
 def not_asked(row, year):

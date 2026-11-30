@@ -61,6 +61,11 @@ KG_THIS_YEAR = 'capital_gains_this_year'
 KG_TY_PARTS = {'kg_st_this_year': ('kg_st', 'kg_st_carryover'), 'kg_lt_this_year': ('kg_lt', 'kg_lt_carryover')}
 # kg_st and kg_lt as generation computes them from the drawn parts: {piece: {part: sign}}.
 KG_FROM_PARTS = {kg: {p: 1, co: -1} for p, (kg, co) in KG_TY_PARTS.items()}
+# Taxable pensions plus taxable IRA distributions (E01700 + E01400): the concept the CPS's pensions item is compared
+# with (John, 30 November 2026). The CPS counts every retirement distribution it asks as taxable pensions, IRA
+# withdrawals included, so its item stands for this sum. It is computed from its two parts, never drawn, and it is
+# the slot the CPS's pensions answer is stored in (as capital_gains_this_year is the SCF's capital gains slot).
+PENS_IRA = 'txbl_pens_ira_dist'
 # The PUF fields of the eleven statutory adjustments.
 ADJ_FIELDS = ['E03150', 'E03210', 'E03220', 'E03230', 'E03240', 'E03260', 'E03270', 'E03290',
               'E03300', 'E03400', 'E03500']
@@ -82,7 +87,10 @@ ITEMS = {
     KG_CARRYOVERS[0]: (0, False, None), KG_CARRYOVERS[1]: (0, False, None), KG_THIS_YEAR: (0, True, 'percentile'),
     # This year's short-term and long-term nets (PUF only), the parts generation draws for kg_st and kg_lt. Neither is
     # part of AGI on its own: kg_st and kg_lt are.
-    **{p: (0, False, None) for p in KG_TY_PARTS}}
+    **{p: (0, False, None) for p in KG_TY_PARTS},
+    # Taxable pensions plus taxable IRA distributions (shared with the CPS), computed from the two; not part of AGI on
+    # its own, since its parts are.
+    PENS_IRA: (0, False, None)}
 # The 18 parts of business income: each part's PUF field and its sign in business income. Losses are stored as
 # positive amounts. The unnamed rest of Schedule E (sche_other) has no field; it is computed in puf_items.
 PARTS = {
@@ -121,6 +129,7 @@ K1_PARTS = [p for p in PARTS if p.startswith(('part_', 'scorp_'))]
 COMPUTED = {'capital_gains': {p: 1 for p in KG_PIECES},
             KG_THIS_YEAR: {'kg_st': 1, KG_CARRYOVERS[0]: 1, 'kg_lt': 1, KG_CARRYOVERS[1]: 1, 'kg_dist': 1},
             **{p: {kg: 1, co: 1} for p, (kg, co) in KG_TY_PARTS.items()},
+            PENS_IRA: {'txbl_pens_dist': 1, 'txbl_ira_dist': 1},
             'dividends': {p: 1 for p in DIV_PARTS}, 'adjustments': {p: 1 for p in ADJ_PARTS},
             'business_income': {p: s for p, (_, s) in PARTS.items()},
             'sch_cf_income': {p: PARTS[p][1] for p in CF_PARTS},
@@ -1103,13 +1112,12 @@ def tax_data(t, y):
     F = np.array([[t_y[(s, k)] / t_0[(s, k)] for k in range(common.ADULT_RANGES)] for s in status])
     f = (P * F[puf.filing_status.to_numpy().astype(np.int64) - 1]).sum(1)
     # 2. The amounts that the surveys of year y share. An item that no survey of year y shares does not need SOI
-    #    growth to y (other gains has a net loss in 2012). Add the totals that a row is ranked against, which can be a
-    #    sum (the CPS's pensions are ranked against taxable pensions plus taxable IRA distributions).
+    #    growth to y (other gains has a net loss in 2012). Add the total that a row is ranked against (the CPS's
+    #    dividends against ordinary dividends).
     surveys = sorted(set(t.loc[(t.year == y) & (t.source != 'puf'), 'source']))
     assert surveys, f'no survey of year {y}'
     rows = [r for src in surveys for r in TR.rows(src, amounts_only=True)]
-    sums = {TR.against_name(r): TR.against(r) for r in rows if len(TR.against(r)) > 1}
-    shared = sorted({r['variable'] for r in rows} | {a for r in rows for a in TR.against(r)})
+    shared = sorted({r['variable'] for r in rows} | {TR.against(r) for r in rows})
     # Where a survey shares this year's net capital gain or loss, the tax data also keeps its two carryovers and the
     # file's capital gains (with the carryovers), so that both concepts can be compared in every year.
     if KG_THIS_YEAR in shared:
@@ -1138,11 +1146,9 @@ def tax_data(t, y):
     assert ((rng >= 0) & (rng < common.ADULT_RANGES)).all()
     for k in range(common.ADULT_RANGES):
         nf[f'age_p{k}'] = (rng == k).astype(float)
-    # 4. Stack the filers and the non-filers, and add the summed totals.
+    # 4. Stack the filers and the non-filers.
     cols = ['weight'] + TAX_DATA_CATEGORIES + [f'age_p{k}' for k in range(common.ADULT_RANGES)] + shared
     out = pd.concat([filers[cols], nf[cols]], ignore_index=True)
-    for name, parts in sums.items():
-        out[name] = sum(out[p] for p in parts)
     assert not out.isna().any().any(), 'missing values in the tax data'
     common.say(f'tax data {y}: {filers.weight.sum() / 1e6:.2f}M filers (PUF {PUF_YEAR}: {puf.weight.sum() / 1e6:.2f}M), '
                f'{nf.weight.sum() / 1e6:.2f}M non-filers (CPS {cy}, expected non-filers'
@@ -1184,7 +1190,7 @@ def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes):
     fp, fn = growth(v, y)
     line = None if row['dollar_line'] is None else row['dollar_line'] * fp
     match, loss_match = row.get('match', 'count'), row.get('loss_match')
-    against = TR.against_name(row)
+    against = TR.against(row)
     # Units with equal amounts are put in a fixed random order keyed by the record id, if the row says so.
     key = TU.keyed_uniform(d['record_id'].to_numpy(), TIE_SALT) if row.get('ties') == 'random' else None
     new, beyond = TR.amounts(x, w[sel], T[against].to_numpy(float), tw, line, match, row.get('loss_line'), loss_match,
@@ -1311,7 +1317,7 @@ def table_meta(t, factor):
             # dollars): kg_st and kg_lt from this year's nets less the carryovers, and this year's net from this
             # year's two nets and the distributions (option (d)).
             'computed_totals': {**{k: COMPUTED[k] for k in ['dividends', 'adjustments', 'business_income',
-                                                            'sch_cf_income', 'sch_e_income']},
+                                                            'sch_cf_income', 'sch_e_income', PENS_IRA]},
                                 **KG_FROM_PARTS,
                                 KG_THIS_YEAR: {**{p: 1 for p in KG_TY_PARTS}, 'kg_dist': 1}},
             # This year's two nets as real records compute them, from the grown piece and the grown carryover.

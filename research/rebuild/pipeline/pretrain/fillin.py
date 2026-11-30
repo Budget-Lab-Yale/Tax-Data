@@ -36,7 +36,10 @@ refit does three things for every survey and item:
    items are at that amount than for a typical record like it, from the network under the survey's label). Items are
    drawn in turn, each given the current draws of the others. Totals that the survey carries and that have a drawn
    part (on the CPS: dividends, Schedules C and F, business income) are computed again from their parts after each
-   draw, and are hidden when W is computed for one of their parts. Each batch of the pass trains on the draws.
+   draw, and are hidden when W is computed for one of their parts. Where the item with a form is itself a total whose
+   parts the survey carries (on the CPS: taxable pensions plus taxable IRA distributions), the part that holds the
+   survey's answer (taxable pensions) is cut again from the drawn total, and hidden when W is computed for the total.
+   Each batch of the pass trains on the draws.
 
 The form (FRAMEWORK.md, section 5): term 1, the chance a holder of d dollars reports any amount,
 logistic(a + c1 x ln|d| + shifts by age range and wages + delta x [d is a loss]); term 2, a reporter reports k x d (k
@@ -44,7 +47,7 @@ fixed, or fit over a grid). The loss shift delta is on every item whose amount c
 it lets a loss holder report at a different rate from a gain holder of the same size. Example: with a = -4, c1 = 0.6 and
 delta = -3, a holder of a $5,000 gain reports with chance logistic(-4 + 0.6 x 8.52) = 75%, and a holder of a $5,000 loss
 with chance logistic(-4 + 0.6 x 8.52 - 3) = 13%. A unit with none reports none. A row matched against another variable
-by function 1 (the CPS's dividends and pensions) takes the tax side of its own slot.
+by function 1 (the CPS's dividends) takes the tax side of its own slot.
 
 A record whose answer the survey withheld (the SCF's code -9: a loss of unknown size; the amount is missing) is left out
 of the fit and is not drawn: its amount stays missing and is not shown in training, as for an item the survey does not
@@ -93,6 +96,28 @@ CPS = 'cps'                                             # the source whose rows 
 CPS_YEARS = [y for y in common.SETTINGS['cps']['years'] if y in M.YEARS]
 for _k in KEYS:
     assert _k[1] in M.AMOUNTS and 'puf' in M.PRESENT_ON[_k[1]], f'{_k}: a form needs an amount the PUF has'
+
+
+def copy_parts():
+    """The parts that copy an item with a form, {survey: {part: total}}: where the item is a computed total whose parts
+    the survey also carries, the part whose translation row has the same items as the total's row (every other part's
+    row has none, so it is zero on the survey). On the CPS: taxable pensions copies taxable pensions plus taxable IRA
+    distributions, whose IRA part is zero."""
+    out = {}
+    for s, t in KEYS:
+        if t not in M.COMPUTED or not all(s in M.PRESENT_ON[p] for p in M.COMPUTED[t]):
+            continue
+        rows = {r['variable']: r for r in TR.rows(s)}
+        parts = M.COMPUTED[t]
+        same = [p for p in parts if p in rows and sorted(rows[p]['items']) == sorted(ROW[(s, t)]['items'])]
+        zero = [p for p in parts if p in rows and not rows[p]['items']]
+        assert len(same) == 1 and parts[same[0]] == 1 and len(same) + len(zero) == len(parts), \
+            f'{(s, t)}: a total with a form whose parts the survey carries must split into one part with its items and zeros'
+        out.setdefault(s, {})[same[0]] = t
+    return out
+
+
+COPIES = copy_parts()
 
 
 def shift_names(row):
@@ -193,9 +218,11 @@ class ReportingForms:
         #    and, on the CPS, the reported values of the items with a form and of those totals, which a row carries
         #    while its filing flag is 0.
         self.totals_setup()
+        self.copies_setup()
         self.restore_cols = {}
         if CPS in SURVEYS:
-            cols = [self.slot[v] for ss, v in KEYS if ss == CPS] + [self.slot[t] for t in self.totals.get(CPS, {})]
+            cols = [self.slot[v] for ss, v in KEYS if ss == CPS] + [self.slot[t] for t in self.totals.get(CPS, {})] \
+                + [self.slot[p] for p in self.copies.get(CPS, {})]
             self.restore_cols[CPS] = torch.tensor([C + j for j in cols], device=device)
             self.reported_cps = tr['values'][self.recs[CPS]][:, self.restore_cols[CPS]].clone()
         self.log, self.fit_log, self.side_log = [], [], []
@@ -738,19 +765,67 @@ class ReportingForms:
             for b in pb.values():
                 missing |= b < 0
             x = sum(sg * self.tot_dollars[(s, q)][yr, pb[q].clamp(min=0)] for q, sg in parts.items())
-            band = torch.zeros(len(ii), dtype=torch.long, device=self.device)
-            fp = M.BAND_LAYOUT[t]['first_positive']
-            for y in torch.unique(yr).tolist():
-                neg, pos = self.cuts[(s, t)][y]
-                m = yr == y
-                xm = x[m]
-                bm = torch.zeros(len(xm), dtype=torch.long, device=self.device)
-                if len(neg):
-                    bm = torch.where(xm < 0, 1 + torch.searchsorted(neg, xm.contiguous(), side='left'), bm)
-                if len(pos):
-                    bm = torch.where(xm > 0, fp + torch.searchsorted(pos, xm.contiguous(), side='left'), bm)
-                band[m] = bm
+            band = self.cut_on(x, yr, self.cuts[(s, t)], M.BAND_LAYOUT[t]['first_positive'])
             v[ii, C + P.index(t)] = torch.where(missing, torch.full_like(band, -1), band)
+
+    def cut_on(self, x, yr, cuts, fp):
+        """The bands of dollar amounts x, each on the cut points of its record's survey year (yr, indices into YEARS):
+        cuts is {year index: (negative cuts, positive cuts)} and fp the first positive band."""
+        band = torch.zeros(len(x), dtype=torch.long, device=self.device)
+        for y in torch.unique(yr).tolist():
+            neg, pos = cuts[y]
+            m = yr == y
+            xm = x[m]
+            bm = torch.zeros(len(xm), dtype=torch.long, device=self.device)
+            if len(neg):
+                bm = torch.where(xm < 0, 1 + torch.searchsorted(neg, xm.contiguous(), side='left'), bm)
+            if len(pos):
+                bm = torch.where(xm > 0, fp + torch.searchsorted(pos, xm.contiguous(), side='left'), bm)
+            band[m] = bm
+        return band
+
+    # ---- Parts that copy a drawn total ----
+
+    def copies_setup(self):
+        """The parts that follow a drawn total. Where an item with a form is a computed total whose parts the survey
+        carries too, the survey's translation rows say how its answer splits: one part holds the same items as the
+        total (it copies the total) and every other part is zero (a row with no items). On the CPS, taxable pensions
+        plus taxable IRA distributions has a form; its part taxable pensions holds the same answer and the IRA part is
+        zero. After each draw of the total, the copying part is cut again from the total's amount: the survey year's
+        median in the total's band (or the PUF-year median grown to the year, if the year has no record in it), on the
+        survey year's cut points of the part. Sets self.copies = {survey: {part: total}}."""
+        edges, growth = common.edges(), common.meta()['growth_factors']
+        self.copies, self.copy_dollars, self.copy_cuts = COPIES, {}, {}
+        for (s, p), t in [((s, p), t) for s, cp in COPIES.items() for p, t in cp.items()]:
+            years = sorted(int(y) for y in np.unique(self.years[s]))
+            tab = torch.zeros(len(M.YEARS), M.N_CHOICES[t], dtype=torch.float64)
+            puf_med = [b['median'] for b in edges[f'puf/{common.PUF_YEAR}/{t}']['bands']]
+            for y in years:
+                fp, fn = growth[str(y)].get(t, (1.0, 1.0))
+                for b in edges[f'{s}/{y}/{t}']['bands'][1:]:
+                    k = b['band']
+                    m = b['median'] if b['records'] else (None if puf_med[k] is None else
+                                                          puf_med[k] * (fp if puf_med[k] > 0 else fn))
+                    tab[M.YEARS.index(y), k] = 0.0 if m is None else m
+            self.copy_dollars[(s, t)] = tab.to(self.device)
+            self.copy_cuts[(s, p)] = {M.YEARS.index(y): (
+                torch.tensor(edges[f'{s}/{y}/{p}']['negative']['cuts'], dtype=torch.float64, device=self.device),
+                torch.tensor(edges[f'{s}/{y}/{p}'].get('positive', {}).get('cuts', []), dtype=torch.float64,
+                             device=self.device)) for y in years}
+            common.say(f'  reporting forms {s} {t}: its part {p} copies it after each draw; '
+                       f'{", ".join(q for q in M.COMPUTED[t] if q != p)} zero by the survey\'s rows')
+
+    def recompute_copies(self, ii, s, t):
+        """Cuts again the parts of survey s's records ii that copy the total t, from the total's drawn bands."""
+        v = self.tr['values']
+        yr = v[ii, 1]
+        for p, tt in self.copies.get(s, {}).items():
+            if tt != t:
+                continue
+            tb = v[ii, C + P.index(t)]
+            x = self.copy_dollars[(s, t)][yr, tb.clamp(min=0)]
+            band = self.cut_on(x, yr, self.copy_cuts[(s, p)], M.BAND_LAYOUT[p]['first_positive'])
+            v[ii, C + P.index(p)] = torch.where(tb < 0, torch.full_like(band, -1), band)
 
     # ---- W: the survey-only items, from the network under the survey's label ----
 
@@ -758,14 +833,15 @@ class ReportingForms:
     def survey_ratio(self, s, v, ii):
         """For survey records ii (indices into the training records): the log of W for each band of item v, the
         network's chance of the band under the survey's label with every other slot shown, less the same with the
-        survey's own slots (its survey-only items) hidden as well. Totals with v as a part, and the earnings split code
-        (made from the reported earnings), are hidden in both."""
+        survey's own slots (its survey-only items) hidden as well. Totals with v as a part, a part that copies v (the
+        CPS's taxable pensions, when v is taxable pensions plus IRA distributions), and the earnings split code (made
+        from the reported earnings), are hidden in both."""
         slots = M.SOURCE_SLOTS[s]
         pred = M.predicted_of(slots)
         jv = pred.index(self.slot[v])
         owned = torch.tensor([M.OWNED_BY.get(P[j]) == s for j in pred], device=self.device)
         also = torch.tensor([(P[j] in self.totals.get(s, {}) and v in self.totals[s][P[j]]) or P[j] == 'earn_split'
-                             for j in pred], device=self.device)
+                             or self.copies.get(s, {}).get(P[j]) == v for j in pred], device=self.device)
         chunk = M.safe_chunk(len(slots))
         out = []
         for a in range(0, len(ii), chunk):
@@ -870,6 +946,8 @@ class ReportingForms:
         self.tr['values'][ii, C + self.slot[v]] = draw
         if s in self.totals and any(v in p for p in self.totals[s].values()):
             self.recompute_totals(ii, s)
+        if v in self.copies.get(s, {}).values():
+            self.recompute_copies(ii, s, v)
         # The log: who is drawn as a hidden holder, and how much they hold.
         w = self.weight[s]
         wr, zr, d = w[R], (rep[R] == 0).double(), self.dollars[v]

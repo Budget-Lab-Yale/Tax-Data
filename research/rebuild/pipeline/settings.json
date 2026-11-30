@@ -496,12 +496,19 @@
     ],
     "dollar_line": null,
     "loss_cap": null,
+    "reason": "all pensions and retirement distributions taken as taxable (the old non-filer pool's mapping, agreed 23 October): the builder's series bridged across the 2019 redesign; since 28 October with the survivor and disability pensions that are pensions on a return (Form 1099-R sources, build_cps.R). Since 30 November 2026 the item's reporting form is on the row txbl_pens_ira_dist (taxable pensions plus taxable IRA distributions), which holds the same answer; on a CPS row this part equals that total, the IRA part being zero, and it follows the total's draws (pretrain/fillin.py). It gives the tax data's non-filers and generated non-filers their pensions"
+   },
+   {
+    "survey": "cps",
+    "variable": "txbl_pens_ira_dist",
+    "items": [
+     "retirement_income",
+     "survdis_pension"
+    ],
+    "dollar_line": null,
+    "loss_cap": null,
     "reporting_form": {"zero_chance": {"shifts": ["age_range", "wages"]}, "scale": {"k": 1.0, "fit": false}},
-    "reason": "all pensions and retirement distributions taken as taxable (the old non-filer pool's mapping, agreed 23 October): the builder's series bridged across the 2019 redesign; since 28 October with the survivor and disability pensions that are pensions on a return (Form 1099-R sources, build_cps.R), and function 2 fills in the missing recipients, compared with the tax data's taxable pensions plus taxable IRA distributions (filers only 21.1 against 36.8 million; 0.56-0.59 of the tax data's units at every line from $1,000 to $100,000; AUDIT.md)",
-    "rank_against": [
-     "txbl_pens_dist",
-     "txbl_ira_dist"
-    ]
+    "reason": "the CPS's pensions and retirement distributions, all taken as taxable and with the survivor and disability pensions paid on Form 1099-R (row txbl_pens_dist), compared with the tax data's taxable pensions plus taxable IRA distributions, a computed total shared with the CPS (John, 30 November 2026): the CPS's item covers IRA withdrawals, which the CPS does not ask apart. The reporting form's tax side asks the network about this total; until 30 November it asked about taxable pensions alone (20.3% of 2019 tax-data units against 23.85% with either), so the IRA-only units (3.6 points) could not be drawn (explore/2026-11-19/pension_shortfall/RESULTS.md). Function 2 fills in the missing recipients (filers only 21.1 against 36.8 million; 0.56-0.59 of the tax data's units at every line from $1,000 to $100,000; AUDIT.md). The SIPP's pensions row is unchanged (against taxable pensions alone)"
    },
    {
     "survey": "cps",

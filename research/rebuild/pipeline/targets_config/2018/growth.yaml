@@ -102,6 +102,11 @@ items:
     negative: same
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
+  txbl_pens_ira_dist:
+    source: {series: soi 1.4, item: txbl_pens_dist}
+    negative: same
+    measure: 'as taxable pensions: dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
+    reason: 'taxable pensions plus taxable IRA distributions, computed from its two parts, each grown by its own line (30 November 2026); this line grows only its band cut points, on which the CPS''s pensions answers are banded'
   nontxbl_pens_dist:
     source: {series: soi 1.4, item: nontxbl_pens_dist}
     negative: same

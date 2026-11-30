@@ -63,14 +63,16 @@ def read_splits(device):
     te = encode(table[table.split == 'test'], device)
     # A survey test record's amount on the tax data's definition is unknown where its reporting form leaves it
     # uncertain: for a zero-reporter, and for a reporter when the form scales dollars (term 2). That value is marked
-    # missing and is not scored.
+    # missing and is not scored, and so is a part that copies it (the CPS's taxable pensions, which copies taxable
+    # pensions plus IRA distributions).
     te_year = torch.tensor(table.loc[table.split == 'test', 'year'].to_numpy(), device=device)
     yi = torch.searchsorted(torch.tensor(M.YEARS, device=device), te_year)
     for s, v in fillin.KEYS:
         row = fillin.ROW[(s, v)]
         act = torch.tensor([fillin.TR.has_form(row, int(y)) for y in M.YEARS], device=device)
         uncertain = (te['rep_band'][v] == 0) | (fillin.TR.form_scale(row) != (1.0, False))
-        te['values'][te[s] & act[yi] & uncertain, C + P.index(v)] = -1
+        for u in [v] + [p for p, t in fillin.COPIES.get(s, {}).items() if t == v]:
+            te['values'][te[s] & act[yi] & uncertain, C + P.index(u)] = -1
     return table, train_rows, tr, te
 
 
