@@ -690,7 +690,12 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
 - **Outputs** in `model/<run>/`: `model.pt` (with its slot list), `train_log.csv`, `train_meta.json`, `fill_*.csv`,
   `var_log.csv`; and every 10 passes before the last a copy of the network and of its averaged copy
   (`model_pass<n>.pt`, `model_tax_side_pass<n>.pt`), so the reporting forms can be checked part way through.
-- **Time.** About 62 minutes a network on an H200 (80 passes).
+- **Time.** About 2 hours 15 minutes a network on a B200 (80 passes; seed 20261017 on 30 November 2026: 135 minutes,
+  of which the reporting forms take about 86 seconds a pass and the batches 16). The forms step asks the network once
+  for each distinct combination of what a question shows, padded to whole calls, and keeps the answers to the
+  questions later draws ask again; it gives the same answers to the last digit as asking for every record and takes
+  about half the time (B200, pass 80 of gains_this_year's network: 73 seconds against 140;
+  `explore/2026-11-30/next_round/RESULTS_PRECHECK.md`, section 4). Before, a network took about 3 hours on a B200.
 
 ---
 
