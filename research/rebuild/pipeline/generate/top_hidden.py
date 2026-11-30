@@ -64,10 +64,11 @@ def puf_totals(df, ss_taxable=None):
     """The totals and AGI from the parts, computed as dollars.draw_dollars computes them. ss_taxable, if given,
     replaces the worksheet's taxable Social Security; it is held fixed while the residual is scaled."""
     out = df.copy()
+    D.this_year_parts(out)       # this year's two nets from kg_st, kg_lt and the carryovers, as on real records
     out['capital_gains'] = common.allowed_capital_gain(out['kg_st'] + out['kg_lt'],
                                                        out['filing_status'] if 'filing_status' in out else None)
     out['capital_gains_line13'] = out['capital_gains'] + out['kg_dist']
-    for tot, parts in D.META['computed_totals'].items():
+    for tot, parts in D.totals_on_real_records().items():
         out[tot] = D.signed_sum(out, parts)
     out['business_income_drawn'] = out['business_income']
     out['other_agi'] = out['other_agi_remainder'] + out['kg_dist'] \
@@ -913,7 +914,7 @@ def target_year_rows(h15, donors, models, by_seed, out):
     puf15 = h15[PRIMITIVES + ['capital_gains_line13', 'capital_gains', 'business_income', 'business_income_drawn',
                              'other_agi', 'filing_status',   # the filing status sets the capital loss limit
                              'ss_taxable', common.GROSS_PENSIONS]   # computed totals, which recombine checks
-              + [k for k in D.META['computed_totals'] if k != 'business_income']].copy()
+              + [k for k in D.META['computed_totals'] if k != 'business_income'] + list(D.THIS_YEAR_PARTS)].copy()
     puf15 = puf15.loc[:, ~puf15.columns.duplicated()]
     grown, growth = START.grow_dollars(puf15, PY, Y)
     # The capital gain pieces are before the loss limit and are grown like any amount; recombine applies the limit.

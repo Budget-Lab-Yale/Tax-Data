@@ -87,8 +87,13 @@ PRESENT_ON = {v: set(s) for v, s in META['present_on'].items()}
 assert set(PREDICTED) <= set(PRESENT_ON), set(PREDICTED) - set(PRESENT_ON)
 OWNED_BY = {v: next(iter(PRESENT_ON[v])) for v in PREDICTED if len(PRESENT_ON[v]) == 1}
 # Totals and flags that are computed from their parts and never drawn. k1_owner is 1 when any of its parts is
-# nonzero.
-COMPUTED = {'capital_gains': {p: 1 for p in KG_PIECES}, **META['computed_totals']}
+# nonzero. kg_st and kg_lt are computed too, each from this year's net less its carryover (option (d)), so capital gains
+# is the sum of the drawn parts: this year's two nets less the two carryovers, plus the distributions.
+_CG_PARTS = {}
+for _p in KG_PIECES:
+    for _q, _s in META['computed_totals'].get(_p, {_p: 1}).items():
+        _CG_PARTS[_q] = _CG_PARTS.get(_q, 0) + _s
+COMPUTED = {'capital_gains': _CG_PARTS, **META['computed_totals']}
 COMPUTED_FLAGS = META['computed_flags']
 
 

@@ -68,7 +68,9 @@ def band_agi(df):
     dollars."""
     from shared import dollars as D
     # The inputs of the section 86 worksheet, which computes taxable Social Security, are needed too. The capital loss
-    # carryovers are not part of AGI; they are read only so that the dollars step can compute this year's net.
+    # carryovers are not part of AGI. This year's two nets are left out, so kg_st and kg_lt keep their own bands'
+    # amounts here (draw_dollars computes them from the nets only where the nets' bands are given) and every PUF row's
+    # label is as before option (d).
     need = set(D.AGI_PARTS) | set(D.KG_PIECES) | set(D.FOLD) | set(D.META['computed_totals']['business_income']) \
         | set(D.SS_INPUTS) | set(D.KG_CARRYOVERS)
     cols = [f'{v}_band' for v in D.ORDER if v in need]

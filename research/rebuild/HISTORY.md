@@ -1292,3 +1292,13 @@ longer cancelled the losses holding them outside 2015 (2.1 million filers with a
 now grow with their loss's factor, and the tax data's net matches the investigation's in every SCF year. Open for
 John: generation computes the net from part bands, where a carryover rarely cancels its loss
 (`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`, `RESULTS_PASS20.md`).
+
+**30 November: the next training round (branch `rebuild-next-round-1130`, off `rebuild-scf-gains-this-year`; John
+approved the plan 30 November; not merged).** One commit per change; the round's folder is
+`explore/2026-11-30/next_round/`.
+- The faster reporting-form code (commit 1f041c4 of `rebuild-reporting-form-next-speed`) applied unchanged: the forms
+  step file is the same on b8aee49 and on this branch's base.
+- Generation draws capital gains as this year's short-term and long-term nets and the two carryovers (option (d)), and
+  computes `kg_st` and `kg_lt` from them, so this year's net no longer rests on a carryover cancelling a loss read from
+  another band. On real records the nets are computed from the grown pieces and carryovers and never grown themselves
+  (`explore/2026-11-19/gains_this_year/RESULTS_GENERATION_CHECK.md`, checks 2-4).

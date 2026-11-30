@@ -53,6 +53,14 @@ KG_CARRYOVERS = ['kg_st_carryover', 'kg_lt_carryover']
 # distributions, before the $3,000 limit (on a 2015 PUF record, P22250 + P23250 + E01100). It is computed from its
 # parts, never drawn, and it is the slot the SCF's capital gains item is stored in.
 KG_THIS_YEAR = 'capital_gains_this_year'
+# This year's short-term and long-term net gain or loss, each before the loss carried over from earlier years (on a
+# 2015 PUF record, P22250 and P23250). They are the parts generation draws (option (d), John, 30 November 2026): a
+# generated record draws them and the two carryovers, and kg_st and kg_lt are each part less its carryover
+# (KG_FROM_PARTS). On real records (the PUF, the tax data, a year's file) a part is computed the other way, from the
+# grown kg_st or kg_lt plus the grown carryover (COMPUTED below), and is never grown itself. {part: (piece, carryover)}
+KG_TY_PARTS = {'kg_st_this_year': ('kg_st', 'kg_st_carryover'), 'kg_lt_this_year': ('kg_lt', 'kg_lt_carryover')}
+# kg_st and kg_lt as generation computes them from the drawn parts: {piece: {part: sign}}.
+KG_FROM_PARTS = {kg: {p: 1, co: -1} for p, (kg, co) in KG_TY_PARTS.items()}
 # The PUF fields of the eleven statutory adjustments.
 ADJ_FIELDS = ['E03150', 'E03210', 'E03220', 'E03230', 'E03240', 'E03260', 'E03270', 'E03290',
               'E03300', 'E03400', 'E03500']
@@ -71,7 +79,10 @@ ITEMS = {
     'gross_ss': (0, True, 'unchanged'),   # gross Social Security benefits, which are not part of AGI
     # The two capital loss carryovers (PUF only) and this year's net capital gain or loss (shared with the SCF). None
     # is part of AGI on its own: the carryovers are already in kg_st and kg_lt.
-    KG_CARRYOVERS[0]: (0, False, None), KG_CARRYOVERS[1]: (0, False, None), KG_THIS_YEAR: (0, True, 'percentile')}
+    KG_CARRYOVERS[0]: (0, False, None), KG_CARRYOVERS[1]: (0, False, None), KG_THIS_YEAR: (0, True, 'percentile'),
+    # This year's short-term and long-term nets (PUF only), the parts generation draws for kg_st and kg_lt. Neither is
+    # part of AGI on its own: kg_st and kg_lt are.
+    **{p: (0, False, None) for p in KG_TY_PARTS}}
 # The 18 parts of business income: each part's PUF field and its sign in business income. Losses are stored as
 # positive amounts. The unnamed rest of Schedule E (sche_other) has no field; it is computed in puf_items.
 PARTS = {
@@ -104,9 +115,12 @@ SCHE_PARTS = [p for p, (f, _) in PARTS.items() if f and p not in ('sole_prop', '
 CF_PARTS = ['sole_prop', 'farm']
 E_PARTS = [p for p in PARTS if p not in CF_PARTS]
 K1_PARTS = [p for p in PARTS if p.startswith(('part_', 'scorp_'))]
-# The totals that are computed from their parts, never drawn: {total: {part: sign}}.
+# The totals that are computed from their parts on real records (the PUF's rows, the tax data, each grown year), never
+# drawn and never grown: {total: {part: sign}}. This year's short-term and long-term nets are among them here: on a
+# real record each is its grown piece plus its grown carryover.
 COMPUTED = {'capital_gains': {p: 1 for p in KG_PIECES},
             KG_THIS_YEAR: {'kg_st': 1, KG_CARRYOVERS[0]: 1, 'kg_lt': 1, KG_CARRYOVERS[1]: 1, 'kg_dist': 1},
+            **{p: {kg: 1, co: 1} for p, (kg, co) in KG_TY_PARTS.items()},
             'dividends': {p: 1 for p in DIV_PARTS}, 'adjustments': {p: 1 for p in ADJ_PARTS},
             'business_income': {p: s for p, (_, s) in PARTS.items()},
             'sch_cf_income': {p: PARTS[p][1] for p in CF_PARTS},
@@ -350,6 +364,17 @@ def puf_rows(puf):
                f'records; the fields\' exact sum is kept')
     assert diff.max() < 0.01, f'{KG_THIS_YEAR}: its parts do not add up to the PUF\'s P22250 + P23250 + E01100'
     out[KG_THIS_YEAR] = fields
+    # This year's short-term and long-term nets are the PUF's own two fields, by the same rule: the piece plus its
+    # carryover gives the field up to its last binary digits, and the row keeps the field. The piece is the field less
+    # the carryover (loss_carryover.schedule_d_lines), so on every row the piece is exactly the part less its carryover.
+    for p, fld in zip(KG_TY_PARTS, ['P22250', 'P23250']):
+        kg, co = KG_TY_PARTS[p]
+        d = np.abs(out[p] - f[fld])
+        common.say(f'PUF {p}: {kg} + {co} less {fld}: largest difference ${d.max():.2e} ({int((d > 0).sum()):,} records '
+                   f'differ at all); the field is kept')
+        assert d.max() < 0.01, f'{p}: {kg} + {co} does not add up to the PUF\'s {fld}'
+        out[p] = f[fld].copy()
+        assert np.array_equal(out[p] - out[co], out[kg]), f'{kg}: not exactly {p} less {co} on some PUF row'
     assert np.array_equal(out['business_income'], f['E00900'] + f['E02000'] + f['E02100'])
     assert np.array_equal(out['sch_cf_income'], f['E00900'] + f['E02100']) and np.array_equal(out['sch_e_income'], f['E02000'])
     assert (out['div_pref'] >= 0).all() and (out['div_ord'] >= 0).all(), 'qualified dividends above ordinary dividends'
@@ -1282,8 +1307,15 @@ def table_meta(t, factor):
     growth factors."""
     item_order = list(ITEMS) + list(PARTS) + STAGE3
     return {'items': {v: ('shared' if v in ITEMS and ITEMS[v][1] else 'puf') for v in item_order},
-            'computed_totals': {k: COMPUTED[k] for k in ['dividends', 'adjustments', 'business_income', 'sch_cf_income',
-                                                         'sch_e_income', KG_THIS_YEAR]},
+            # The totals as generation computes them from the drawn parts (and dollars.draw_dollars from their
+            # dollars): kg_st and kg_lt from this year's nets less the carryovers, and this year's net from this
+            # year's two nets and the distributions (option (d)).
+            'computed_totals': {**{k: COMPUTED[k] for k in ['dividends', 'adjustments', 'business_income',
+                                                            'sch_cf_income', 'sch_e_income']},
+                                **KG_FROM_PARTS,
+                                KG_THIS_YEAR: {**{p: 1 for p in KG_TY_PARTS}, 'kg_dist': 1}},
+            # This year's two nets as real records compute them, from the grown piece and the grown carryover.
+            'kg_this_year_parts': {p: COMPUTED[p] for p in KG_TY_PARTS},
             'categories': CATEGORIES,
             'tax_categories': TAX_CATEGORIES,
             'puf_categories': PUF_CATEGORIES,

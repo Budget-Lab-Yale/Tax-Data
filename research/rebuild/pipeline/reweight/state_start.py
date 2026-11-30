@@ -36,8 +36,10 @@ PERSON = [v for v in M.EXACT_AGES + M.CPS_SLOTS if v != 'state']   # the exact a
 # against 2.7% of CPS units (44% in Alaska, from the Permanent Fund dividend), and 3.0% have a rental loss against 0.3%.
 HIDE_ON_FILERS = ['other_agi', 'rent_loss']
 # The PUF items the CPS does not ask, which the translation table keeps out of training on CPS rows (in_training
-# false), other than the capital gains pieces.
-NOT_ASKED_BY_CPS = [r['variable'] for r in TR.rows('cps') if not TR.in_training(r) and r['variable'] not in M.KG_PIECES]
+# false), other than the capital gains pieces; and this year's two nets (option (d)), which add to kg_st and kg_lt only
+# the carryovers, hidden like the carryovers themselves.
+NOT_ASKED_BY_CPS = [r['variable'] for r in TR.rows('cps') if not TR.in_training(r) and r['variable'] not in M.KG_PIECES] \
+    + list(M.META.get('kg_this_year_parts', {}))
 
 
 # ---- Reading the networks and the file ----

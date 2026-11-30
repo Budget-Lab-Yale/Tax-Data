@@ -66,6 +66,16 @@ items:
     negative: same
     measure: 'dollars per return with a Schedule D net gain (SOI Table 1.4)'
     reason: 'this year''s net capital gain or loss is computed from its parts (kg_st, kg_lt, kg_dist and the two carryovers), each grown by its own line; this line grows only its band cut points and the SCF capital gains row''s dollar line, the same line as capital_gains, whose slot the SCF item held before 19 November 2026'
+  kg_st_this_year:
+    source: {series: soi 1.4, item: sch_d_net_gain}
+    negative: {series: soi 1.4A, item: net short term capital loss}
+    measure: 'as kg_st: gains with Schedule D net gain per return (SOI Table 1.4), losses with net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    reason: 'this year''s short-term net gain or loss (the PUF''s P22250), the part generation draws for kg_st (option (d), John, 30 November 2026). On a real record it is never grown: it is the grown kg_st plus the grown short-term carryover. This line grows only its band cut points and the filled values of the dollar map''s empty bands'
+  kg_lt_this_year:
+    source: {series: soi 1.4, item: sch_d_net_gain}
+    negative: {series: soi 1.4A, item: net long term capital loss}
+    measure: 'as kg_lt: gains with Schedule D net gain per return (SOI Table 1.4), losses with net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    reason: 'this year''s long-term net gain or loss (the PUF''s P23250), the part generation draws for kg_lt (option (d), John, 30 November 2026). On a real record it is never grown: it is the grown kg_lt plus the grown long-term carryover. This line grows only its band cut points and the filled values of the dollar map''s empty bands'
   business_income:
     source: {series: soi 1.4, item: business_income}
     negative: same

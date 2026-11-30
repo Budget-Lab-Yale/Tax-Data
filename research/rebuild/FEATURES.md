@@ -63,6 +63,9 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
 - each record's short-term and long-term capital loss carryover from earlier years (`kg_st_carryover`,
   `kg_lt_carryover`, zero or positive; below, "Loss carryovers"), and this year's net capital gain or loss computed
   from them (`capital_gains_this_year`, below);
+- this year's short-term and long-term net gain or loss, each before the carryover (`kg_st_this_year`, P22250, and
+  `kg_lt_this_year`, P23250): on a real record `kg_st` plus its carryover and `kg_lt` plus its carryover. They are the
+  parts generation draws for capital gains (below, "Computed items" and "3. Generation");
 - other gains, taxable IRA distributions, taxable pensions (`txbl_pens_dist`, E01700), the non-taxable rest of
   pensions (`nontxbl_pens_dist`, E01500 less E01700, never below zero), unemployment, alimony, state refunds,
   tax-exempt interest, gross Social Security (`gross_ss`), and the eleven statutory adjustments (their total computed);
@@ -81,12 +84,22 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
 
 **Computed items, never drawn.** Ordinary dividends, the adjustments, capital gains, business income and its
 subtotals, and the presence flags are computed from their parts wherever records are made or grown, so every total equals the
-sum of its parts. Three more:
+sum of its parts. More:
 
 - this year's net capital gain or loss `capital_gains_this_year` = `kg_st` + `kg_st_carryover` + `kg_lt` +
   `kg_lt_carryover` + `kg_dist`: Schedule D lines 7 and 15 with the loss carryovers from earlier years taken back
   out, plus distributions, before the $3,000 limit. On a 2015 PUF record it is P22250 + P23250 + E01100. It is not
   part of AGI and no target reads it; it is the slot the SCF's capital gains item is stored in (below, "Translation");
+- **capital gains in two directions (option (d), John, 30 November 2026).** On a real record (a PUF row, the tax data,
+  a year's file grown to another year) `kg_st`, `kg_lt` and the two carryovers grow by their own lines, and this year's
+  short-term net is computed from the grown record: `kg_st_this_year` = `kg_st` + `kg_st_carryover`, the same for long
+  term. A this-year net is never grown by a factor of its own. On a generated record the direction is the other way:
+  the network draws this year's two nets and the two carryovers, and `kg_st` = `kg_st_this_year` - `kg_st_carryover`,
+  `kg_lt` = `kg_lt_this_year` - `kg_lt_carryover`, this year's net = `kg_st_this_year` + `kg_lt_this_year` +
+  `kg_dist`, and `capital_gains` the sum of the drawn parts. So the carryover does not have to cancel against a loss
+  read from another band: this year's net is read from its own parts. Example: a 2015 return with a $5,000 short-term
+  gain this year and a $20,000 carryover has `kg_st` = -$15,000 and this-year short-term net $5,000; grown to 2019
+  with the short-term loss factor 0.989, `kg_st` is -$14,835, the carryover $19,780 and the this-year net $4,945;
 - gross pensions `gross_pens_dist` = taxable pensions + the non-taxable rest;
 - taxable Social Security `ss_taxable`, on every record, by the section 86 worksheet as tax-simulator-gpu computes it
   (`shared/common.taxable_social_security`): provisional income is half the benefits plus modified AGI (AGI without
@@ -676,8 +689,12 @@ across networks):
 1. the batch's own items: the type (married, dependents, the age range) in random order, then full filing status,
    child credit children and EITC children, then every amount in random order. Full filing status is joint exactly
    when married. Under the CPS label the age range is one of the six adult ranges;
-2. the computed totals (capital gains, business income and its subtotals, ordinary dividends, the adjustments) from
-   their parts, then the presence flags; then, under the batch's label, the spouse's share of the couple's self-employment
+2. the computed totals (capital gains, `kg_st` and `kg_lt`, this year's net, business income and its subtotals,
+   ordinary dividends, the adjustments) from their parts, then the presence flags. The capital gains parts drawn in
+   step 1 are this year's short-term and long-term nets, the two carryovers and the distributions; `kg_st` and `kg_lt`
+   are each net less its carryover (option (d), "Computed items"). A total's band is placed from its parts' bands,
+   each read at one of 32 dollar points within its band; the dollars step then computes the total exactly from the
+   parts' dollars. Then, under the batch's label, the spouse's share of the couple's self-employment
    income (only for a married couple with Schedules C or F or `part_se`) and the earnings split code (0 unless
    married; 1-3 with wages);
 3. the exact ages of the primary filer and spouse, in random order, under the CPS label at the record's CPS year. The
@@ -853,7 +870,12 @@ pipeline stops if an item has none. Sources must be exogenous to tax policy.
   1.4 has it (qualified dividends; ordinary dividends for `div_ord`; each adjustment; Schedule D net gain for the gain
   pieces; for `kg_st` and `kg_lt` where negative, Table 1.4A's net short-term or long-term loss per return with one,
   and after 2023 CBO's capital gains per return; partnership and S corporation income for `part_se`; total less taxable pensions for the
-  non-taxable rest). Capital losses held at the allowed loss stay there after growth. Items with no Table 1.4 line:
+  non-taxable rest). Capital losses held at the allowed loss stay there after growth. This year's short-term and
+  long-term nets are not grown: each real record's value in the year's map is its grown `kg_st` or `kg_lt` plus its
+  grown carryover, kept in the record's 2015 band (`scale/maps.puf_target_map`); their growth lines only grow their cut
+  points and the filled values of empty bands. The same holds in the tax data (`build_table.grown`), for a real PUF
+  record's own amounts (`dollars.own_values`) and in projection years (`scale/start.grow_dollars` grows `kg_st`,
+  `kg_lt` and the carryovers, and `recombine` computes the nets from them). Items with no Table 1.4 line:
 
 | Item | Series | Measure | 2015 to 2019 |
 |---|---|---|---:|
@@ -1345,14 +1367,22 @@ after another on one machine with one GPU it would be roughly 20 hours.
 - The capital loss carryovers grow with their loss's factor, not with Table 1.4A's carryover lines ("Loss
   carryovers"), and are not targeted: their totals miss the table's by up to a third (2012 long-term 0.65 of the
   table's; 2023 short-term 0.63).
-- Generation's band of this year's net (an open design question for John, 20 November 2026;
-  `explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`, section 6). Generation computes this year's net from its
-  parts' bands, each read at a random dollar point within its band. A carryover and the `kg_st` or `kg_lt` loss holding
-  it then rarely cancel: on the 2015 PUF records, read this way, 31% of the returns with a carryover hold a this-year
-  loss (true: 8.9%), with -$65 billion (true: -$0.6 billion). Training reads the true amounts on the PUF rows and is
-  not affected. The generated records' this-year band is affected, and it is the only capital gains item that the SCF
-  phase of generation reads (`capital_gains`, with the carryovers, is no longer an SCF slot). The file's
-  `capital_gains_this_year` column has the same noise; no target or calculator input reads it.
+- Capital gains at generation (option (d), 30 November 2026). Generation draws this year's two nets and the two
+  carryovers and computes `kg_st` and `kg_lt` from them, so this year's net no longer depends on a carryover cancelling
+  a loss read from another band (before, 31% of the 2015 returns with a carryover held a this-year loss when read that
+  way, against 8.9% true, and -$65 billion against -$0.6 billion). Two costs remain, sized on the tax data's filers
+  with each part read from its 2015 band (`explore/2026-11-19/gains_this_year/RESULTS_GENERATION_CHECK.md`, checks 3
+  and 4):
+  - **Stray amounts where `kg_st` is zero.** A record whose this-year short-term net equals its carryover (usually a
+    few dollars: the gap between line 13 and the fields is the whole field) has `kg_st` exactly zero. Its net and its
+    carryover are read from different real records, so they stop cancelling exactly: about 0.085 million filers in
+    2019 get a tiny nonzero `kg_st` (median $0.69; $74,000 of gains and -$58,000 of losses in all), and 0.027 million a
+    tiny nonzero `kg_lt` ($1.46 million and -$0.49 million). Line 13 changes on about 155 filers. No rule keeps the
+    exact zero without new machinery (the same donor for both, or zero drawn as a category of its own).
+  - **This year's losses drift with the years since 2015** outside carryover holders, because the bands are 2015's
+    and a this-year net's band mixes records whose amounts grow by different factors: 2019 -$93.4 billion against a
+    true -$86.1 billion; 2024 -$167.9 billion against -$154.6 billion (9%). `kg_st`, `kg_lt` and line 13 stay within
+    a few billion dollars of the truth.
 - The tax side the reporting forms fit against moves by several points between passes in the middle of training (in
   any network, with or without surveys), so the forms' draws swing until about pass 50-60 and the network trains on
   them meanwhile. A dollar factor k fit together with the reporting curve is weakly pinned down for dividends and
