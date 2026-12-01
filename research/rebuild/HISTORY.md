@@ -1315,3 +1315,8 @@ approved the plan 30 November; not merged).** One commit per change; the round's
   their own form, a known code with no parameters (FRAMEWORK.md section 5, term 4): the same chance on every loss band
   and none elsewhere. Each pass such a unit's amount is drawn among losses from the tax side and W, and the network
   trains on it; before, the amount stayed missing.
+- 1 December: the rebuilt aggregate records no longer match the booklet's counts of returns holding each item. Each
+  group's kept records share its returns equally, and the amounts are still scaled to each group's dollar totals
+  (John: "our algorithm should not be reward hacking to meet these trivial little counts for unimportant items").
+  The matching had stopped the three-network 2019 file: one donor held both medical expenses and farm rent, and 23
+  farm-rent holders were set to weight zero (`explore/2026-11-30/next_round/DRAW3_FAILURE.md`).

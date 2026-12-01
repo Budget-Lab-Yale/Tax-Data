@@ -823,11 +823,18 @@ grown to the year (`top_hidden.rebuild_hidden_returns`):
 3. Groups by AGI: first by rank in the shares of the three positive groups' counts; after the dollars are scaled,
    each record must lie in its group by its final AGI (records moved or held inside through `other_agi_remainder`;
    a record still outside is dropped). Up to 750 records a group.
-4. Starting weights: each group's population count from the raw record, divided equally.
+4. Weights: each group's population count from the raw record, divided equally among the group's kept records, so
+   each group's weights total its returns. Example: 394 returns over $10 million to $100 million and 689 kept records
+   give each record a weight of 0.57.
 5. Counts: SOI's booklet table for the aggregate records (2015 PUF booklet, pp. 32-36,
    `resources/top_hidden/soi_2015_aggregate_booklet.csv`) gives the returns with a positive and with a negative amount
-   of each field; the weights are reweighted to it (standard error the larger of 2 returns and 2%), each group's count
-   exact.
+   of each field. These counts are reported against the rebuilt returns (`check_booklet.csv`), not matched, since 1
+   December 2026 (John: "our algorithm should not be reward hacking to meet these trivial little counts for unimportant
+   items"). Before, the weights were reweighted to every count. In the three-network 2019 file of 30 November one
+   donor was the only holder of medical expenses and also held farm rental income; to meet both counts the matching set
+   23 other farm-rent holders' weights to zero, and the build stopped
+   (`explore/2026-11-30/next_round/DRAW3_FAILURE.md`). A sign of a field the booklet has no return with is still set to
+   zero, and donors are still added where a group's raw record has dollars of a sign its kept records lack.
 6. Dollars: each group's net amount of each part is the raw record's mean times its weight; positive and negative
    amounts are scaled by one factor each per group, chosen closest to one common factor, so every group's net and
    (where the booklet splits a field) positive total match. Totals are computed from the parts; taxable Social Security

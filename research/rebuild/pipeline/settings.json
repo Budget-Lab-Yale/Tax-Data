@@ -1154,11 +1154,6 @@
   "_records_per_group": "At most this many chosen records per aggregate group, sampled in proportion to weight, plus up to min_per_rule records for each selection rule the sample lacks.",
   "targeted_per_gap": 5,
   "_targeted_per_gap": "Where a group needs a sign of a field that its chosen records lack, this many candidates that have it are added, largest first.",
-  "count_tolerance": {
-   "returns": 2,
-   "share": 0.02
-  },
-  "_count_tolerance": "The standard error of each booklet count in the reweighting at tau 1: the larger of this many returns and this share of the count.",
   "group_iterations": 8,
   "move_iterations": 6,
   "_group_iterations": "After scaling, a record whose AGI has left its group is moved (the first move_iterations rounds) or dropped (later rounds), and the weights and scaling are done again.",
