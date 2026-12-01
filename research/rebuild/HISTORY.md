@@ -1280,3 +1280,43 @@ long-term near SOI, short-term $4.8 trillion in 2023 from one rebuilt top return
 962); Table 1.4A's loss totals as targets 2015-2023 (run 3: every total and count on SOI, reweighting cost within 1% of
 run 2). PSL's Tax-Calculator, taxdata and TMD use the two fields as lines 7 and 15. Run 3 (networks retrained in run 2)
 installed. Notes: `experiments/issue33_2026-11-12/NOTES.md`; runs: `explore/2026-11-12/issue33/STATUS.md`.
+
+**19-20 November: the SCF's capital gains as this year's net (branch `rebuild-scf-gains-this-year`; not merged).**
+John judged the gap between the SCF's capital gains answers and Schedule D line 16 with carryovers a definition
+problem. The investigation (`explore/2026-11-19/scf_capital_gains_concept/RESULTS.md`) found this year's net, before the
+limit and without carryovers, fits the answers better (2018: 2.82% of units with a loss against 5.05%; the SCF 1.11%).
+The branch keeps each PUF record's two carryovers as PUF-only items, computes this year's net from the parts, and
+stores the SCF's answer in that slot; the file's capital gains and everything the calculator and the targets read are
+unchanged. The checks before training found that the carryovers, grown by Table 1.4A's own carryover lines, no
+longer cancelled the losses holding them outside 2015 (2.1 million filers with a spurious this-year loss in 2018); they
+now grow with their loss's factor, and the tax data's net matches the investigation's in every SCF year. Open for
+John: generation computes the net from part bands, where a carryover rarely cancels its loss
+(`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`, `RESULTS_PASS20.md`).
+
+**30 November: the next training round (branch `rebuild-next-round-1130`, off `rebuild-scf-gains-this-year`; John
+approved the plan 30 November; not merged).** One commit per change; the round's folder is
+`explore/2026-11-30/next_round/`.
+- The faster reporting-form code (commit 1f041c4 of `rebuild-reporting-form-next-speed`) applied unchanged: the forms
+  step file is the same on b8aee49 and on this branch's base.
+- Generation draws capital gains as this year's short-term and long-term nets and the two carryovers (option (d)), and
+  computes `kg_st` and `kg_lt` from them, so this year's net no longer rests on a carryover cancelling a loss read from
+  another band. On real records the nets are computed from the grown pieces and carryovers and never grown themselves
+  (`explore/2026-11-19/gains_this_year/RESULTS_GENERATION_CHECK.md`, checks 2-4).
+- The CPS's pensions answer is stored in a computed total, taxable pensions plus taxable IRA distributions
+  (`txbl_pens_ira_dist`), shared with the CPS, and its reporting form's tax side asks about that total. Before, the row
+  was compared with that sum but its tax side asked about taxable pensions alone, so the 3.6 points of 2019 units with
+  an IRA distribution and no pension could not be drawn (`explore/2026-11-19/pension_shortfall/RESULTS.md`). The CPS's
+  taxable pensions part follows each drawn total. The SIPP's pensions are unchanged.
+- The two yes-or-no items, the CEX's Schedules C and F flag and the SCF's partnership flag, get the reporting form
+  without the dollar term (shifts by age range, no wages and wages), so their zeros can hide holders as the amounts'
+  zeros can (John, 19 November). For the CEX flag, the tax side's non-filers hold the flag where the CPS's Schedule C
+  says so, as the tax data's non-filers do.
+- Withheld answers (the SCF's code -9 on Schedules C and F and on the Schedule E total, a loss of unknown size) get
+  their own form, a known code with no parameters (FRAMEWORK.md section 5, term 4): the same chance on every loss band
+  and none elsewhere. Each pass such a unit's amount is drawn among losses from the tax side and W, and the network
+  trains on it; before, the amount stayed missing.
+- 1 December: the rebuilt aggregate records no longer match the booklet's counts of returns holding each item. Each
+  group's kept records share its returns equally, and the amounts are still scaled to each group's dollar totals
+  (John: "our algorithm should not be reward hacking to meet these trivial little counts for unimportant items").
+  The matching had stopped the three-network 2019 file: one donor held both medical expenses and farm rent, and 23
+  farm-rent holders were set to weight zero (`explore/2026-11-30/next_round/DRAW3_FAILURE.md`).

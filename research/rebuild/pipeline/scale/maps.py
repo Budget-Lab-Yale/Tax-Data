@@ -183,14 +183,32 @@ def grown(m, g):
     return m.assign(value=np.where(x > 0, x * fp, np.where(x < 0, x * fn, x)))
 
 
-def puf_target_map(m_puf, y=TARGET_YEAR):
+def puf_target_map(m_puf, pside, edges, y=TARGET_YEAR):
     """The map of the PUF year with every value grown to year y by its item's growth line, positive and negative values
-    each by their own factor. Returns the map and the factors."""
+    each by their own factor. This year's short-term and long-term nets have no factor of their own: each real
+    record's grown net is its grown kg_st or kg_lt plus its grown carryover (build_table.grown), kept in the record's
+    2015 band; a band with no real record keeps its filled value grown by the net's line. pside holds the PUF rows of
+    the training table, edges the band edges. Returns the map and the factors."""
     g = {v: BT.growth(v, y) for v in BT.PUF_AMOUNTS}
     g.update({v: (1.0, 1.0) for v in BT.PUF_SHARES if v in set(m_puf['variable'])})   # a share is not grown
     bad = {k: f for k, f in g.items() if not all(np.isfinite(x) and x > 0 for x in f)}
     assert not bad, f'growth factors missing or not positive (growth.yaml): {bad}'
-    return grown(m_puf, g), g
+    out = grown(m_puf, g)
+    parts = [p for p in BT.KG_TY_PARTS if p in set(m_puf['variable'])]
+    if not parts or y == PUF_YEAR:
+        return out, g
+    need = sorted({q for p in parts for q in BT.COMPUTED[p]})
+    rec = BT.grown(pside[need + [f'{p}_band' for p in parts] + ['weight']].assign(**{p: pside[p] for p in parts}), y,
+                   columns=need)
+    real = build_map(rec, edges, 'puf', parts)
+    real = real[~real['filled'].to_numpy(bool)]
+    filled = out[out['variable'].isin(parts).to_numpy() & out['filled'].to_numpy(bool)]
+    assert set(map(tuple, filled[['variable', 'band']].to_numpy().tolist())) == \
+        set(map(tuple, m_puf.loc[m_puf['variable'].isin(parts).to_numpy() & m_puf['filled'].to_numpy(bool),
+                                 ['variable', 'band']].to_numpy().tolist())), 'the filled bands of this year\'s nets moved'
+    out = pd.concat([out[~out['variable'].isin(parts).to_numpy()], real, filled], ignore_index=True) \
+        .sort_values(['variable', 'band', 'value'], kind='stable').reset_index(drop=True)
+    return out, g
 
 
 # ---- The year's maps ----
@@ -206,7 +224,7 @@ def build_maps(t, edges):
     pside = t[t.source == 'puf'].reset_index(drop=True)
     m_puf = build_map(pside, edges, 'puf', BT.PUF_AMOUNTS + BT.PUF_SHARES)
     m_puf.to_parquet(f'{common.MAPS}/map_puf_{PUF_YEAR}.parquet', index=False)
-    m_target, g = puf_target_map(m_puf)
+    m_target, g = puf_target_map(m_puf, pside, edges)
     m_target.to_parquet(f'{common.MAPS}/map_puf_{TARGET_YEAR}.parquet', index=False)
     # 3. The balance sheet: one map per SCF wave, from the wave's own records and band edges, with each item grown per
     #    tax unit to the target year's wave. Generation draws each record's balance sheet from one wave and uses that

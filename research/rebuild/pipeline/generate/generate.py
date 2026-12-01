@@ -1013,10 +1013,11 @@ def aggregate_puf_records(slots, own):
     f = TH.puf_items(agg_raw, itemizer=True)
     na = f.isna().sum()
     assert not na.any(), f'aggregate records: items missing after the translation: {na[na > 0].to_dict()}'
-    # The totals as the training table defines them: capital gains before the loss limit, and other_agi as the
-    # remainder of AGI.
+    # The totals as the training table defines them: capital gains before the loss limit, this year's two nets from
+    # the pieces and the carryovers, and other_agi as the remainder of AGI.
     f['capital_gains'] = f['kg_st'] + f['kg_lt'] + f['kg_dist']
-    for tot, parts in M.META['computed_totals'].items():
+    D.this_year_parts(f)
+    for tot, parts in D.totals_on_real_records().items():
         f[tot] = D.signed_sum(f, parts)
     f['other_agi'] = f['other_agi_remainder']
     bands = TH.reband(f)

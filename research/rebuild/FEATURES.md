@@ -60,17 +60,22 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
   7 and 15, loss carryovers included and before the $3,000 loss limit (P22250 and P23250 less each record's
   carryover, below), and capital gain distributions (`kg_dist`, E01100). The total `capital_gains` is computed from
   them (below);
+- each record's short-term and long-term capital loss carryover from earlier years (`kg_st_carryover`,
+  `kg_lt_carryover`, zero or positive; below, "Loss carryovers"), and this year's net capital gain or loss computed
+  from them (`capital_gains_this_year`, below);
+- this year's short-term and long-term net gain or loss, each before the carryover (`kg_st_this_year`, P22250, and
+  `kg_lt_this_year`, P23250): on a real record `kg_st` plus its carryover and `kg_lt` plus its carryover. They are the
+  parts generation draws for capital gains (below, "Computed items" and "3. Generation");
 - other gains, taxable IRA distributions, taxable pensions (`txbl_pens_dist`, E01700), the non-taxable rest of
   pensions (`nontxbl_pens_dist`, E01500 less E01700, never below zero), unemployment, alimony, state refunds,
   tax-exempt interest, gross Social Security (`gross_ss`), and the eleven statutory adjustments (their total computed);
 - the rest of AGI (`other_agi_remainder`): AGI less every identified item. A net operating loss deduction is a negative
   amount here;
 - business income in its 18 PUF parts: Schedule C; partnership and S corporation income, losses and section 179,
-  passive and nonpassive; rents, royalties, estates and trusts; farm rental; farm. Business income and four subtotals
-  are computed from the parts: Schedules C and F (`sch_cf_income`); Schedule E; rents and royalties (`sche_rent`);
-  and the rest of Schedule E (`sche_rest`: partnerships, S corporations, estates and trusts, farm rental);
-- `k1_owner`, whether the unit holds a partnership or S corporation interest (any partnership or S corporation part
-  nonzero);
+  passive and nonpassive; rents, royalties, estates and trusts; farm rental; farm. Business income and two subtotals
+  are computed from the parts: Schedules C and F (`sch_cf_income`) and Schedule E (`sch_e_income`, E02000);
+- two yes-or-no presence flags, made by the translation table's presence rows: `k1_owner`, 1 where any partnership or
+  S corporation part is nonzero, and `sch_cf_any`, 1 where Schedule C or Schedule F is nonzero;
 - 40 further PUF-only items: unrecaptured section 1250 gain, 28% collectibles gain, `part_se` (below), nine itemized
   deduction items (medical, state and local income or sales tax, cash and noncash charity, casualty, job expenses,
   tax preparation, other miscellaneous, other itemized), mortgage interest and real estate tax, two AMT items, eleven
@@ -78,10 +83,27 @@ production does not carry (`se_tax_ded`, E03260; `hsa_contr`, E03290):
 - the spouse's share of the couple's self-employment income and the earnings split code (below).
 
 **Computed items, never drawn.** Ordinary dividends, the adjustments, capital gains, business income and its
-subtotals, and `k1_owner` are computed from their parts wherever records are made or grown, so every total equals the
-sum of its parts. Two more:
+subtotals, and the presence flags are computed from their parts wherever records are made or grown, so every total equals the
+sum of its parts. More:
 
+- this year's net capital gain or loss `capital_gains_this_year` = `kg_st` + `kg_st_carryover` + `kg_lt` +
+  `kg_lt_carryover` + `kg_dist`: Schedule D lines 7 and 15 with the loss carryovers from earlier years taken back
+  out, plus distributions, before the $3,000 limit. On a 2015 PUF record it is P22250 + P23250 + E01100. It is not
+  part of AGI and no target reads it; it is the slot the SCF's capital gains item is stored in (below, "Translation");
+- **capital gains in two directions (option (d), John, 30 November 2026).** On a real record (a PUF row, the tax data,
+  a year's file grown to another year) `kg_st`, `kg_lt` and the two carryovers grow by their own lines, and this year's
+  short-term net is computed from the grown record: `kg_st_this_year` = `kg_st` + `kg_st_carryover`, the same for long
+  term. A this-year net is never grown by a factor of its own. On a generated record the direction is the other way:
+  the network draws this year's two nets and the two carryovers, and `kg_st` = `kg_st_this_year` - `kg_st_carryover`,
+  `kg_lt` = `kg_lt_this_year` - `kg_lt_carryover`, this year's net = `kg_st_this_year` + `kg_lt_this_year` +
+  `kg_dist`, and `capital_gains` the sum of the drawn parts. So the carryover does not have to cancel against a loss
+  read from another band: this year's net is read from its own parts. Example: a 2015 return with a $5,000 short-term
+  gain this year and a $20,000 carryover has `kg_st` = -$15,000 and this-year short-term net $5,000; grown to 2019
+  with the short-term loss factor 0.989, `kg_st` is -$14,835, the carryover $19,780 and the this-year net $4,945;
 - gross pensions `gross_pens_dist` = taxable pensions + the non-taxable rest;
+- taxable pensions plus taxable IRA distributions `txbl_pens_ira_dist` = `txbl_pens_dist` + `txbl_ira_dist`
+  (E01700 + E01400; since 30 November 2026). It is not part of AGI on its own (its parts are) and no target reads it;
+  it is the slot the CPS's pensions answer is stored in (below, "Translation");
 - taxable Social Security `ss_taxable`, on every record, by the section 86 worksheet as tax-simulator-gpu computes it
   (`shared/common.taxable_social_security`): provisional income is half the benefits plus modified AGI (AGI without
   taxable benefits, plus tax-exempt interest, plus the student loan interest deduction); 50% is taxable above $25,000
@@ -110,6 +132,10 @@ the two fields, and the difference is carryover. Each PUF record's carryover:
    plus an unobserved rest, drawn from an exponential distribution and scaled so that each AGI group's carryover
    dollars of each term equal Table 1.4A's.
 3. `kg_st` and `kg_lt` are the two fields less the carryovers, so each return's allowed net still equals its line 13.
+4. The two carryovers are kept as PUF-only items of their own, `kg_st_carryover` and `kg_lt_carryover` (since 19
+   November 2026), in the training table, in each year's tax data and on generated records, so that this year's net
+   gain or loss can be computed from the parts. The CPS does not ask them: they are zero on the tax data's non-filers
+   and on generated non-filers, as the other capital gains pieces the CPS does not ask.
 
 On the 2015 PUF, long-term losses before the limit are then $315 billion on 5.9 million returns (IRS $313 billion on
 6.4 million; the fields alone $49 billion on 3.2 million) and short-term losses $247 billion on 7.7 million (IRS $251
@@ -119,7 +145,33 @@ record's AGI is still the PUF's.
 
 Losses before the limit grow with their own line, not with gains: from the PUF year to each year through 2023 with
 Table 1.4A's net short-term or long-term loss per return with one (growth series `soi 1.4A`), and after 2023 with
-CBO's capital gains per return, which keeps 2023's ratio of losses to gains. Gains grow as before. Each past year
+CBO's capital gains per return, which keeps 2023's ratio of losses to gains. Gains grow as before.
+
+The two carryovers grow with the factor of the loss that holds them: `kg_st_carryover` with `kg_st`'s loss factor
+(Table 1.4A's net short-term loss per return with one through 2023, CBO's capital gains per return after), and
+`kg_lt_carryover` with `kg_lt`'s. They do not follow Table 1.4A's own carryover lines. A carryover is part of a loss in
+`kg_st` or `kg_lt`, and grown by a different factor it would no longer cancel inside this year's net. Example: a record
+with a $50,000 short-term carryover and nothing else has `kg_st` = -$50,000 and a this-year net of zero. From 2015 to
+2021, net short-term loss per return grew by 1.32 and the carryover per return by 0.93. Grown by those two factors, the
+record would have a this-year loss of $19,700 in 2021. Grown that way, 2.1 million filers whose net is zero in 2015 had
+a this-year loss in 2018, and 4.36% of units held one against 2.82%
+(`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`). Grown with the loss factor, the tax data's this-year net
+matches the investigation's construction in every SCF income year (2018: 2.82% against 2.82% holding a loss, -$87.5
+billion against -$87.4 billion). The carryovers' totals against Table 1.4A's carryover lines (the tax data's filers,
+dependent filers left out; the file holds the number of returns with a carryover at 2015's share):
+
+| Year | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Short-term, file ($bn) | 198.7 | 200.5 | 203.9 | 169.6 | 168.2 | 212.1 | 180.9 | 177.3 | 204.8 | 242.3 | 252.4 | 344.2 |
+| Short-term, Table 1.4A ($bn) | 212.4 | 195.7 | 181.5 | 171.1 | 176.5 | 192.6 | 167.2 | 177.5 | 174.8 | 221.2 | 241.7 | 543.3 |
+| Long-term, file ($bn) | 241.0 | 267.7 | 293.6 | 286.6 | 260.7 | 316.7 | 324.6 | 316.1 | 317.0 | 379.4 | 285.1 | 258.7 |
+| Long-term, Table 1.4A ($bn) | 369.5 | 346.2 | 320.0 | 291.7 | 288.1 | 309.3 | 289.1 | 277.0 | 278.0 | 304.4 | 279.4 | 349.9 |
+
+The largest miss is 2023's short-term carryover, 0.63 of the table's: the table's returns with one jump from 2.5 to 5.2
+million that year, and the file keeps 2.1 million. The carryovers are not targeted. In projection years they take
+`kg_st`'s series, as the losses do.
+
+Each past year
 2015-2023 also targets Table 1.4A's all-returns totals: the returns with a net short-term loss and the loss, and the
 same for long-term (entry `irs_capital_losses`; errors borrowed from the nearest Table 1.4 cells). Without them the
 reweighting, which sees only line 13, raised one rebuilt top return with a $4.25 billion short-term loss to a weight
@@ -199,8 +251,11 @@ picks the woman every pair of person columns is swapped, `prep/build_table.cps_p
   self-employment), gross Social Security, rents, the rest of AGI, the filing flag, filing status, child credit and
   EITC children. Survivor and disability pensions paid on Form 1099-R (company or union, government, military and
   railroad pensions, annuities) count as pensions; other survivor and disability payments stay in the rest of AGI
-  (`data/cps_survivor_disability_sources.csv`). Items the CPS does not ask (interest is not shared; short-term gains,
-  partnership and S corporation parts and the like) are zero on CPS rows. Capital gains are not shown in training.
+  (`data/cps_survivor_disability_sources.csv`). Interest is not shared. Items the CPS does not ask (the partnership
+  and S corporation parts, tax-exempt interest, mortgage interest, property tax, state refunds, alimony, other gains,
+  estate losses, farm rent and the rest of Schedule E) are absent on CPS rows in training, not zero, so the network
+  does not learn that CPS units never hold them; the tax data's non-filers and generated non-filers carry them as zero.
+  Capital gains are not shown in training either.
 
 **Overtime** (`prep/overtime_cps.R`, settings `cps.overtime`), by Ernie Tedeschi's rules (`Reports/2024/Overtime`):
 who the Fair Labor Standards Act covers (private, state and local government employees, not clergy; the postal
@@ -252,14 +307,35 @@ units by Moore's shares. 2019 wave: 162.8 million units.
 - Gross Social Security: the benefits section, the respondent's and the spouse's or partner's current benefit
   (X5301-X5312), before Medicare premiums, made yearly from its period; SSI (kind code 7) left out (the 2013 public
   file has no SSI code, so its amounts include SSI). Adults outside the PEU get their share of X6406.
-- Schedule E in two parts: rental income, the property section's net income per property (X1730, X1830, X2010,
-  X2020) plus gross rent from part of the home or farm (X1224, X505), against the PUF's `sche_rent`; and the rest,
-  X5714 less rental income, floored at zero, against `sche_rest`. No depreciation estimate is made.
-- Schedules C and F (X5704); interest, dividends, capital gains, tax-exempt interest, wages.
+- Schedule E as one total: X5714, net income from other businesses or investments, net rent, trusts and royalties
+  (the codebook's Schedule 1 line 17), losses kept, against the PUF's Schedule E total (`sch_e_income`, E02000).
+- Capital gains: X5712, "In total, what was your (family's) net annual income from gains or losses from mutual funds
+  or from the sale of stocks, bonds, or real estate in [the income year], before deductions for taxes and anything
+  else?", losses kept, against this year's net capital gain or loss (`capital_gains_this_year`): before the $3,000
+  limit, capital gain distributions included, loss carryovers from earlier years left out (since 19 November 2026;
+  before, against Schedule D line 16 with the carryovers, the file's `kg_st` + `kg_lt` + `kg_dist`). Why: the question
+  asks for the year's net from sales and says nothing of losses carried from earlier years or of the loss limit. The
+  interviewer note, in capitals and not read to the respondent, names Form 1040 lines 13 and 14 and, for a loss,
+  Schedule D line 16 in the 2013-2019 waves, and only Form 1040 line 7 in 2022 and 2025. Against line 16 with
+  carryovers the answers fit worst: in 2018 the tax data has 5.05% of tax units holding a loss, -$546 billion, against
+  1.11% and -$32 billion as the SCF reports them; this year's net has 2.82% and -$87 billion. Large losses ($2,950 and
+  over) are reported at a fifth to a half of the rate of large gains against line 16, and at roughly half to
+  nine-tenths against this year's net. A third to a half of the SCF's loss answers are exactly -$3,000, the limited
+  Form 1040 amount; function 1 reads them as losses of $3,000 or more. The shortfall that remains in the sizes of
+  large losses is measurement, not definition (`explore/2026-11-19/scf_capital_gains_concept/RESULTS.md`).
+- Schedules C and F (X5704); interest, dividends, tax-exempt interest, wages.
+- Withheld amounts. Where a family's total income (X5729) is negative, the public file replaces a loss on X5704 or
+  X5714 by the code -9 (and -2 on X5704, a loss inferred from the business section, becomes -9). The amount is then
+  missing on the family's PEU units in the table: not zero, left out of function 1 and of the reporting form's fit;
+  during training the withheld-answer form draws it among losses (function 2, below). In the 2019 wave: 35 rows on X5704 and 65 on X5714
+  (0.036 and 0.056 million households). X5724 carries the same code but enters only the division of a couple's
+  dollars (as an account withdrawal), which the code never meets; X5729 is not read. The SCF's band-income classes
+  (`pretrain/qgroups.py`) and its income ranking for the wealth targets (`reweight/scf_targets.py`) put a unit with a
+  withheld amount below every other unit, since its total income is negative.
 - Ownership items, household answers given to the unit holding the household's business equity (or the respondent's
   unit when that equity is zero): owns any private business (X3103 or X3401); a partnership, S corporation or LLC
-  interest (the legal form of actively managed businesses 1 and 2, X3119 and X3219, or a non-actively managed one,
-  X3407, X3411, X3451, X3415).
+  interest (`passthrough_interest`: the legal form of actively managed businesses 1 and 2, X3119 and X3219, or a
+  non-actively managed one, X3407, X3411, X3451, X3415), which the partnership flag's presence row reads.
 
 **The balance sheet**, production's 20-item wealth schema: 14 assets (deposits; stocks and stock funds; bonds and bond
 funds; IRAs and DC accounts; DB account balances; cash-value life insurance; annuities; trusts; other financial;
@@ -353,13 +429,19 @@ Social Security. The SCF, CEX, CPS and SIPP share the exact ages of the primary 
 share the spouse's share of wages. The PUF also shares:
 
 - with the CPS, the spouse's share of self-employment income and the earnings split code;
-- with the SCF, CEX and CPS, Schedules C and F (the CPS's as Schedule C);
+- with the SCF and CPS, Schedules C and F (the CPS's as Schedule C); with the CEX, whether the unit has any
+  (`sch_cf_any`);
 - with the SCF, CPS and SIPP, ordinary dividends (the CPS's as qualified dividends);
-- with the SCF, capital gains; with the SCF and CPS, the two parts of Schedule E, tax-exempt interest and the
-  partnership flag (zero on the CPS, which does not ask them);
-- with the SCF alone, taxable interest;
-- with the CPS and SIPP, taxable pensions;
-- with the CPS alone, every other PUF tax item, because its rows are the non-filers.
+- with the SCF, this year's net capital gain or loss (`capital_gains_this_year`), the Schedule E total, the
+  partnership flag, tax-exempt interest and taxable interest. The file's `capital_gains` (with the loss carryovers) is
+  the PUF's alone since 19 November 2026;
+- with the SIPP, taxable pensions; with the CPS, taxable pensions plus taxable IRA distributions
+  (`txbl_pens_ira_dist`, since 30 November 2026), and its two parts as the CPS's rows give them: taxable pensions
+  holds the same answer and taxable IRA distributions are zero (the CPS takes every retirement distribution as a
+  pension);
+- with the CPS alone, the other PUF tax items the CPS asks (rents, unemployment, the rest of AGI and the like). The
+  items it does not ask are PUF-only in training, but the CPS rows of the translation table still give the tax data's
+  non-filers a zero for them.
 
 Every other variable belongs to one source. A slot a source lacks is absent on its records (`pretrain/model.py`,
 `present_on`).
@@ -394,9 +476,24 @@ own code path. A variable not in the table is not shared.
   2023 the last year's growth is carried forward.
 
 **The table.** One row per survey and shared variable: the survey's items (summed), definition fixes, the dollar line
-and how amounts beyond it are matched, whether function 2 applies (and its size ranges), whether the variable is part
-of the type function 2 conditions on, whether it is shown in training, the first year the survey asks it, and the
-reason. Defaults: dollars, no fill-in.
+and how amounts beyond it are matched (losses may be matched another way than positive amounts, `loss_match`; units
+with equal amounts keep their row order unless the row asks for a fixed random order keyed by the record id,
+`ties`), the reporting form of function 2 if the row has one, whether it is shown in training, the first year the
+survey asks it, and the reason. Defaults: dollars, no reporting form.
+
+**Presence rows.** A row with `presence_of` takes from the survey only whether its items are nonzero, not the dollars.
+It makes a yes-or-no slot shared by the PUF and that survey: on the survey, 1 where the items are nonzero; on the PUF,
+the tax data and generated records, 1 where any of the PUF amounts the row names is nonzero (computed, never drawn).
+The survey's amount slot for that concept is then absent on its rows. Two rows use it: the SCF's partnership and S
+corporation interest (`k1_owner`, against the ten partnership and S corporation parts) and the CEX's self-employment
+income (`sch_cf_any`, against Schedules C and F). Both have the reporting form without the dollar term (since 30
+November 2026; John, 19 November): a holder says yes with a chance that shifts by age range, no wages and wages, and
+a unit with none says no (function 2, below). Before, a survey's yes or no was taken as right.
+
+**Withheld amounts.** A survey item can be missing on a record where the survey withheld its amount (the SCF's -9
+code, above). Function 1 leaves such a record out of its counts and percentiles, and the shares compare the survey's
+units with a known amount. Missing is not zero: in function 2 the record is neither a zero-reporter nor a holder; it
+has the withheld-answer form, which draws its amount among losses (below).
 
 **Function 1, amounts.** An amount within the dollar line (2015 dollars grown per return to the survey's year) keeps
 its dollars. Beyond the line, by the row's match:
@@ -418,25 +515,27 @@ gives each earner the tax data's wage at the same share of all units counted fro
 wages to function 2. Example: in the SCF 2018, units with $100,000 or more of wages are 12.5% of units after function
 1, as in the tax data.
 
-**The rules by survey.** "Fill-in" is function 2; "percentile" means the survey's p-th percentile holder gets the tax
-data's p-th percentile holder's amount.
+**The rules by survey.** "Fill-in" is function 2, now a reporting form (below), with a loss shift on the items that
+can be a loss; "percentile" means the survey's p-th percentile holder gets the tax data's p-th percentile holder's amount.
 
 | Survey | Item | Rule |
 |---|---|---|
-| every survey | wages | the link wage, fill-in, then percentile counted over all units from the top |
+| every survey | wages | the link wage, then percentile counted over all units from the top; no reporting form |
 | SCF | taxable interest, dividends, tax-exempt interest | dollars, fill-in |
-| SCF | capital gains | losses read as at most $3,000 and those at the limit matched to the tax data's losses past $3,000 (`loss_line` $2,999); fill-in; dollars to $50,000, percentile above |
-| SCF | Schedules C and F | fill-in, count from the top |
-| SCF | rental income; the rest of Schedule E | each fill-in, then percentile, income and losses separately; the rest's fill-in also conditions on the partnership flag |
+| SCF | capital gains | this year's net gain or loss (`capital_gains_this_year`: before the $3,000 limit, distributions included, carryovers from earlier years left out; 19 November 2026); losses past the $2,999 loss line matched by percentile to the tax data's losses past $3,000 on the same concept (`loss_line`), so an answer of exactly -$3,000 is read as a loss of $3,000 or more; fill-in; dollars to $50,000, percentile above |
+| SCF | Schedules C and F | fill-in, count from the top; withheld losses drawn among losses by the withheld-answer form |
+| SCF | Schedule E total (X5714) | fill-in; income by percentile among units with income, losses by percentile among loss holders; ties in a fixed random order; withheld losses drawn among losses by the withheld-answer form |
+| SCF | partnership or S corporation interest | presence only (`k1_owner`); the form without the dollar term (30 November 2026) |
 | SCF | gross Social Security | dollars |
-| CEX | self-employment, against Schedules C and F | fill-in, count from the top |
+| CEX | self-employment, against Schedules C and F | presence only (`sch_cf_any`); its dollars are broader than Schedules C and F and are not used; the form without the dollar term (30 November 2026) |
 | CEX | gross Social Security | dollars |
 | CPS | dividends, into qualified dividends | ranked against the tax data's ordinary dividends; fill-in, percentile |
 | CPS | capital gains, into long-term gains | not shown in training; gives the tax data's non-filers their gains from tax year 2018 (zero before) |
-| CPS | pensions, with the 1099-R survivor and disability pensions | all taken as taxable pensions, compared with taxable pensions plus taxable IRA distributions; fill-in, dollars; the non-taxable rest is zero |
+| CPS | pensions, with the 1099-R survivor and disability pensions | stored in the computed total `txbl_pens_ira_dist` (taxable pensions plus taxable IRA distributions; 30 November 2026), against which it is compared, and the reporting form's tax side asks about that total; fill-in, dollars. The same answer is the CPS's taxable pensions (the part, which follows the drawn total); its IRA distributions and the non-taxable rest of pensions are zero |
 | CPS | unemployment | fill-in, dollars |
 | CPS | Schedule C | fill-in, count from the top |
 | CPS | gross Social Security, rents, the filing flag, the rest | dollars |
+| CPS | the items it does not ask (partnership and S corporation parts, tax-exempt interest, mortgage interest, property tax, state refunds, alimony, other gains, estate losses, farm rent, the rest of Schedule E, the two capital loss carryovers) | not shown in training; zero on the tax data's non-filers |
 | SIPP | dividends, against ordinary dividends | fill-in; dollars to $50,000, percentile above |
 | SIPP | gross Social Security | dollars |
 | SIPP | pensions, against taxable pensions | fill-in, percentile |
@@ -448,53 +547,106 @@ SCF's balance sheet is not shared: it is banded within each wave. The SCF report
 every line (2015: 0.47 million units with $1 million or more of wages against the PUF's 0.15 million); its pattern
 stays visible through the source label the network always sees.
 
-**Function 2: the fill-in, during training** (`pretrain/fillin.py`). Surveys miss holders. Each item with the fill-in
-has two slots on that survey's rows: what the unit reported (never changed) and the PUF-concept amount (reporters copy
-their answer; zero-reporters are filled in). The PUF has only the PUF-concept slot.
+**Function 2: reporting forms, during training** (`pretrain/fillin.py`; the method is FRAMEWORK.md of 16 November
+2026, `explore/2026-11-16/translation_framework/`). A survey item with a reporting form (settings `translation`, row key
+`reporting_form`) has one slot on that survey's rows, the amount on the tax data's definition. What the survey
+reported is kept aside and enters only through the form. From pass `fill_from_pass` on, at the start of each pass:
 
-- From pass 3, at the start of each pass, each zero-reporter gets its chance of a hidden holding in each size range:
-  its own chance of reporting that range (from the rest of its record, every filled-in slot hidden), times (tax data
-  share / survey share - 1) for its type, divided by its chance of reporting zero, capped at 100%. Each batch redraws
-  the fill-ins from those chances.
-- The type is the survey year plus married, dependents and the wage band, less the item itself; the SCF's rest of
-  Schedule E adds the partnership flag.
-- The tax data's share for a type mixes filers (the PUF's own training rows, dependent filers left out) and non-filers
-  (CPS label, filing flag 0) by their counts in the tax data. For types with fewer than 30 PUF records (0.7% of SCF
-  weight) the network's answer given the type is used instead. Averages over a type use survey weights without q.
-- Totals built from a filled-in part (on the CPS: ordinary dividends, capital gains, Schedules C and F, business
-  income) and the spouse's share of wages are hidden when the formula reads a unit's chance of reporting, and
-  recomputed from the filled-in parts after each draw. A total with a missing part stays missing.
-- A range where the survey has as many holders as the tax data, or more, gets none: the fill-in adds holders and never
-  removes them.
-- It assumes a holder's chance of reporting depends only on its type and true amount.
-- A row fills in only in the years its survey asks the item, and only if it is shown in training.
-- In the held-back slice no fill-in is drawn, so a zero-reporter's PUF-concept amount there is not scored.
-- At generation the reported slots stay hidden; net worth is drawn given the PUF-concept amounts.
+1. *The tax side.* For each survey unit, the distribution of the item among tax-data units with the unit's married,
+   dependents, age range and wages (z0), asked of an averaged copy of the network: it equals the network at the end of
+   the pass before the forms start, and after each later pass every weight of the copy becomes 0.9 x its old value +
+   0.1 x the trained network's (a pass ten passes back counts 3.5%), because the trained network's own answers move by
+   several points from pass to pass. The tax data is the PUF's filers plus the CPS's non-filers, taken as true:
+   the filers' part comes from the network under the PUF's label, mixed over the 12 AGI groups (the label is never
+   hidden on PUF rows) by each group's share of 2015 returns times the network's chance of the unit's z0 within the
+   group; the non-filers' part from the network under the CPS label at the nearest CPS year with the filing flag 0
+   (an item the CPS does not measure is zero for them; a yes-or-no flag the CPS rows do not carry but whose parts
+   they do, the CEX's `sch_cf_any`, is no exactly when every part is zero: the network's chance that Schedule C is
+   zero times its chance that farm income, zero on CPS rows, is zero given that). The two are weighted by the tax data's filers F and
+   non-filers N in the survey year times the network's chance of z0 among each: F x P_PUF(z0) against
+   N x P_CPS(z0 | not filing). Example, 2019: F = 148.5 million, N = 21.5 million; with P_PUF(z0) = 0.4% and
+   P_CPS(z0 | not filing) = 0.1%, the filers' share is 594,000 / 615,500 = 96.5%. A CPS row is drawn, against the
+   filers alone, only while its filing flag (drawn each pass from `filer_p`) is 1; with the flag 0 it carries its
+   answers as reported, so the non-filers' part never learns from draws.
+2. *The fit.* The form: a holder of d dollars reports any amount with chance logistic(a + c1 ln|d| + shifts +
+   delta x [d is a loss]), the shifts an indicator for each age range other than 35-44, an indicator of no wages and
+   ln(wages / $50,000); a reporter reports k x d (k fixed, 1 by default, or fit on a grid from 0.50 to 1.50); a unit
+   with none reports none. A yes-or-no item has the same form without the dollar term: a holder says yes with chance
+   logistic(a + shifts), and a unit with none says no; it starts from a = 0 (half of holders say yes), and its log
+   (`form_fits.csv`) gives the chance at the base cell (age 35-44, wages $50,000). Example: with a = 1.0 and a shift
+   of -0.5 for no wages, a holder with no wages says yes with chance logistic(0.5) = 62%. The loss shift delta is fitted on every item whose amount can be a loss (SCF capital gains,
+   Schedules C and F and the Schedule E total; CPS Schedule C): a loss holder may report at a different rate from a
+   gain holder of the same size. Example: with a = -4, c1 = 0.6 and delta = -3, a holder of a $5,000 gain reports with
+   chance 75% and a holder of a $5,000 loss with chance 13%. Without it the form treats a loss holder like a gain
+   holder of the same size and hands almost no losses to the zero-reporters (SCF rents, 2018: 3.0% of tax-data units
+   hold a loss, 0.06% after the form; `explore/2026-11-17/reporting_form_real/RESULTS_LOSSES.md`).
+   The parameters maximize the survey's weighted likelihood: for each unit, the log of the sum over the item's bands of
+   the tax side's chance of the band times the form's chance of the unit's answer. Each pass the fit is run on the
+   same tax side and units from several starts, and the one with the highest likelihood is kept; a tie keeps the
+   earlier start in this order:
+   1. the previous pass's parameters;
+   2. the starting point of the first pass (half of holders report at $100, no shifts, delta 0);
+   3. on an item with a loss shift, the same with delta at -5 (a loss holder starts at about 1/150 the odds of a gain
+      holder);
+   4. on an item with a loss shift, every gain holder reports and a loss holder reports about 12%, at any size
+      (a = 5, c1 = 0, no shifts, delta = -7).
 
-Share of units with any, after the 80th pass of the installed seed-20261017 network (`model/<run>/fill_log.csv`):
+   With k fit on the grid, this is done at each k. A fit started only from the previous pass's parameters can stay
+   there: on the real data of 17-18 November, refitting the pass-80 forms from the starting point gained more than
+   0.002 in log-likelihood per unit on up to 6 of the 14 items of a network (results in
+   `explore/2026-11-17/reporting_form_real/RESULTS.md`, section 3b). The third start is needed because a fit can stop
+   where every holder reports: there the chance of reporting is 1 whatever delta is, so delta has no slope and a start
+   at delta 0 cannot move it (SCF rents on the saved networks of 18 November, `RESULTS_LOSSES.md` section 5). The
+   fourth is needed because the third alone missed the better fit on the SCF Schedule E total while the tax side held
+   fewer Schedule E holders than the SCF reports (pass 3 and 20 of a trial run, 19 November:
+   `explore/2026-11-19/next_round/RESULTS_PRECHECK.md`); from the fourth start every gain holder reports and a $5,000
+   loss holder reports 18-39%, against every holder, gain or loss, reporting. The second start adds about 6 seconds a
+   pass on an H200.
+3. *The draw.* Each unit whose amount is uncertain (a zero-reporter; with k not fixed at 1, every reporter) gets a band
+   drawn with chance proportional to the tax side given z0 and its other items' current draws, times the form's chance
+   of its answer, times W: the network's chance of the band under the survey's label with the survey-only items shown,
+   over the same with them hidden. Items are drawn in turn, each given the others' new draws; the batches of the pass
+   train on the draws. Totals the survey carries that have a drawn part (on the CPS: dividends, Schedules C and F,
+   business income) are computed again from their parts after each draw, and hidden when W is computed for a part.
+   The CPS's dividends row, matched against ordinary dividends by function 1, takes the tax side of its own slot
+   (qualified dividends). The CPS's pensions form is on the total `txbl_pens_ira_dist`, so its tax side asks the
+   network about taxable pensions plus taxable IRA distributions; the CPS row's part `txbl_pens_dist`, which holds the
+   same answer, is cut again from each drawn total (the survey year's median in the total's band, cut on the part's
+   cut points), and is hidden when W is computed for the total. Before 30 November 2026 the form was on
+   `txbl_pens_dist` and its tax side asked about taxable pensions alone: 20.3% of 2019 tax-data units against 23.85%
+   with either, so the 3.6 points of units with an IRA distribution and no pension could not be drawn
+   (`explore/2026-11-19/pension_shortfall/RESULTS.md`).
+4. *Withheld answers* (since 30 November 2026; FRAMEWORK.md section 5, term 4). A unit whose answer the survey
+   withheld (the SCF's code -9 on Schedules C and F and on the Schedule E total: a loss of unknown size) has the
+   withheld-answer form, a known code with no parameters: the chance of the answer "withheld" is the same for every
+   loss band and zero for zero and for every gain. Each pass its amount is drawn like a zero-reporter's, from the tax
+   side given z0 and the other items times that form times W, so it is drawn among the loss bands in proportion to
+   how often units like it hold each loss; the batches train on the draw. It is left out of the fit: with no
+   parameter, its term in the likelihood does not depend on the form's parameters. `fill_log.csv` reports, for each
+   item and pass, the withheld answers drawn, the tax side's chance of a loss at them and the loss dollars drawn.
+   Before a unit's first draw (the first pass of the forms) a withheld amount is hidden in the tax side of the other
+   items, not read as zero. Before 30 November 2026 such a unit was not drawn and its amount stayed missing in
+   training. Example: a unit with a withheld Schedule E answer whose tax side gives a loss of $1,000-5,000 with chance
+   3% and a loss of $5,000-20,000 with chance 1% (and no other loss) is drawn into the first with chance 75% and the
+   second with 25%, each then times W.
 
-| Survey and item | Reported | After the fill-in | Tax data at the survey's types |
-|---|---:|---:|---:|
-| SCF 2018 wages | 72.3% | 77.2% | 76.3% |
-| SCF 2018 taxable interest | 11.6% | 24.8% | 25.9% |
-| SCF 2018 dividends | 10.4% | 17.2% | 19.4% |
-| SCF 2018 capital gains | 7.4% | 14.0% | 14.7% |
-| SCF 2018 tax-exempt interest | 2.1% | 4.1% | 3.7% |
-| SCF 2018 Schedules C and F | 10.7% | 18.8% | 22.0% |
-| SCF 2018 rental income | 6.4% | 9.6% | 7.6% |
-| SCF 2018 rest of Schedule E | 5.4% | 8.0% | 7.3% |
-| CEX 2019 wages | 75.4% | 79.3% | 76.8% |
-| CEX 2019 self-employment | 11.4% | 23.8% | 23.2% |
-| CPS 2019 wages | 73.8% | 74.0% | 76.5% |
-| CPS 2019 dividends | 15.6% | 21.5% | 19.5% |
-| CPS 2019 pensions | 15.8% | 24.9% | 25.5% |
-| CPS 2019 unemployment | 2.0% | 4.3% | 4.1% |
-| CPS 2019 Schedule C | 7.1% | 14.3% | 22.0% |
-| SIPP 2019 wages | 69.5% | 78.0% | 76.3% |
-| SIPP 2019 dividends | 14.0% | 21.3% | 20.2% |
-| SIPP 2019 pensions | 13.6% | 23.4% | 22.9% |
+Example: a unit that reports no interest and whose tax side gives 52.7% none and 4.0% in the band around $50. If the
+fitted chance that a $50 holder reports is 24%, that band enters the draw with weight 4.0% x 76% = 3.0%, and none with
+52.7% x 100%, each then times W.
 
-88.6% of CPS units without wages say nobody worked any week, so the CPS's wage fill-in barely moves.
+Not built: survey years in other than PUF-year dollars inside the form's curve; other shared items taken as right
+(only z0 and the items with a form condition the tax side). The wage rows have no form: wages are taken as right
+after function 1. Logs in `model/<run>/`: `fill_log.csv` (each pass's draws), `form_fits.csv` (each pass's
+parameters with the loss shift, the likelihood from each start and which start was kept), `tax_side_log.csv`, `tax_side_<survey>_pass<n>.pt`, and at the last pass `posterior_<survey>_<item>.parquet`
+and `chances_<survey>_<item>.pt` (each drawn unit's chances by band).
+
+The fake-survey tests of 16-17 November (`explore/2026-11-16/translation_framework/tests/RESULTS.md`): when holders
+say zero with a chance that falls with size, the form finds 93-103% of the hidden interest holders, 97-115% of the
+dividend holders and 94-111% of the capital gains holders across three seeds, with sizes close to the truth (the
+fill-in's hidden dollars were 4-7 times the truth), and a survey-only amount on the tax-data half comes out where the
+undistorted survey puts it. When reporting also depends on age and wages, the form follows the age pattern and the
+fill-in cannot. A planted dollar factor of 0.8 is recovered only late in training and only weakly for dividends and
+capital gains.
 
 **The translation report** (`data/translation_report.csv`) covers each row and survey year: the survey as reported,
 after function 1, and the tax data, each as units, the share with none and with a loss, units by size range and above
@@ -515,16 +667,19 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
 - **Packing.** Each batch holds one source's records and only that source's slots. Each batch's loss is scaled so every
   record counts as much as in a mixed batch. Output layers are computed in one batched multiplication, only for the
   batch's own source.
-- **Precision.** Training steps run in bfloat16; the fill-in, the held-back loss and the logs run in 32-bit.
+- **Precision.** Training steps run in bfloat16; the reporting forms, the held-back loss and the logs run in 32-bit.
 - **Grouped weighting** (`pretrain/qgroups.py`). Each record counts by its survey weight times q, where q =
   records / survey weight within the record's group. Within a group records count by weight; across groups they count
   by number. Each source's share of training is unchanged. Groups: on the PUF the 12 AGI groups (a record at p99.99
   and over counts about 1.6 returns' worth of weight, one below p50 about 1,390; the top group, 0.02% of returns, is
   4.6% of the PUF's training weight); on the SCF 5 classes per wave at the weighted p50, p90, p99 and p99.9 of
-  band-income (wages, interest, dividends, capital gains, gross Social Security, Schedules C and F, and Schedule E's
-  two parts, each as reported); on the CEX, CPS and SIPP q = 1. Generation undoes q exactly (section 3).
+  band-income (wages, interest, dividends, capital gains, gross Social Security, Schedules C and F, and the Schedule E
+  total, each as reported; a row with a withheld amount goes in the lowest class); on the CEX, CPS and SIPP q = 1. Generation undoes q exactly (section 3).
+  The SCF's capital gains answer is read from its slot `capital_gains_this_year` (since 19 November 2026; before, from
+  `capital_gains`). That moved 103-328 SCF rows of 27,216-38,698 per wave to another class, because function 1 now
+  matches the answer against this year's net and the bands are this year's net's.
 - **The AGI group label** is never hidden on PUF rows and never scored, because generation always sets it. The network
-  is therefore never asked about a PUF record with its label hidden, except by the fill-in's fallback for rare types.
+  is therefore never asked about a PUF record with its label hidden; the reporting forms mix over the groups instead.
 - **Schedule.** 80 passes in batches of 512 records; all records but a 2% held-back slice (seed 20261015). Peak
   learning rate 0.003, warm-up over 3 passes, decay to 5% of the peak; weight decay 0.01.
 - **Seeds and pooling.** Three networks are trained, `label_seed20261017`, `label_seed20261018` and
@@ -533,8 +688,14 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
   loss shows; a check of the share of filers with each of seven income items in each Table 1.4 AGI class against the
   PUF picks out a bad network without SCF data.
 - **Outputs** in `model/<run>/`: `model.pt` (with its slot list), `train_log.csv`, `train_meta.json`, `fill_*.csv`,
-  `var_log.csv`.
-- **Time.** About 62 minutes a network on an H200 (80 passes).
+  `var_log.csv`; and every 10 passes before the last a copy of the network and of its averaged copy
+  (`model_pass<n>.pt`, `model_tax_side_pass<n>.pt`), so the reporting forms can be checked part way through.
+- **Time.** About 2 hours 15 minutes a network on a B200 (80 passes; seed 20261017 on 30 November 2026: 135 minutes,
+  of which the reporting forms take about 86 seconds a pass and the batches 16). The forms step asks the network once
+  for each distinct combination of what a question shows, padded to whole calls, and keeps the answers to the
+  questions later draws ask again; it gives the same answers to the last digit as asking for every record and takes
+  about half the time (B200, pass 80 of gains_this_year's network: 73 seconds against 140;
+  `explore/2026-11-30/next_round/RESULTS_PRECHECK.md`, section 4). Before, a network took about 3 hours on a B200.
 
 ---
 
@@ -561,8 +722,12 @@ across networks):
 1. the batch's own items: the type (married, dependents, the age range) in random order, then full filing status,
    child credit children and EITC children, then every amount in random order. Full filing status is joint exactly
    when married. Under the CPS label the age range is one of the six adult ranges;
-2. the computed totals (capital gains, business income and its subtotals, ordinary dividends, the adjustments) from
-   their parts, then `k1_owner`; then, under the batch's label, the spouse's share of the couple's self-employment
+2. the computed totals (capital gains, `kg_st` and `kg_lt`, this year's net, business income and its subtotals,
+   ordinary dividends, the adjustments) from their parts, then the presence flags. The capital gains parts drawn in
+   step 1 are this year's short-term and long-term nets, the two carryovers and the distributions; `kg_st` and `kg_lt`
+   are each net less its carryover (option (d), "Computed items"). A total's band is placed from its parts' bands,
+   each read at one of 32 dollar points within its band; the dollars step then computes the total exactly from the
+   parts' dollars. Then, under the batch's label, the spouse's share of the couple's self-employment
    income (only for a married couple with Schedules C or F or `part_se`) and the earnings split code (0 unless
    married; 1-3 with wages);
 3. the exact ages of the primary filer and spouse, in random order, under the CPS label at the record's CPS year. The
@@ -658,11 +823,18 @@ grown to the year (`top_hidden.rebuild_hidden_returns`):
 3. Groups by AGI: first by rank in the shares of the three positive groups' counts; after the dollars are scaled,
    each record must lie in its group by its final AGI (records moved or held inside through `other_agi_remainder`;
    a record still outside is dropped). Up to 750 records a group.
-4. Starting weights: each group's population count from the raw record, divided equally.
+4. Weights: each group's population count from the raw record, divided equally among the group's kept records, so
+   each group's weights total its returns. Example: 394 returns over $10 million to $100 million and 689 kept records
+   give each record a weight of 0.57.
 5. Counts: SOI's booklet table for the aggregate records (2015 PUF booklet, pp. 32-36,
    `resources/top_hidden/soi_2015_aggregate_booklet.csv`) gives the returns with a positive and with a negative amount
-   of each field; the weights are reweighted to it (standard error the larger of 2 returns and 2%), each group's count
-   exact.
+   of each field. These counts are reported against the rebuilt returns (`check_booklet.csv`), not matched, since 1
+   December 2026 (John: "our algorithm should not be reward hacking to meet these trivial little counts for unimportant
+   items"). Before, the weights were reweighted to every count. In the three-network 2019 file of 30 November one
+   donor was the only holder of medical expenses and also held farm rental income; to meet both counts the matching set
+   23 other farm-rent holders' weights to zero, and the build stopped
+   (`explore/2026-11-30/next_round/DRAW3_FAILURE.md`). A sign of a field the booklet has no return with is still set to
+   zero, and donors are still added where a group's raw record has dollars of a sign its kept records lack.
 6. Dollars: each group's net amount of each part is the raw record's mean times its weight; positive and negative
    amounts are scaled by one factor each per group, chosen closest to one common factor, so every group's net and
    (where the booklet splits a field) positive total match. Totals are computed from the parts; taxable Social Security
@@ -738,7 +910,12 @@ pipeline stops if an item has none. Sources must be exogenous to tax policy.
   1.4 has it (qualified dividends; ordinary dividends for `div_ord`; each adjustment; Schedule D net gain for the gain
   pieces; for `kg_st` and `kg_lt` where negative, Table 1.4A's net short-term or long-term loss per return with one,
   and after 2023 CBO's capital gains per return; partnership and S corporation income for `part_se`; total less taxable pensions for the
-  non-taxable rest). Capital losses held at the allowed loss stay there after growth. Items with no Table 1.4 line:
+  non-taxable rest). Capital losses held at the allowed loss stay there after growth. This year's short-term and
+  long-term nets are not grown: each real record's value in the year's map is its grown `kg_st` or `kg_lt` plus its
+  grown carryover, kept in the record's 2015 band (`scale/maps.puf_target_map`); their growth lines only grow their cut
+  points and the filled values of empty bands. The same holds in the tax data (`build_table.grown`), for a real PUF
+  record's own amounts (`dollars.own_values`) and in projection years (`scale/start.grow_dollars` grows `kg_st`,
+  `kg_lt` and the carryovers, and `recombine` computes the nets from them). Items with no Table 1.4 line:
 
 | Item | Series | Measure | 2015 to 2019 |
 |---|---|---|---:|
@@ -1101,9 +1278,9 @@ its 2023 split.
 
 - **The start** (`reweight/state_start.py`, GPU, about a minute a year). Each record is read under the CPS label with
   the target year's CPS mix, averaged over the three networks: shown are what the record has that the CPS asks, its
-  PUF-only items and its AGI group label; hidden are state, the reported slots, every slot that is zero on all CPS
-  rows, and on filers other income and rental loss (other income held by 58.7% of filers but 2.7% of CPS units, 44% in
-  Alaska). A dependent filer's age range and person items are hidden. Other Areas and Puerto Rico start at the IRS's
+  PUF-only items other than those the CPS does not ask (the capital gains pieces are shown) and its AGI group label;
+  hidden are state, the reported slots, every slot that is zero on all CPS rows, and on filers other income and
+  rental loss (other income held by 58.7% of filers but 2.7% of CPS units, 44% in Alaska). A dependent filer's age range and person items are hidden. Other Areas and Puerto Rico start at the IRS's
   share of returns in the record's AGI group, the 51 scaled to the rest. Non-filers have only the 51.
 - **Forbes records** are pinned to `residence_state` by `forbes_uri` (the nearest list that gives one; a residence
   abroad goes to Other Areas; otherwise as any record in a past year, and the year's pinned records' distribution in a
@@ -1227,8 +1404,38 @@ after another on one machine with one GPU it would be roughly 20 hours.
 ## 8. Known limitations
 
 **Data and translation.**
-- The fill-in adds holders a survey misses but cannot remove holders it has too many of (SCF rental income ends above
-  the tax data); its PUF side reads the 2015 PUF, not the tax data of each survey year.
+- The capital loss carryovers grow with their loss's factor, not with Table 1.4A's carryover lines ("Loss
+  carryovers"), and are not targeted: their totals miss the table's by up to a third (2012 long-term 0.65 of the
+  table's; 2023 short-term 0.63).
+- Capital gains at generation (option (d), 30 November 2026). Generation draws this year's two nets and the two
+  carryovers and computes `kg_st` and `kg_lt` from them, so this year's net no longer depends on a carryover cancelling
+  a loss read from another band (before, 31% of the 2015 returns with a carryover held a this-year loss when read that
+  way, against 8.9% true, and -$65 billion against -$0.6 billion). Two costs remain, sized on the tax data's filers
+  with each part read from its 2015 band (`explore/2026-11-19/gains_this_year/RESULTS_GENERATION_CHECK.md`, checks 3
+  and 4):
+  - **Stray amounts where `kg_st` is zero.** A record whose this-year short-term net equals its carryover (usually a
+    few dollars: the gap between line 13 and the fields is the whole field) has `kg_st` exactly zero. Its net and its
+    carryover are read from different real records, so they stop cancelling exactly: about 0.085 million filers in
+    2019 get a tiny nonzero `kg_st` (median $0.69; $74,000 of gains and -$58,000 of losses in all), and 0.027 million a
+    tiny nonzero `kg_lt` ($1.46 million and -$0.49 million). Line 13 changes on about 155 filers. No rule keeps the
+    exact zero without new machinery (the same donor for both, or zero drawn as a category of its own).
+  - **This year's losses drift with the years since 2015** outside carryover holders, because the bands are 2015's
+    and a this-year net's band mixes records whose amounts grow by different factors: 2019 -$93.4 billion against a
+    true -$86.1 billion; 2024 -$167.9 billion against -$154.6 billion (9%). `kg_st`, `kg_lt` and line 13 stay within
+    a few billion dollars of the truth.
+- The tax side the reporting forms fit against moves by several points between passes in the middle of training (in
+  any network, with or without surveys), so the forms' draws swing until about pass 50-60 and the network trains on
+  them meanwhile. A dollar factor k fit together with the reporting curve is weakly pinned down for dividends and
+  capital gains.
+- The reporting forms explain a survey's zeros by holders who do not report; a survey with more holders than the tax
+  data (the SCF's Schedule E income; the SCF's partnership flag from the 2019 wave on, 6.5-9.0% saying yes against
+  5.3-5.4% of tax-data units) needs term 3 of the form, which is not built. The filers' part of the tax side
+  reads the network under the PUF's 2015 label, not the tax data of each survey year. Its non-filers' part holds none
+  of an item the CPS rows do not carry in training, while the tax data's non-filers hold some: the SCF's Schedule E
+  total (4.0-4.8% of non-filers in the tax data, from the CPS's rents and estate income) and, from tax year 2021,
+  capital gains (3.6-4.3%).
+- One loss shift per item is not enough for SCF capital gains: on the saved networks of 18 November the form with it
+  still predicts 1.1-2.0 times the loss answers the SCF gives, more so for large losses.
 - The CEX: BLS stopped marking dependent filers in 2024; education spending is nearly empty in 2021 and 2022; food at
   home jumps 29% in 2024 under a new item name. It asks wages before deductions and replaces wages above about
   $210,000 a person with one value; it misses many small self-employment holders and most losses.

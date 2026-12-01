@@ -43,7 +43,7 @@ def show_label(hidden, slots=None):
 def encode(part, device):
     """The records of one split (training or test) as tensors: their values and weights, the probabilities used to
     draw missing age ranges, earnings split codes and filing flags, an indicator for each source, and the reported
-    band of each item that has a fill-in."""
+    band of each item that has a reporting form."""
     d = M.encode(part, device)
     age_rows, age_probs = M.age_draws(part, device)
     es_rows, es_probs = M.earn_draws(part, device)
@@ -61,13 +61,18 @@ def read_splits(device):
     train_rows = table[table.split == 'train']
     tr = encode(train_rows, device)
     te = encode(table[table.split == 'test'], device)
-    # When a survey's test record reports zero for an item that the fill-in covers, its amount on a tax-data basis is
-    # unknown. That value is marked missing and is not scored.
+    # A survey test record's amount on the tax data's definition is unknown where its reporting form leaves it
+    # uncertain: for a zero-reporter, and for a reporter when the form scales dollars (term 2). That value is marked
+    # missing and is not scored, and so is a part that copies it (the CPS's taxable pensions, which copies taxable
+    # pensions plus IRA distributions).
     te_year = torch.tensor(table.loc[table.split == 'test', 'year'].to_numpy(), device=device)
+    yi = torch.searchsorted(torch.tensor(M.YEARS, device=device), te_year)
     for s, v in fillin.KEYS:
-        act = torch.tensor([fillin.TR.fills_in(fillin.ROW[(s, v)], int(y)) for y in M.YEARS], device=device)
-        yi = torch.searchsorted(torch.tensor(M.YEARS, device=device), te_year)
-        te['values'][te[s] & act[yi] & (te['rep_band'][v] == 0), C + P.index(v)] = -1
+        row = fillin.ROW[(s, v)]
+        act = torch.tensor([fillin.TR.has_form(row, int(y)) for y in M.YEARS], device=device)
+        uncertain = (te['rep_band'][v] == 0) | (fillin.TR.form_scale(row) != (1.0, False))
+        for u in [v] + [p for p, t in fillin.COPIES.get(s, {}).items() if t == v]:
+            te['values'][te[s] & act[yi] & uncertain, C + P.index(u)] = -1
     return table, train_rows, tr, te
 
 
@@ -128,14 +133,12 @@ def learning_rate(opt, batches_per_pass):
         floor + (1 - floor) * 0.5 * (1 + math.cos(math.pi * (s - warm) / max(1, total - warm))))
 
 
-def train_batches(model, opt, sched, fill, tr, plan, gen, per_record, device):
+def train_batches(model, opt, sched, tr, plan, gen, per_record, device):
     """One pass over the training records. For each batch: hide some known values, have the network predict them,
-    compute the loss, and update the network. fill is the fill-in, or None in the passes before it starts. Returns
+    compute the loss, and update the network. The survey items with a reporting form hold the pass's draws. Returns
     the average loss."""
     tot, seen = 0.0, 0
     for slots, idx in plan:
-        if fill is not None:
-            fill.draw(idx)
         values, weight = tr['values'][idx][:, M.slot_tensor(slots, device)], tr['weight'][idx]
         values, hidden = M.gate_shares(values, show_label(M.draw_hidden(values, gen), slots), slots)
         with torch.autocast('cuda', dtype=torch.bfloat16):
@@ -147,6 +150,18 @@ def train_batches(model, opt, sched, fill, tr, plan, gen, per_record, device):
         tot += loss.item() * len(idx)
         seen += len(idx)
     return tot / seen
+
+
+@torch.no_grad()
+def average_weights(avg, model, epoch):
+    """The averaged copy of the network, which gives the reporting forms' tax side: at the end of the pass before the
+    forms start it equals the network; after each later pass every weight becomes 0.9 x its old value + 0.1 x the
+    network's. Example: a weight of 1.0 in the copy and 2.0 in the network becomes 1.1."""
+    for pa, p in zip(avg.parameters(), model.parameters()):
+        if epoch <= S['fill_from_pass'] - 1:
+            pa.copy_(p)
+        else:
+            pa.mul_(0.9).add_(p, alpha=0.1)
 
 
 # ---- Test loss and logs ----
@@ -207,21 +222,23 @@ def main():
     os.makedirs(common.MODEL, exist_ok=True)
 
     # 1. Read the records and split them into training and test sets. Draw the test records' missing values (once;
-    #    they are not redrawn). The training records' filing flags are also drawn here, before the fill-in is set up.
+    #    they are not redrawn). The training records' filing flags are also drawn here, before the reporting forms are
+    #    set up.
     table, train_rows, tr, te = read_splits(device)
     draw_unknowns(te, gen)
     draw_filers(tr, gen)
 
-    # 2. Set up the network, the fill-in, the optimizer and the learning rate.
+    # 2. Set up the network, the reporting forms, the optimizer and the learning rate.
     model = M.new_model(device)
-    fill = fillin.FillIn(model, tr, train_rows, gen)
+    tax_model = M.new_model(device).eval().requires_grad_(False)   # the averaged copy that gives the tax side
+    forms = fillin.ReportingForms(model, tr, train_rows, gen, tax_model)
     opt = torch.optim.AdamW(model.parameters(), lr=T['peak_learning_rate'], weight_decay=T['weight_decay'])
     bs = T['batch']
     src_rows = {src: tr[src].nonzero().squeeze(1) for src in M.SOURCES}
     batches_per_pass = sum(math.ceil(len(r) / bs) for r in src_rows.values())
     per_record = weight_per_record(tr)
     gpu = torch.cuda.get_device_name() if device == "cuda" else "cpu"
-    common.say(f'device {gpu}; precision bf16; fill-in chunk {fill.chunk} records')
+    common.say(f'device {gpu}; precision bf16; reporting-form chunk {forms.chunk} records')
     common.say(f'batches per pass {batches_per_pass}; weight x expected hidden slots per record {per_record:.3f}')
     common.say("grouped weighting: {'puf': 'agi12', 'scf': 'income5'}")
     common.say(qgroups.describe(table).to_string(index=False, float_format=lambda x: f'{x:.6g}'))
@@ -239,8 +256,9 @@ def main():
     cuda = device == 'cuda'
     sync = (lambda: torch.cuda.synchronize()) if cuda else (lambda: None)
 
-    # 4. The passes. In each pass: shuffle the batches, redraw the training records' missing values, refit the fill-in
-    #    (once it has started), train on every batch, compute the test loss, and write the logs.
+    # 4. The passes. In each pass: shuffle the batches, redraw the training records' missing values, refit the
+    #    reporting forms and draw the survey items with a form (once they have started), train on every batch, compute
+    #    the test loss, and write the logs.
     for epoch in range(1, T['passes'] + 1):
         model.train()
         if cuda:
@@ -249,12 +267,12 @@ def main():
         t0 = time.time()
         plan = batches(src_rows, bs, gen, device)
         draw_unknowns(tr, gen)
-        filling = epoch >= S['fill_from_pass']
-        if filling:
-            fill.refit(epoch)
+        if epoch >= S['fill_from_pass'] and fillin.KEYS:
+            forms.refit(epoch)
         sync()
         t_refit = time.time() - t0
-        train_loss = train_batches(model, opt, sched, fill if filling else None, tr, plan, gen, per_record, device)
+        train_loss = train_batches(model, opt, sched, tr, plan, gen, per_record, device)
+        average_weights(tax_model, model, epoch)
         sync()
         t_batches = time.time() - t0 - t_refit
         model.eval()
@@ -269,13 +287,20 @@ def main():
         pd.DataFrame(log).to_csv(os.path.join(common.MODEL, 'train_log.csv'), index=False)
         common.say(f'pass {epoch:3d}  train {train_loss:.4f}  held back {val:.4f} '
                    + ' '.join(f'{s} {x:.4f}' for s, x in val_src.items())
-                   + f'  {row["seconds"]:.1f}s (fill-in {t_refit:.1f}s, batches {t_batches:.1f}s)  peak {row["peak_gpu_gb"]:.2f} GB')
+                   + f'  {row["seconds"]:.1f}s (forms {t_refit:.1f}s, batches {t_batches:.1f}s)  peak {row["peak_gpu_gb"]:.2f} GB')
         if epoch == 1 or epoch % T['log_every_passes'] == 0 or epoch == T['passes']:
             log_variables(model, te, logged, var_log, epoch, device)
+        # A copy of the network and of its averaged copy every log_every_passes passes before the last, so that the
+        # reporting forms can be checked part way through training (model_pass<n>.pt, model_tax_side_pass<n>.pt).
+        # Saving reads the weights only; it changes no draw and no weight.
+        if epoch % T['log_every_passes'] == 0 and epoch < T['passes']:
+            M.save_model(model, os.path.join(common.MODEL, f'model_pass{epoch}.pt'))
+            M.save_model(tax_model, os.path.join(common.MODEL, f'model_tax_side_pass{epoch}.pt'))
 
     # 5. Save the network and a record of the run (settings, seed, timing).
     pd.DataFrame(log).to_csv(os.path.join(common.MODEL, 'train_log.csv'), index=False)
     M.save_model(model, os.path.join(common.MODEL, 'model.pt'))
+    M.save_model(tax_model, os.path.join(common.MODEL, 'model_tax_side.pt'))   # the averaged copy, for checks
     meta = dict(seed=common.SEED, settings=common.SETTINGS, precision='bf16', shares_gated=True, gpu=gpu,
                 node=os.environ.get('SLURMD_NODENAME'), job=os.environ.get('SLURM_JOB_ID'),
                 minutes=(time.time() - began) / 60, last_held_back_loss=log[-1]['held_back_loss'],

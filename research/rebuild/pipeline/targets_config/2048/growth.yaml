@@ -51,6 +51,31 @@ items:
     negative: 'none: capital gain distributions are not negative'
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
+  kg_st_carryover:
+    source: {series: soi 1.4A, item: net short term capital loss}
+    negative: 'none: a loss carryover is stored as a positive amount and is never negative'
+    measure: 'net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return: the factor that grows kg_st''s losses'
+    reason: 'the short-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts. It grows with the same factor as the kg_st loss that holds it, so the loss and the carryover inside it move together and a record whose net is zero in 2015 stays at zero. Grown with Table 1.4A''s own carryover line instead, 2.1 million filers with a carryover and nothing else had a this-year loss in 2018 (explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md; 20 November 2026)'
+  kg_lt_carryover:
+    source: {series: soi 1.4A, item: net long term capital loss}
+    negative: 'none: a loss carryover is stored as a positive amount and is never negative'
+    measure: 'net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return: the factor that grows kg_lt''s losses'
+    reason: 'the long-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts. It grows with the same factor as the kg_lt loss that holds it, so the loss and the carryover inside it move together and a record whose net is zero in 2015 stays at zero. Grown with Table 1.4A''s own carryover line instead, 2.1 million filers with a carryover and nothing else had a this-year loss in 2018 (explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md; 20 November 2026)'
+  capital_gains_this_year:
+    source: {series: soi 1.4, item: sch_d_net_gain}
+    negative: same
+    measure: 'dollars per return with a Schedule D net gain (SOI Table 1.4)'
+    reason: 'this year''s net capital gain or loss is computed from its parts (kg_st, kg_lt, kg_dist and the two carryovers), each grown by its own line; this line grows only its band cut points and the SCF capital gains row''s dollar line, the same line as capital_gains, whose slot the SCF item held before 19 November 2026'
+  kg_st_this_year:
+    source: {series: soi 1.4, item: sch_d_net_gain}
+    negative: {series: soi 1.4A, item: net short term capital loss}
+    measure: 'as kg_st: gains with Schedule D net gain per return (SOI Table 1.4), losses with net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    reason: 'this year''s short-term net gain or loss (the PUF''s P22250), the part generation draws for kg_st (option (d), John, 30 November 2026). On a real record it is never grown: it is the grown kg_st plus the grown short-term carryover. This line grows only its band cut points and the filled values of the dollar map''s empty bands'
+  kg_lt_this_year:
+    source: {series: soi 1.4, item: sch_d_net_gain}
+    negative: {series: soi 1.4A, item: net long term capital loss}
+    measure: 'as kg_lt: gains with Schedule D net gain per return (SOI Table 1.4), losses with net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    reason: 'this year''s long-term net gain or loss (the PUF''s P23250), the part generation draws for kg_lt (option (d), John, 30 November 2026). On a real record it is never grown: it is the grown kg_lt plus the grown long-term carryover. This line grows only its band cut points and the filled values of the dollar map''s empty bands'
   business_income:
     source: {series: soi 1.4, item: business_income}
     negative: same
@@ -63,16 +88,6 @@ items:
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
   sch_e_income:
     source: {series: soi 1.4, item: sch_e_income}
-    negative: same
-    measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
-    reason: 'SOI Table 1.4 publishes the item; grown per return with it'
-  sche_rent:
-    source: {series: soi 1.4, item: sche_rent}
-    negative: same
-    measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
-    reason: 'SOI Table 1.4 publishes the item; grown per return with it'
-  sche_rest:
-    source: {series: soi 1.4, item: sche_rest}
     negative: same
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
@@ -91,6 +106,11 @@ items:
     negative: same
     measure: 'dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
     reason: 'SOI Table 1.4 publishes the item; grown per return with it'
+  txbl_pens_ira_dist:
+    source: {series: soi 1.4, item: txbl_pens_dist}
+    negative: same
+    measure: 'as taxable pensions: dollars per return with the item (SOI Table 1.4, all returns: its amount over its number of returns)'
+    reason: 'taxable pensions plus taxable IRA distributions, computed from its two parts, each grown by its own line (30 November 2026); this line grows only its band cut points, on which the CPS''s pensions answers are banded'
   nontxbl_pens_dist:
     source: {series: soi 1.4, item: nontxbl_pens_dist}
     negative: same

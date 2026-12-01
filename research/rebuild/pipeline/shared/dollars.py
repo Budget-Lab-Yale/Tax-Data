@@ -39,8 +39,18 @@ ORDER = ['wages', 'txbl_int', 'dividends', 'capital_gains', 'other_agi', 'net_wo
          'first_mort_int', 'salt_prop'] \
     + [v for v in META['scf_amounts'] if v not in TAIL and v != 'auto_int_exp'] + list(META['cex_amounts']) + ['gross_ss'] \
     + _CPS_ORDER + ['auto_int_exp'] + list(META.get('sipp_amounts', []))
-ORDER += [v for v in META['items'] if v not in ORDER and v not in META['computed_totals'] and v not in TAIL]
+# The capital loss carryovers (added 19 November 2026) come after TAIL, so that no earlier amount's stream moves, and
+# this year's short-term and long-term nets (added 30 November 2026) after them.
+KG_CARRYOVERS = list(META.get('kg_carryovers', []))
+# This year's two nets as real records compute them: {part: {piece: 1, carryover: 1}} (build_table.COMPUTED).
+THIS_YEAR_PARTS = META.get('kg_this_year_parts', {})
+# kg_st and kg_lt as generated records compute them, each from this year's net less its carryover (option (d)).
+KG_FROM_PARTS = {kg: META['computed_totals'][kg] for kg in META['kg_pieces'] if kg in META['computed_totals']}
+ORDER += [v for v in META['items'] if v not in ORDER and v not in META['computed_totals'] and v not in TAIL
+          and v not in KG_CARRYOVERS and v not in THIS_YEAR_PARTS]
 ORDER += [v for v in TAIL if v in set(META['scf_amounts']) | set(OVERTIME) | set(META['items'])]
+ORDER += [v for v in KG_CARRYOVERS if v in META['items']]
+ORDER += [v for v in THIS_YEAR_PARTS if v in META['items']]
 NET_WORTH_PARTS = META['net_worth_parts']
 RATIOS = META['ratios']                           # share slot: [the dollar item it makes, the amount it multiplies]
 REMAINDERS = META['remainders']                   # item: [total, other part]; the item is the total less the other part
@@ -84,6 +94,21 @@ def retirement_items(out, in_agi=False):
 def signed_sum(df, parts):
     """The sum of columns with their signs; parts is {column: sign}."""
     return df[list(parts)].to_numpy(float) @ np.array(list(parts.values()), float)
+
+
+def this_year_parts(out):
+    """Adds to out (a frame of real or grown records in dollars) this year's short-term and long-term nets, each the
+    record's kg_st or kg_lt plus its carryover. On such records the parts are computed from the pieces and never grown
+    themselves; kg_st and kg_lt are left as they are. Returns the names of the parts."""
+    for p, comp in THIS_YEAR_PARTS.items():
+        out[p] = signed_sum(out, comp)
+    return list(THIS_YEAR_PARTS)
+
+
+def totals_on_real_records():
+    """The computed totals as real records compute them: every total of computed_totals but kg_st and kg_lt, which on
+    real records are pieces of their own (this year's nets are computed from them, this_year_parts)."""
+    return {t: p for t, p in META['computed_totals'].items() if t not in KG_FROM_PARTS}
 
 
 SCF_SET = set(META['scf_amounts'])
@@ -301,7 +326,8 @@ OWN = 'own_'   # the prefix of a real PUF record's own amounts, when the filers 
 def own_values(out, df, year):
     """When the filers are the real PUF records: replaces each real record's drawn PUF amounts with its own PUF-year
     amounts, grown to year as the PUF's dollar map is grown. The PUF's four aggregate records are not in the map, so
-    this is how they get their amounts. The own_ columns are then dropped."""
+    this is how they get their amounts. This year's two nets are not grown: each real record's is its grown kg_st or
+    kg_lt plus its grown carryover, as in the map. The own_ columns are then dropped."""
     cols = [c for c in df.columns if c.startswith(OWN)]
     if not cols:
         return out
@@ -310,6 +336,8 @@ def own_values(out, df, year):
     for c in cols:
         v = c[len(OWN):]
         assert v in out, f'{c}: the frame has no column {v} to put the record\'s own amount in'
+        if v in THIS_YEAR_PARTS:
+            continue
         x = df[c].to_numpy(float)
         real = ~np.isnan(x)
         if not real.any():
@@ -321,6 +349,13 @@ def own_values(out, df, year):
         y = out[v].to_numpy(float).copy()
         y[real] = g[real]
         out[v] = y
+    for p, comp in THIS_YEAR_PARTS.items():
+        if OWN + p in df.columns:
+            assert all(OWN + q in df.columns for q in comp), f'{p}: a real record\'s own part without its own pieces'
+            real = ~np.isnan(df[OWN + p].to_numpy(float))
+            y = out[p].to_numpy(float).copy()
+            y[real] = signed_sum(out, comp)[real]
+            out[p] = y
     out.drop(columns=[c for c in cols if c in out], inplace=True)
     return out
 
@@ -456,6 +491,13 @@ def draw_dollars(df, maps, year=None):
             else:
                 assert v in maps, f'no dollar map for {v}'
                 out[v] = draw_one(df[f'{v}_band'].to_numpy(), maps[v], rng, u)
+    # 1b. Capital gains (option (d)): a generated record draws this year's short-term and long-term nets and the two
+    #     carryovers, and kg_st and kg_lt are each net less its carryover. A frame without the parts' bands (the
+    #     representative amounts of qgroups.band_agi) keeps kg_st's and kg_lt's own dollars. Then the real PUF
+    #     records' own amounts, whose this year's nets are their grown pieces plus their grown carryovers.
+    for kg, sp in KG_FROM_PARTS.items():
+        if all(f'{p}_band' in df for p in sp):
+            out[kg] = signed_sum(out, sp)
     own_values(out, df, year)
     # 2. The totals of AGI from their parts. Gains and losses are drawn before the capital loss limit; the capital
     #    gain in AGI applies it. The items of AGI are added into other_agi, and the drawn rest of AGI is kept as
@@ -468,11 +510,16 @@ def draw_dollars(df, maps, year=None):
     parts = META['computed_totals']['business_income']
     out['business_income_drawn'] = out['business_income']
     out['business_income'] = signed_sum(out, parts)
-    for sub in [k for k in META['computed_totals'] if k != 'business_income']:   # schedules, dividends, adjustments
+    # The schedules, dividends, adjustments and this year's net capital gain or loss (kg_st and kg_lt are done above).
+    for sub in [k for k in META['computed_totals'] if k != 'business_income' and k not in KG_FROM_PARTS]:
         sp = META['computed_totals'][sub]
         if sub in ('dividends', 'adjustments') and not all(f'{p}_band' in df for p in sp):
             # A frame with the total's band but not its parts' bands keeps the total's own dollars.
             assert f'{sub}_band' in df, f'{sub}: neither its band nor its parts\' bands'
+            continue
+        if not all(p in out for p in sp):
+            # This year's net in a frame without this year's two nets (qgroups.band_agi's): not part of AGI, not made.
+            assert sub == 'capital_gains_this_year' and f'{sub}_band' not in df, f'{sub}: a part with no dollars'
             continue
         out[sub] = signed_sum(out, sp)
     out['other_agi_remainder'] = remainder

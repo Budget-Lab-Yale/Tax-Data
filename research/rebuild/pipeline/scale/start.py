@@ -30,10 +30,13 @@ def recombine(df, year):
         out[col] = values
         done.append(col)
     # Short- and long-term gains (kg_st, kg_lt) are before the limit on a net capital loss; capital_gains applies it.
+    # This year's two nets are each kg_st or kg_lt plus its carryover; kg_st and kg_lt are not recomputed from them.
+    for p in D.THIS_YEAR_PARTS:
+        put(p, D.signed_sum(out, D.THIS_YEAR_PARTS[p]))
     put('capital_gains', common.allowed_capital_gain(out['kg_st'] + out['kg_lt'],
                                                      out['filing_status'] if 'filing_status' in out else None))
     put('capital_gains_line13', out['capital_gains'] + out['kg_dist'])
-    totals = D.META['computed_totals']
+    totals = D.totals_on_real_records()
     for total in ['business_income'] + [k for k in totals if k != 'business_income']:   # business income first
         put(total, D.signed_sum(out, totals[total]))
     put('other_agi', out['other_agi_remainder'] + out['kg_dist']
@@ -138,8 +141,10 @@ def grow_dollars(df, s, t, mode='per_return_growth'):
         deferred = []
     drawn_as = {'other_agi': 'other_agi_remainder', 'business_income': 'business_income_drawn'}
     item_of = {v: k for k, v in drawn_as.items()}
+    # kg_st and kg_lt grow by their own lines; this year's two nets are not grown but recomputed from them (recombine).
+    real_totals = D.totals_on_real_records()
     puf_cols = [drawn_as.get(v, v) for v in BT.PUF_AMOUNTS
-                if not (v == 'capital_gains' or (v in D.META['computed_totals'] and v != 'business_income'))
+                if not (v == 'capital_gains' or v in D.THIS_YEAR_PARTS or (v in real_totals and v != 'business_income'))
                 and drawn_as.get(v, v) in out]
     scf_cols = [v for v in BT.SCF_AMOUNTS if v in out]
     other_cols = [v for v in BT.CEX_AMOUNTS + BT.CPS_AMOUNTS + BT.SIPP_AMOUNTS if v in out]

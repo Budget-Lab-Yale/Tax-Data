@@ -20,6 +20,10 @@ The carryover of each PUF record:
    Table 1.4A's amount.
 3. The draws come from one generator with a fixed seed over the records in RECID order, so a record's carryover
    depends only on the PUF.
+
+Each record's two carryovers are kept as PUF items of their own (kg_st_carryover, kg_lt_carryover), so that this
+year's net gain or loss, the two fields plus capital gain distributions, can be computed from the parts: the concept
+the SCF's capital gains item is compared with (FEATURES.md, "The PUF").
 """
 from functools import lru_cache
 
@@ -98,8 +102,11 @@ def puf_carryovers():
 
 
 def schedule_d_lines(p_st, p_lt, line13, mars, recid=None):
-    """Schedule D lines 7 and 15 (kg_st, kg_lt), the two PUF fields less each record's carryover. A record with no
-    RECID, or an aggregate record, has its gap taken off the short-term field, so its line 13 is still restored."""
+    """Schedule D lines 7 and 15 (kg_st, kg_lt), the two PUF fields less each record's carryover, and the two
+    carryovers (kg_st_carryover, kg_lt_carryover: zero or positive). Returns the four, in that order. A record with no
+    RECID, or an aggregate record, has its gap taken off the short-term field, so its line 13 is still restored.
+    Each field is its line plus its carryover, so this year's net gain or loss (the two fields plus the distributions)
+    is kg_st + kg_st_carryover + kg_lt + kg_lt_carryover + kg_dist."""
     p_st, p_lt = np.asarray(p_st, float), np.asarray(p_lt, float)
     g = gap(p_st, p_lt, np.asarray(line13, float), np.asarray(mars))
     co_st, co_lt = g.copy(), np.zeros_like(g)
@@ -110,4 +117,5 @@ def schedule_d_lines(p_st, p_lt, line13, mars, recid=None):
         assert (known | (recid >= AGGREGATE_RECID)).all(), 'a PUF record without a carryover row'
         r = co.reindex(recid[known])
         co_st[known], co_lt[known] = r.co_st.to_numpy(), r.co_lt.to_numpy()
-    return p_st - co_st, p_lt - co_lt
+    assert (co_st >= 0).all() and (co_lt >= 0).all(), 'a carryover below zero'
+    return p_st - co_st, p_lt - co_lt, co_st, co_lt

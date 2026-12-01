@@ -6,7 +6,12 @@ definition, and the dollar line beyond which the survey's amounts are replaced. 
 with the tax data for the survey's year: the PUF's filers, reweighted and grown to that year, plus the CPS's
 non-filers. Function 1 (amounts) keeps an amount within the dollar line. Beyond the line it gives the amount the tax
 data's amount at the same position: the same weighted count of units above it (counted from the top), or the same
-percentile. Function 2, the fill-in, gives amounts to some of the survey's zeros; it is in pretrain/fillin.py.
+percentile. Function 2, the reporting form of an item, draws the amount on the tax data's definition for the records
+whose answer leaves it uncertain (most often a zero); it is in pretrain/fillin.py. A presence row (presence_of) takes
+from the survey only whether its item is nonzero: it makes a yes-or-no slot, computed on the PUF from the PUF amounts
+it names, and may have a reporting form without the dollar term. A survey amount can be missing on a record where the survey withholds it (the SCF's code -9); such a record
+is left out of function 1, of the shares and of the reporting form's fit, and in training the withheld-answer form
+draws its amount among losses (pretrain/fillin.py).
 FEATURES.md, "Translation: putting the surveys on the PUF's terms", describes the method.
 """
 import numpy as np
@@ -16,47 +21,81 @@ from shared import common
 S = common.SETTINGS['translation']
 TABLE = S['table']
 MATCHES = ('count', 'percentile', 'percentile_from_top')
-# The shared variables that are categories, not amounts.
-CATEGORY_VARIABLES = ['married', 'n_dep', 'age_range', 'k1_owner', 'filer', 'age1', 'age2', 'filing_status', 'n_dep_ctc',
-                      'n_dep_eitc']
+TIES = ('row order', 'random')
+# The presence rows: {flag: the PUF amounts whose being nonzero makes the flag 1}. A presence row gives the survey's
+# flag from its items (1 where they are nonzero). On the PUF the flag is 1 where any of the named amounts is nonzero.
+PRESENCE = {}
+for _r in TABLE:
+    if 'presence_of' in _r:
+        assert PRESENCE.get(_r['variable'], _r['presence_of']) == _r['presence_of'], \
+            f'{_r["variable"]}: presence rows of two surveys name different PUF amounts'
+        PRESENCE[_r['variable']] = list(_r['presence_of'])
+# The shared variables that are categories, not amounts: the type and tax categories, the exact ages, and the
+# presence flags.
+CATEGORY_VARIABLES = ['married', 'n_dep', 'age_range', 'filer', 'age1', 'age2', 'filing_status', 'n_dep_ctc',
+                      'n_dep_eitc'] + list(PRESENCE)
 # Exact ages (0 for none, else the age plus 1, with 80 meaning 80 and over). The tax data has no exact ages, so the
 # report compares each survey year with the CPS of the nearest year, in AGE_GROUPS (the lower edge is in the group).
 EXACT_AGES = ['age1', 'age2']
 AGE_GROUPS = [(0, 26, 'under 26'), (26, 35, '26-34'), (35, 45, '35-44'), (45, 55, '45-54'), (55, 65, '55-64'),
               (65, 70, '65-69'), (70, 75, '70-74'), (75, 80, '75-79'), (80, 200, '80 and over')]
 # Check the translation table's rows when the module is loaded. Each survey and variable appears once. A row shared
-# between two surveys, or a category, has no amount settings. An amount row has a dollar line, a loss cap and a
-# fill-in setting, and its other settings are of the right kind.
+# between two surveys, or a category, has no amount settings. An amount row has a dollar line and a loss cap, may have a
+# reporting form, and its other settings are of the right kind.
 _seen = set()
 for _r in TABLE:
     _key = (_r['survey'], _r['variable'])
     assert _key not in _seen, f'translation table: {_key} twice'
     _seen.add(_key)
     if _r.get('shared_with'):
-        assert not {'dollar_line', 'loss_cap', 'fill_in'} & set(_r), f'{_key}: a row shared with a survey has no amount settings'
-        assert not _r['type_for_fill_in'], f'{_key}: a row shared with a survey is not a type for the fill-in'
+        assert not {'dollar_line', 'loss_cap', 'reporting_form'} & set(_r), f'{_key}: a row shared with a survey has no amount settings'
+    elif 'presence_of' in _r:
+        assert not {'dollar_line', 'loss_cap', 'match', 'loss_match', 'ties'} & set(_r), \
+            f'{_key}: a presence row has no amount settings'
+        assert _r['items'], f'{_key}: a presence row has items'
+        assert _r['presence_of'] and all(isinstance(v, str) for v in _r['presence_of']), \
+            f'{_key}: presence_of names PUF amounts'
+        # A presence row may have a reporting form without the dollar term (John, 19 November 2026): a holder reports
+        # holding with a chance that shifts by the listed taken-as-right variables, and a unit with none reports none.
+        _f = _r.get('reporting_form')
+        assert not _f or (set(_f) <= {'zero_chance', '_name'}
+                          and set(_f['zero_chance'].get('shifts', [])) <= {'age_range', 'wages'}), \
+            f'{_key}: a presence row\'s reporting form has zero_chance only (no dollar factor)'
     elif _r['variable'] in CATEGORY_VARIABLES:
-        assert not {'dollar_line', 'loss_cap', 'fill_in'} & set(_r), f'{_key}: a category has no amount settings'
+        assert not {'dollar_line', 'loss_cap', 'reporting_form'} & set(_r), f'{_key}: a category has no amount settings'
     else:
-        assert {'dollar_line', 'loss_cap', 'fill_in'} <= set(_r), f'{_key}: an amount row needs all three settings'
-        if _r['fill_in']:
-            assert set(_r['fill_in']) <= {'size_ranges', 'type_extra'}, f'{_key}: fill_in has size_ranges, type_extra'
-            assert all(v in CATEGORY_VARIABLES for v in _r['fill_in'].get('type_extra', [])), \
-                f'{_key}: type_extra names categories'
+        assert {'dollar_line', 'loss_cap'} <= set(_r), f'{_key}: an amount row needs a dollar line and a loss cap'
+        assert 'fill_in' not in _r, f'{_key}: the fill-in is replaced by the reporting form (reporting_form)'
+        _f = _r.get('reporting_form')
+        if _f:
+            # The reporting form (pretrain/fillin.py): term 1, the chance a holder reports, with shifts by the listed
+            # taken-as-right variables; term 2, the dollar factor k, fixed at its value or fit.
+            assert set(_f) <= {'zero_chance', 'scale', '_name'}, f'{_key}: reporting_form has zero_chance and scale'
+            assert set(_f['zero_chance'].get('shifts', [])) <= {'age_range', 'wages'}, \
+                f'{_key}: the chance of reporting shifts by age_range and wages only'
+            assert set(_f.get('scale', {})) <= {'k', 'fit'} and _f.get('scale', {}).get('k', 1.0) > 0, \
+                f'{_key}: scale has k (above 0) and fit'
         assert _r.get('part') in (None, 'positive', 'loss'), f'{_key}: part is positive, loss or absent'
-        # rank_against: the PUF variable, or the list of variables summed, that the survey amount is matched against
-        # in place of the row's own. A survey that reports only a total (the CPS's dividends) is matched against the
-        # PUF's total and stored in one of its parts.
+        # rank_against: the PUF variable that the survey amount is matched against in place of the row's own. A survey
+        # that reports only a total (the CPS's dividends) is matched against the PUF's total and stored in one of its
+        # parts. (A survey item that stands for a sum of PUF items is stored in a computed total of its own instead,
+        # as the CPS's pensions are, since 30 November 2026.)
         _ra = _r.get('rank_against')
-        assert _ra is None or isinstance(_ra, str) or (isinstance(_ra, list) and all(isinstance(x, str) for x in _ra)), \
-            f'{_key}: rank_against is a name or a list of names'
-        # match: how amounts beyond the dollar line are matched
+        assert _ra is None or isinstance(_ra, str), f'{_key}: rank_against is the name of one PUF variable'
+        # match: how amounts beyond the dollar line are matched; loss_match: the same for losses, if they are
+        # matched another way
         assert _r.get('match', 'count') in MATCHES, f'{_key}: match is one of {MATCHES}'
-        assert _r.get('match') is None or _r['dollar_line'] is not None, f'{_key}: a match with no dollar line'
+        assert _r.get('loss_match', 'count') in MATCHES[:2], f'{_key}: loss_match is count or percentile'
+        assert (_r.get('match') is None and _r.get('loss_match') is None) or _r['dollar_line'] is not None, \
+            f'{_key}: a match with no dollar line'
         # Beyond a line above zero, amounts must be matched by percentile. With a count from the top, a unit beyond
         # the line could end up with less than a unit within the line, which keeps its own dollars.
-        assert not (_r['dollar_line'] and _r.get('match', 'count') == 'count'), \
+        assert not (_r['dollar_line'] and 'count' in (_r.get('match', 'count'), _r.get('loss_match', _r.get('match', 'count')))), \
             f'{_key}: a dollar line above zero needs a percentile match (count from the top breaks the order at the line)'
+        # ties: how units with the same amount are ordered when they are matched; 'row order' (the default) gives
+        # tied units the order of the rows in a count from the top and one shared percentile in a percentile match;
+        # 'random' orders them by a fixed random number keyed by the record id.
+        assert _r.get('ties', 'row order') in TIES, f'{_key}: ties is one of {TIES}'
         # loss_line: the dollar line for losses, in nominal dollars, in place of dollar_line. The SCF's capital gains
         # use it, because losses on the return stop at the $3,000 limit while the slot holds the loss before the limit.
         assert _r.get('loss_line') is None or (_r['dollar_line'] is not None and _r['loss_line'] >= 0), \
@@ -76,34 +115,32 @@ def rows(survey=None, amounts_only=False):
             and not (amounts_only and (r['variable'] in CATEGORY_VARIABLES or r.get('shared_with')))]
 
 
+def presence_rows(survey=None):
+    """The presence rows (of one survey, if given)."""
+    return [r for r in TABLE if 'presence_of' in r and (survey is None or r['survey'] == survey)]
+
+
 def shared_rows(survey=None):
     """The rows shared between two surveys and not with the PUF (shared_with)."""
     return [r for r in TABLE if r.get('shared_with') and (survey is None or r['survey'] == survey)]
 
 
-def filled():
-    """The rows that function 2, the fill-in, applies to."""
-    return [r for r in TABLE if r.get('fill_in') and in_training(r)]
+def with_form():
+    """The rows with a reporting form that are shown in training (pretrain/fillin.py)."""
+    return [r for r in TABLE if r.get('reporting_form') and in_training(r)]
 
 
-def fill_type(row):
-    """The variables that function 2 conditions on for a row, besides the survey year: the survey's variables marked
-    type_for_fill_in, other than the row's own, plus the row's type_extra."""
-    own = [r['variable'] for r in TABLE if r['survey'] == row['survey'] and r['type_for_fill_in']
-           and r['variable'] != row['variable']]
-    return list(dict.fromkeys(own + list(row['fill_in'].get('type_extra', []))))
+def form_scale(row):
+    """The row's dollar factor k and whether it is fit. Without term 2, k is 1 and fixed: reporters' dollars are
+    right (and a presence row, which has no dollars, reports exactly whether it holds)."""
+    sc = row['reporting_form'].get('scale', {})
+    return float(sc.get('k', 1.0)), bool(sc.get('fit', False))
 
 
 def against(row):
-    """The PUF variables that a row's amount is compared with, summed: rank_against, or else the row's own
-    variable."""
-    a = row.get('rank_against') or row['variable']
-    return [a] if isinstance(a, str) else list(a)
-
-
-def against_name(row):
-    """The tax data's column for against(row): the variable, or its parts joined by '+'."""
-    return '+'.join(against(row))
+    """The PUF variable that a row's amount is compared with: rank_against, or else the row's own variable. It is the
+    tax data's column of that name."""
+    return row.get('rank_against') or row['variable']
 
 
 def not_asked(row, year):
@@ -123,10 +160,10 @@ def not_shown(row, year):
     return not_asked(row, year) or not in_training(row)
 
 
-def fills_in(row, year):
-    """Whether the row's fill-in runs in the survey year: from its first_year on, and only on a row shown in
+def has_form(row, year):
+    """Whether the row's reporting form applies in the survey year: from its first_year on, and only on a row shown in
     training."""
-    return bool(row.get('fill_in')) and in_training(row) and (row.get('first_year') is None or year >= row['first_year'])
+    return bool(row.get('reporting_form')) and in_training(row) and (row.get('first_year') is None or year >= row['first_year'])
 
 
 def columns(row):
@@ -150,14 +187,21 @@ def traditional_deferrals(elective, year, married):
 
 def reported_amount(d, row, year):
     """The row's items summed as the survey reports them: zero with no items, and missing in a year the survey does
-    not ask the item."""
+    not ask the item. An item is missing on a record where the survey withholds its amount (the SCF's code -9; the
+    survey's builder sets it missing); the sum is then missing on that record."""
     if not_asked(row, year):
         return np.full(len(d), np.nan)
     x = np.zeros(len(d))
     for c in row['items']:
         x = x + d[f'raw_{c}'].to_numpy(float)
-    assert not np.isnan(x).any(), f'{row["survey"]} {year} {row["variable"]}: missing values'
     return x
+
+
+def presence(d, row, year):
+    """A presence row's flag on the survey's records d: 1 where the items' sum is nonzero, 0 where it is zero, -1
+    where it is missing."""
+    x = reported_amount(d, row, year)
+    return np.where(np.isnan(x), -1, (x != 0).astype(np.int64))
 
 
 def deferrals_subtracted(d, row, year):
@@ -200,22 +244,34 @@ def definition_fixes(x, row, year):
     return x
 
 
-def _by_count(x, w, tx, tw):
+def _order(x, key):
+    """The order of x from smallest to largest. Equal values keep the order of their rows, or, with key, the order of
+    their keys."""
+    return np.argsort(x, kind='stable') if key is None else np.lexsort((key, x))
+
+
+def _by_count(x, w, tx, tw, key=None):
     """For each survey amount x (all of one sign, as magnitudes), the tax data's magnitude with the same weighted
     count of units above it. Each unit's count is taken at the middle of its own weight, and the tax data's amounts are
-    interpolated between units. Also returns which survey units have more units above them than the tax data has
-    holders."""
+    interpolated between units. Equal amounts are ordered by row, or by key if given. Also returns which survey units
+    have more units above them than the tax data has holders."""
     o = np.argsort(-tx, kind='stable')
     t_val, t_above = tx[o], np.cumsum(tw[o]) - tw[o] / 2
-    so = np.argsort(-x, kind='stable')
+    so = _order(-x, key)
     above = np.empty(len(x))
     above[so] = np.cumsum(w[so]) - w[so] / 2
     return np.interp(above, t_above, t_val), above > t_above[-1]
 
 
-def _mid_percentile(x, w):
+def _mid_percentile(x, w, key=None):
     """Each x's weighted percentile (0-1) among the x, taken at the middle of its weight. Equal values share one
-    percentile, the middle of their joint weight."""
+    percentile, the middle of their joint weight; with key, they are put in the order of their keys instead, and each
+    takes its own percentile."""
+    if key is not None:
+        o = _order(x, key)
+        p = np.empty(len(x))
+        p[o] = (np.cumsum(w[o]) - w[o] / 2) / w.sum()
+        return p
     vals, inv = np.unique(x, return_inverse=True)
     wv = np.bincount(inv, weights=w, minlength=len(vals))
     mid = (np.cumsum(wv) - wv / 2) / wv.sum()
@@ -230,49 +286,55 @@ def _at_percentile(p, tx, tw):
     return np.interp(p, t_pct, t_val)
 
 
-def amounts(x, w, tax_x, tax_w, line, match='count', loss_line=None):
+def amounts(x, w, tax_x, tax_w, line, match='count', loss_line=None, loss_match=None, key=None):
     """Function 1: the survey amounts x (weights w), in survey-year dollars, put on the tax data's scale beyond the
     dollar line. A line of None leaves them unchanged. Losses are handled the same way, as magnitudes, beyond
-    loss_line if given, else beyond line. match is one of:
+    loss_line if given, else beyond line, and matched by loss_match if given, else by match. A match is one of:
     - 'count': a count from the top over every survey unit of the sign (the default, used with a line of zero only);
     - 'percentile': the percentile among the units beyond the line, in each data set;
     - 'percentile_from_top': a percentile counted as a share of all units, from the top.
-    Also returns the weighted count of survey units placed past the tax data's last holder of their sign. They get the
-    tax data's smallest amount."""
+    key, if given, orders units with equal amounts (a fixed random number for each record); otherwise they keep the
+    order of their rows in a count and share one percentile. A missing amount (the survey withheld it) stays missing
+    and is left out of the counts and percentiles. Also returns the weighted count of survey units placed past the tax
+    data's last holder of their sign. They get the tax data's smallest amount."""
     out = x.astype(float).copy()
     beyond = 0.0
     if line is None:
         return out, beyond
+    known = ~np.isnan(x)
     lines = {1: line, -1: line if loss_line is None else loss_line}
+    matches = {1: match, -1: match if loss_match is None else loss_match}
     for sign in (1, -1):
-        line = lines[sign]
-        sel = sign * x > line
+        line, match = lines[sign], matches[sign]
+        sel = known & (sign * np.where(known, x, 0.0) > line)
         if not sel.any():
             continue
+        k = None if key is None else key[sel]
         if match in ('percentile', 'percentile_from_top'):
             # Matching percentiles among the units beyond the line in each data set keeps the survey's share of units
             # beyond the line, the order of the units, and continuity at the line.
             tsel = sign * tax_x > line
             assert tsel.any(), 'survey amounts beyond a line the tax data has none beyond'
-            p = _mid_percentile(sign * x[sel], w[sel])
+            p = _mid_percentile(sign * x[sel], w[sel], k)
             if match == 'percentile_from_top':
                 # The units that the survey lacks beyond the line are taken to be the smallest ones. Each survey unit
                 # gets the tax data's amount with the same share of all units above it. The tax data's smallest
-                # amounts beyond the line are left to function 2.
-                s_share, t_share = w[sel].sum() / w.sum(), tax_w[tsel].sum() / tax_w.sum()
+                # amounts beyond the line are left to function 2. The survey's share is of its units with a known
+                # amount.
+                s_share, t_share = w[sel].sum() / w[known].sum(), tax_w[tsel].sum() / tax_w.sum()
                 p = 1 - (1 - p) * s_share / t_share
                 beyond += float(w[sel][p < 0].sum())
                 p = np.maximum(p, 0.0)
             out[sel] = sign * _at_percentile(p, sign * tax_x[tsel], tax_w[tsel])
-            o = np.argsort(sign * x[sel], kind='stable')
+            o = _order(sign * x[sel], k)
             assert (np.diff(sign * out[sel][o]) >= -1e-9 * np.abs(out[sel][o][1:])).all(), 'the order of units not kept'
             assert (sign * out[sel] >= line).all(), 'a unit beyond the line placed within it'
             continue
         tsel = sign * tax_x > 0
         assert tsel.any(), 'survey amounts of a sign the tax data does not have'
         # Count from the top over all the survey's units of this sign, including those within the line.
-        mine = sign * x > 0
-        val, past = _by_count(sign * x[mine], w[mine], sign * tax_x[tsel], tax_w[tsel])
+        mine = known & (sign * np.where(known, x, 0.0) > 0)
+        val, past = _by_count(sign * x[mine], w[mine], sign * tax_x[tsel], tax_w[tsel], None if key is None else key[mine])
         new = np.zeros(len(x))
         new[mine] = sign * val
         out[sel] = new[sel]
@@ -304,9 +366,13 @@ def _ranges():
 def describe(x, w):
     """The report's statistics of an amount x with weights w (in units): the units, the shares with none and with a
     loss, the units in each size range and above each line, the mean, the percentiles among holders, and the top 1%'s
-    and top 10%'s shares of positive dollars."""
+    and top 10%'s shares of positive dollars. A unit whose amount is missing (withheld by the survey) is counted in
+    the units and as missing; every share is of the units with a known amount."""
+    known = ~np.isnan(x)
+    d = {'units (millions)': w.sum() / 1e6, 'missing (millions)': w[~known].sum() / 1e6}
+    x, w = x[known], w[known]
     W = w.sum()
-    d = {'units (millions)': W / 1e6, 'none (%)': 100 * w[x == 0].sum() / W, 'a loss (%)': 100 * w[x < 0].sum() / W}
+    d.update({'none (%)': 100 * w[x == 0].sum() / W, 'a loss (%)': 100 * w[x < 0].sum() / W})
     for lo, hi, lab in _ranges():
         m = (x > lo) & (x < hi) if lo == 0 else (x >= lo) & (x < hi)
         d[f'{lab} (millions)'] = w[m & (x != 0)].sum() / 1e6
@@ -327,28 +393,6 @@ def describe(x, w):
         k = np.searchsorted(cw, p / 100)
         d[f'top {p}% of units, share of positive dollars (%)'] = 100 * cx[min(k, len(cx) - 1)] / total if total > 0 else np.nan
     return d
-
-
-def shortfall(row, year, x, w, tx, tw, fp, fn):
-    """What function 2 has to fill for a row. For each of the row's size ranges (in PUF-year dollars, grown by fp for
-    the positive edges and fn for the negative ones): the survey's share of units after function 1, the tax data's
-    share, and the shortfall between them. Function 2 fills a shortfall by giving amounts to some of the survey's
-    zeros; it cannot remove a surplus."""
-    grow = lambda e: e * (fp if e > 0 else fn)
-    out = [('none', x == 0, tx == 0)]
-    for lo, hi in row['fill_in']['size_ranges']:
-        a = -np.inf if lo is None else grow(lo)
-        b = np.inf if hi is None else grow(hi)
-        lab = f'{_dollars(a) if np.isfinite(a) else "below"} to {_dollars(b) if np.isfinite(b) else "and over"}'
-        sel = (lambda z: (z > 0) & (z < b)) if lo == 0 else (lambda z: (z >= a) & (z < b) & (z != 0))
-        out.append((lab, sel(x), sel(tx)))
-    rows = []
-    for lab, m, tm in out:
-        s, t = 100 * w[m].sum() / w.sum(), 100 * tw[tm].sum() / tw.sum()
-        rows.append({'survey': row['survey'], 'variable': row['variable'], 'year': year, 'range': lab,
-                     'survey after function 1 (%)': s, 'tax data (%)': t, 'shortfall (points)': t - s,
-                     'survey units (millions)': w[m].sum() / 1e6, 'tax data units (millions)': tw[tm].sum() / 1e6})
-    return rows
 
 
 def move(link, mapped, w):
@@ -383,8 +427,11 @@ def describe_share(x, w):
 
 def describe_category(x, w, probs=None):
     """The share of units with each value. Where records carry probabilities of each value instead, probs gives them
-    as an (n, values) array."""
+    as an (n, values) array. A unit with the value missing (-1) is left out of the shares and counted apart."""
     if probs is None:
+        miss = x < 0
+        if miss.any():
+            return {'missing (millions)': w[miss].sum() / 1e6, **describe_category(x[~miss], w[~miss])}
         vals = sorted(np.unique(x[x >= 0]).astype(int))
         probs = np.column_stack([(x == v).astype(float) for v in vals])
     else:

@@ -28,6 +28,7 @@ from prep import earn_split as ES
 from prep import loss_carryover as LC
 from shared import growth as GR
 from prep import soi as TG
+from prep import tax_units as TU
 from shared import translate as TR
 from shared.common import PUF_YEAR, TARGET_YEAR
 
@@ -45,6 +46,26 @@ assert N_BANDS == 84
 # ---- PUF items ----
 # The pieces of capital gains, before the $3,000 limit on a net loss: short-term, long-term and distributions.
 KG_PIECES = ['kg_st', 'kg_lt', 'kg_dist']
+# Each record's capital loss carryovers from earlier years, short-term and long-term (prep/loss_carryover.py), kept as
+# PUF items of their own: zero or positive. kg_st and kg_lt already include them, as losses.
+KG_CARRYOVERS = ['kg_st_carryover', 'kg_lt_carryover']
+# This year's net capital gain or loss: Schedule D lines 7 and 15 with the carryovers taken back out, plus capital gain
+# distributions, before the $3,000 limit (on a 2015 PUF record, P22250 + P23250 + E01100). It is computed from its
+# parts, never drawn, and it is the slot the SCF's capital gains item is stored in.
+KG_THIS_YEAR = 'capital_gains_this_year'
+# This year's short-term and long-term net gain or loss, each before the loss carried over from earlier years (on a
+# 2015 PUF record, P22250 and P23250). They are the parts generation draws (option (d), John, 30 November 2026): a
+# generated record draws them and the two carryovers, and kg_st and kg_lt are each part less its carryover
+# (KG_FROM_PARTS). On real records (the PUF, the tax data, a year's file) a part is computed the other way, from the
+# grown kg_st or kg_lt plus the grown carryover (COMPUTED below), and is never grown itself. {part: (piece, carryover)}
+KG_TY_PARTS = {'kg_st_this_year': ('kg_st', 'kg_st_carryover'), 'kg_lt_this_year': ('kg_lt', 'kg_lt_carryover')}
+# kg_st and kg_lt as generation computes them from the drawn parts: {piece: {part: sign}}.
+KG_FROM_PARTS = {kg: {p: 1, co: -1} for p, (kg, co) in KG_TY_PARTS.items()}
+# Taxable pensions plus taxable IRA distributions (E01700 + E01400): the concept the CPS's pensions item is compared
+# with (John, 30 November 2026). The CPS counts every retirement distribution it asks as taxable pensions, IRA
+# withdrawals included, so its item stands for this sum. It is computed from its two parts, never drawn, and it is
+# the slot the CPS's pensions answer is stored in (as capital_gains_this_year is the SCF's capital gains slot).
+PENS_IRA = 'txbl_pens_ira_dist'
 # The PUF fields of the eleven statutory adjustments.
 ADJ_FIELDS = ['E03150', 'E03210', 'E03220', 'E03230', 'E03240', 'E03260', 'E03270', 'E03290',
               'E03300', 'E03400', 'E03500']
@@ -52,10 +73,7 @@ ADJ_FIELDS = ['E03150', 'E03210', 'E03220', 'E03230', 'E03240', 'E03260', 'E0327
 # it is not part of AGI), whether the SCF also reports it, and a label for the SCF's matching rule. The label is
 # descriptive only; the code does not read it. The order of the items sets the order of the network's slots.
 ITEMS = {
-    'business_income': (1, False, None), 'sch_cf_income': (0, True, 'rank'), 'sch_e_income': (0, False, None),
-    # Schedule E in the two parts the SCF reports: rents and royalties; and the rest (partnerships, S corporations,
-    # estates and trusts, farm rental).
-    'sche_rent': (0, True, 'percentile'), 'sche_rest': (0, True, 'percentile'),
+    'business_income': (1, False, None), 'sch_cf_income': (0, True, 'rank'), 'sch_e_income': (0, True, 'rank'),
     'other_gains': (1, False, None), 'txbl_ira_dist': (1, False, None),
     # Pensions in two parts: the taxable part, and the rest of total pensions (E01500 - E01700, at least zero).
     # Gross pensions and taxable Social Security are computed later (dollars.retirement_items).
@@ -63,7 +81,16 @@ ITEMS = {
     'alimony': (1, False, None), 'state_ref': (1, False, None), 'adjustments': (-1, False, None),
     'exempt_int': (0, True, 'unchanged'),
     'first_mort_int': (0, False, None), 'salt_prop': (0, False, None),
-    'gross_ss': (0, True, 'unchanged')}   # gross Social Security benefits, which are not part of AGI
+    'gross_ss': (0, True, 'unchanged'),   # gross Social Security benefits, which are not part of AGI
+    # The two capital loss carryovers (PUF only) and this year's net capital gain or loss (shared with the SCF). None
+    # is part of AGI on its own: the carryovers are already in kg_st and kg_lt.
+    KG_CARRYOVERS[0]: (0, False, None), KG_CARRYOVERS[1]: (0, False, None), KG_THIS_YEAR: (0, True, 'percentile'),
+    # This year's short-term and long-term nets (PUF only), the parts generation draws for kg_st and kg_lt. Neither is
+    # part of AGI on its own: kg_st and kg_lt are.
+    **{p: (0, False, None) for p in KG_TY_PARTS},
+    # Taxable pensions plus taxable IRA distributions (shared with the CPS), computed from the two; not part of AGI on
+    # its own, since its parts are.
+    PENS_IRA: (0, False, None)}
 # The 18 parts of business income: each part's PUF field and its sign in business income. Losses are stored as
 # positive amounts. The unnamed rest of Schedule E (sche_other) has no field; it is computed in puf_items.
 PARTS = {
@@ -91,21 +118,22 @@ NEW_ITEMS = {
     'net_ptc': 'E11560', 'excess_ptc': 'E85785', 'recapture_tax': 'E09700', 'ira_penalty': 'E09900'}
 STAGE3 = list(DIV_PARTS) + list(ADJ_PARTS) + list(NEW_ITEMS)   # in slot order
 # Groups of business income parts: the parts of Schedule E that have a PUF field; Schedules C and F (the SCF's
-# X5704); all of Schedule E; rents and royalties (the SCF's rental income); the rest of Schedule E (the SCF's X5714
-# less rental income); and the partnership and S corporation parts.
+# X5704); all of Schedule E (the SCF's X5714); and the partnership and S corporation parts.
 SCHE_PARTS = [p for p, (f, _) in PARTS.items() if f and p not in ('sole_prop', 'farm')]
 CF_PARTS = ['sole_prop', 'farm']
 E_PARTS = [p for p in PARTS if p not in CF_PARTS]
-RENT_PARTS = ['rent', 'rent_loss']
-REST_PARTS = [p for p in E_PARTS if p not in RENT_PARTS]
 K1_PARTS = [p for p in PARTS if p.startswith(('part_', 'scorp_'))]
-# The totals that are computed from their parts, never drawn: {total: {part: sign}}.
+# The totals that are computed from their parts on real records (the PUF's rows, the tax data, each grown year), never
+# drawn and never grown: {total: {part: sign}}. This year's short-term and long-term nets are among them here: on a
+# real record each is its grown piece plus its grown carryover.
 COMPUTED = {'capital_gains': {p: 1 for p in KG_PIECES},
+            KG_THIS_YEAR: {'kg_st': 1, KG_CARRYOVERS[0]: 1, 'kg_lt': 1, KG_CARRYOVERS[1]: 1, 'kg_dist': 1},
+            **{p: {kg: 1, co: 1} for p, (kg, co) in KG_TY_PARTS.items()},
+            PENS_IRA: {'txbl_pens_dist': 1, 'txbl_ira_dist': 1},
             'dividends': {p: 1 for p in DIV_PARTS}, 'adjustments': {p: 1 for p in ADJ_PARTS},
             'business_income': {p: s for p, (_, s) in PARTS.items()},
             'sch_cf_income': {p: PARTS[p][1] for p in CF_PARTS},
-            'sch_e_income': {p: PARTS[p][1] for p in E_PARTS},
-            'sche_rent': {p: PARTS[p][1] for p in RENT_PARTS}, 'sche_rest': {p: PARTS[p][1] for p in REST_PARTS}}
+            'sch_e_income': {p: PARTS[p][1] for p in E_PARTS}}
 # The PUF fields the table reads.
 PUF_FIELDS = ['RECID', 'S006', 'MARS', 'N24', 'EIC', 'XOCAH', 'XOCAWH', 'XOPAR', 'XOODEP', 'E00100', 'E00200', 'E00300', 'E00400',
               'E00600', 'E00700', 'E00800', 'E00900', 'E01000', 'E01100', 'E01200', 'E01400', 'E01500', 'E01700',
@@ -202,7 +230,11 @@ CP = common.SETTINGS['cps']
 SP = common.SETTINGS['sipp']
 
 # ---- Categories ----
-CATEGORIES = {'k1_owner': 'shared', 'owns_business': 'scf'}   # yes-or-no items besides married, n_dep and filer
+# Yes-or-no items besides married, n_dep and filer: the presence flags of the translation table's presence rows
+# (shared by the PUF and the surveys with such a row; on the PUF, 1 where any of the PUF amounts the row names is
+# nonzero), and whether the SCF unit owns a business.
+FLAGS = TR.PRESENCE
+CATEGORIES = {**{f: 'shared' for f in FLAGS}, 'owns_business': 'scf'}
 # Categories on the PUF and the CPS, -1 on the other sources: {slot: number of values}. Filing status is 1 to 4 (0 is
 # not used).
 TAX_CATEGORIES = {'filing_status': 5, 'n_dep_ctc': 4, 'n_dep_eitc': 4}
@@ -210,7 +242,10 @@ PUF_CATEGORIES = {}            # categories on the PUF only: none (model.py and 
 # The categories on one source only, with that source.
 OWN_CATEGORIES = {**{c: 'sipp' for c in SIPP_CATEGORIES}, **{c: 'scf' for c in SCF_CATEGORIES}}
 # The categories the tax data carries.
-TAX_DATA_CATEGORIES = ['filer', 'married', 'n_dep', 'k1_owner'] + list(TAX_CATEGORIES)
+TAX_DATA_CATEGORIES = ['filer', 'married', 'n_dep'] + list(FLAGS) + list(TAX_CATEGORIES)
+
+# The salt of the fixed random order of tied amounts in function 1 (a row with ties 'random'), keyed by record id.
+TIE_SALT = 2026111601
 
 # ---- Record ids ----
 # Record ids must be unique across sources and years. Each survey's own ids are offset.
@@ -256,11 +291,12 @@ def puf_items(f, itemizer, medical_floor, recid=None):
     out = {'wages': f['E00200'], 'txbl_int': f['E00300'], 'div_pref': f['E00650'], 'div_ord': f['E00600'] - f['E00650']}
     # The PUF's Schedule D fields leave out the capital loss carryovers; kg_st and kg_lt are Schedule D lines 7 and 15,
     # which include them. Each record's carryover is made in loss_carryover.py (recid gives the record; without it
-    # the carryover is the part line 13 shows). Line 13 (E01000) again equals the allowed net. Where line 13 is above
-    # the allowed sum of the two fields (disclosure protection changes each field on its own), the gap stays in
-    # other_agi.
-    kg_st, kg_lt = LC.schedule_d_lines(f['P22250'], f['P23250'], f['E01000'], f['MARS'], recid)
+    # the carryover is the part line 13 shows), and is kept as an item of its own. Line 13 (E01000) again equals the
+    # allowed net. Where line 13 is above the allowed sum of the two fields (disclosure protection changes each field
+    # on its own), the gap stays in other_agi.
+    kg_st, kg_lt, co_st, co_lt = LC.schedule_d_lines(f['P22250'], f['P23250'], f['E01000'], f['MARS'], recid)
     out.update(kg_st=kg_st, kg_lt=kg_lt, kg_dist=f['E01100'])
+    out.update({KG_CARRYOVERS[0]: co_st, KG_CARRYOVERS[1]: co_lt})
     out.update({p: f[fld] for p, (fld, _) in PARTS.items() if fld})
     out['sche_other'] = f['E02000'] - sum(PARTS[p][1] * out[p] for p in SCHE_PARTS)
     out.update(other_gains=f['E01200'], txbl_ira_dist=f['E01400'], txbl_pens_dist=f['E01700'],
@@ -320,13 +356,36 @@ def puf_rows(puf):
     out.update(puf_items(f, I['FDED'] == 1, np.where(old, 0.075, 0.1), raw.RECID.to_numpy()))
     for v, parts in COMPUTED.items():
         out[v] = sum(sg * out[p] for p, sg in parts.items())
-    out['k1_owner'] = np.column_stack([out[p] != 0 for p in K1_PARTS]).any(1).astype(np.int64)
+    for flag, parts in FLAGS.items():
+        out[flag] = np.column_stack([out[p] != 0 for p in parts]).any(1).astype(np.int64)
     # 3. Check that the parts add up exactly to the PUF's own totals (whole dollars).
     left = f['E01000'] - common.allowed_capital_gain(f['P22250'] + f['P23250'], f['MARS'])
     assert ((common.allowed_capital_gain(out['kg_st'] + out['kg_lt'], f['MARS']) == f['E01000']) | (left > 0)).all(), 'line 13 not restored'
+    # This year's net: its parts add up to the PUF's own two Schedule D fields plus distributions. The carryovers are not
+    # whole dollars, so the parts' sum in floating point can differ from the fields in its last binary digits, and can
+    # leave an amount of a billionth of a dollar where the fields give exactly zero (3 records on the 2015 PUF). The
+    # check allows a cent; the row then keeps the fields' exact sum, which is the parts' sum without the rounding.
+    fields = f['P22250'] + f['P23250'] + f['E01100']
+    diff = np.abs(out[KG_THIS_YEAR] - fields)
+    zero_differs = (out[KG_THIS_YEAR] == 0) != (fields == 0)
+    common.say(f'PUF {KG_THIS_YEAR}: the parts\' sum less P22250 + P23250 + E01100: largest difference ${diff.max():.2e} '
+               f'({int((diff > 0).sum()):,} records differ at all); zero on one side only: {int(zero_differs.sum())} '
+               f'records; the fields\' exact sum is kept')
+    assert diff.max() < 0.01, f'{KG_THIS_YEAR}: its parts do not add up to the PUF\'s P22250 + P23250 + E01100'
+    out[KG_THIS_YEAR] = fields
+    # This year's short-term and long-term nets are the PUF's own two fields, by the same rule: the piece plus its
+    # carryover gives the field up to its last binary digits, and the row keeps the field. The piece is the field less
+    # the carryover (loss_carryover.schedule_d_lines), so on every row the piece is exactly the part less its carryover.
+    for p, fld in zip(KG_TY_PARTS, ['P22250', 'P23250']):
+        kg, co = KG_TY_PARTS[p]
+        d = np.abs(out[p] - f[fld])
+        common.say(f'PUF {p}: {kg} + {co} less {fld}: largest difference ${d.max():.2e} ({int((d > 0).sum()):,} records '
+                   f'differ at all); the field is kept')
+        assert d.max() < 0.01, f'{p}: {kg} + {co} does not add up to the PUF\'s {fld}'
+        out[p] = f[fld].copy()
+        assert np.array_equal(out[p] - out[co], out[kg]), f'{kg}: not exactly {p} less {co} on some PUF row'
     assert np.array_equal(out['business_income'], f['E00900'] + f['E02000'] + f['E02100'])
     assert np.array_equal(out['sch_cf_income'], f['E00900'] + f['E02100']) and np.array_equal(out['sch_e_income'], f['E02000'])
-    assert np.array_equal(out['sche_rent'] + out['sche_rest'], out['sch_e_income'])
     assert (out['div_pref'] >= 0).all() and (out['div_ord'] >= 0).all(), 'qualified dividends above ordinary dividends'
     assert np.array_equal(out['dividends'], f['E00600']) and np.array_equal(out['adjustments'], sum(f[c] for c in ADJ_FIELDS))
     # Gross pensions equal the taxable part plus the rest exactly. Where taxable pensions exceed total pensions, the
@@ -379,9 +438,9 @@ def read_units(src, years):
 
 
 def survey_items(s, survey):
-    """The survey's columns that the translation table's amount rows read, renamed raw_<column>."""
-    return {f'raw_{c}': s[c].astype(float) for c in sorted({c for r in TR.rows(survey, amounts_only=True)
-                                                            for c in TR.columns(r)})}
+    """The survey's columns that the translation table's amount rows and presence rows read, renamed raw_<column>."""
+    rows = TR.rows(survey, amounts_only=True) + TR.presence_rows(survey)
+    return {f'raw_{c}': s[c].astype(float) for c in sorted({c for r in rows for c in TR.columns(r)})}
 
 
 def unit_frame(src, s, record_id, household_id, male1, male2, **columns):
@@ -391,7 +450,7 @@ def unit_frame(src, s, record_id, household_id, male1, male2, **columns):
     return pd.DataFrame({'source': src, 'year': s['year'], 'record_id': record_id, 'household_id': household_id,
                          'weight': s['weight'].astype(float), 'married': s['married'].astype(np.int64),
                          'n_dep': s['n_dep'].clip(upper=3).astype(np.int64), 'filer': -1, 'filer_p': -1.0,
-                         **{c: -1 for c in TAX_CATEGORIES}, 'k1_owner': -1, 'owns_business': -1,
+                         **{c: -1 for c in TAX_CATEGORIES}, **{f: -1 for f in FLAGS}, 'owns_business': -1,
                          **survey_items(s, src),
                          'svy_age1': s['age1'].astype(float), 'svy_age2': s['age2'].astype(float),
                          'male1': male1.astype(float), 'male2': male2.astype(float), 'age_key': household_id, **columns})
@@ -446,7 +505,8 @@ def scf_rows():
         common.say(f'  elective deferrals not asked (units outside the PEU, other units; missing, not zero): '
                    f'{int((~asked).sum())} rows, {s.weight[~asked].sum() / 1e6:.2f} m units with '
                    f'${(s.weight * s.wages)[~asked].sum() / 1e9:.1f} billion of wages')
-        s = loan_to_value(s.assign(source='scf', filer=-1, filer_p=-1.0, **{c: -1 for c in TAX_CATEGORIES}))
+        s = loan_to_value(s.assign(source='scf', filer=-1, filer_p=-1.0, **{c: -1 for c in TAX_CATEGORIES},
+                                   **{f: -1 for f in FLAGS}))
         if wave == TARGET_YEAR:     # the reweighting's wealth targets and wealth by wage group, in this wave's dollars
             s.to_parquet(f'{common.DATA}/scf_units_{TARGET_YEAR}.parquet', index=False)
         # The SCF's person 1 and person 2, until the primary filer is chosen.
@@ -464,7 +524,7 @@ def cex_rows():
     for y in CX['years']:
         d = s[s['year'] == y]
         common.say(f'CEX {y}: {len(d):,} rows, {d.weight.sum() / 1e6:.1f} million units')
-    need = sorted({c for r in TR.rows('cex', amounts_only=True) for c in r['items']}) + CEX_CATS
+    need = sorted({c for r in TR.rows('cex', amounts_only=True) + TR.presence_rows('cex') for c in r['items']}) + CEX_CATS
     n_missing = s[need].isna().sum()
     assert not n_missing.any(), f'missing values in the CEX units:\n{n_missing[n_missing > 0]}'
     assert (s['dep_filer'] == 0).all(), 'build_cex.R folds dependent filers into the unit that claims them'
@@ -1020,7 +1080,7 @@ def nearest_cps_year(y):
 
 def survey_puf_amounts(d, survey, year):
     """The PUF amounts that a survey's translation rows give on its records d (one survey year), in PUF terms but
-    before function 1, with the computed totals and k1_owner made from their parts. An item the survey does not ask
+    before function 1, with the computed totals and the presence flags made from their parts. An item the survey does not ask
     that year is zero here (it is missing in training). Rows kept out of training still count here, so that the tax
     data does not depend on which rows are shown in training."""
     out = {r['variable']: (np.zeros(len(d)) if TR.not_asked(r, year) else TR.survey_amount(d, r, year))
@@ -1028,8 +1088,9 @@ def survey_puf_amounts(d, survey, year):
     for v, parts in COMPUTED.items():
         if v not in out and set(parts) <= set(out):
             out[v] = sum(s * out[p] for p, s in parts.items())
-    if set(K1_PARTS) <= set(out):
-        out['k1_owner'] = np.column_stack([out[p] != 0 for p in K1_PARTS]).any(1).astype(np.int64)
+    for flag, parts in FLAGS.items():
+        if set(parts) <= set(out):
+            out[flag] = np.column_stack([out[p] != 0 for p in parts]).any(1).astype(np.int64)
     return pd.DataFrame(out, index=d.index)
 
 
@@ -1051,13 +1112,16 @@ def tax_data(t, y):
     F = np.array([[t_y[(s, k)] / t_0[(s, k)] for k in range(common.ADULT_RANGES)] for s in status])
     f = (P * F[puf.filing_status.to_numpy().astype(np.int64) - 1]).sum(1)
     # 2. The amounts that the surveys of year y share. An item that no survey of year y shares does not need SOI
-    #    growth to y (other gains has a net loss in 2012). Add the totals that a row is ranked against, which can be a
-    #    sum (the CPS's pensions are ranked against taxable pensions plus taxable IRA distributions).
+    #    growth to y (other gains has a net loss in 2012). Add the total that a row is ranked against (the CPS's
+    #    dividends against ordinary dividends).
     surveys = sorted(set(t.loc[(t.year == y) & (t.source != 'puf'), 'source']))
     assert surveys, f'no survey of year {y}'
     rows = [r for src in surveys for r in TR.rows(src, amounts_only=True)]
-    sums = {TR.against_name(r): TR.against(r) for r in rows if len(TR.against(r)) > 1}
-    shared = sorted({r['variable'] for r in rows} | {a for r in rows for a in TR.against(r)})
+    shared = sorted({r['variable'] for r in rows} | {TR.against(r) for r in rows})
+    # Where a survey shares this year's net capital gain or loss, the tax data also keeps its two carryovers and the
+    # file's capital gains (with the carryovers), so that both concepts can be compared in every year.
+    if KG_THIS_YEAR in shared:
+        shared = sorted(set(shared) | {'capital_gains'} | set(KG_CARRYOVERS))
     needed = sorted({p for v in shared for p in COMPUTED.get(v, {v: 1})})
     filers = grown(puf, y, columns=needed).assign(weight=puf.weight.to_numpy() * f)
     for k in range(common.ADULT_RANGES):
@@ -1072,7 +1136,7 @@ def tax_data(t, y):
     zero = [v for v in common.SETTINGS['translation'].get('cps_zero_in_tax_data', []) if v in shared and v not in am]
     for v in zero:
         am[v] = 0.0
-    missing = sorted(set(shared + ['k1_owner']) - set(am))
+    missing = sorted(set(shared + list(FLAGS)) - set(am))
     assert not missing, f'the CPS rows of the translation table do not give these PUF amounts: {missing}'
     scale = TG.all_returns(y) / TG.all_returns(cy) if cy != y else 1.0
     nf = am.assign(weight=d['weight'].to_numpy(float) * (1 - d['filer_p'].to_numpy(float)) * scale, filer=0,
@@ -1082,11 +1146,9 @@ def tax_data(t, y):
     assert ((rng >= 0) & (rng < common.ADULT_RANGES)).all()
     for k in range(common.ADULT_RANGES):
         nf[f'age_p{k}'] = (rng == k).astype(float)
-    # 4. Stack the filers and the non-filers, and add the summed totals.
+    # 4. Stack the filers and the non-filers.
     cols = ['weight'] + TAX_DATA_CATEGORIES + [f'age_p{k}' for k in range(common.ADULT_RANGES)] + shared
     out = pd.concat([filers[cols], nf[cols]], ignore_index=True)
-    for name, parts in sums.items():
-        out[name] = sum(out[p] for p in parts)
     assert not out.isna().any().any(), 'missing values in the tax data'
     common.say(f'tax data {y}: {filers.weight.sum() / 1e6:.2f}M filers (PUF {PUF_YEAR}: {puf.weight.sum() / 1e6:.2f}M), '
                f'{nf.weight.sum() / 1e6:.2f}M non-filers (CPS {cy}, expected non-filers'
@@ -1107,10 +1169,9 @@ def put_banded(t, edges, w, sel, src, y, v, new, fp, fn, rule):
     t.loc[sel, v], t.loc[sel, f'{v}_band'], edges[f'{src}/{y}/{v}'] = new, b, rec
 
 
-def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, shortfall):
+def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes):
     """Translates one amount row of a survey year (records d, rows sel of t) against the tax data T (weights tw).
-    Writes the amount and its bands, records it in done, and appends to the report, the notes and the shortfall that
-    function 2 (the fill-in) is asked to fill."""
+    Writes the amount and its bands, records it in done, and appends to the report and the notes."""
     v = row['variable']
     # An item the survey did not ask that year, or a row kept out of training, is missing, so it is not shown in
     # training.
@@ -1128,15 +1189,23 @@ def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, 
     x = TR.survey_amount(d, row, y)
     fp, fn = growth(v, y)
     line = None if row['dollar_line'] is None else row['dollar_line'] * fp
-    match = row.get('match', 'count')
-    against = TR.against_name(row)
-    new, beyond = TR.amounts(x, w[sel], T[against].to_numpy(float), tw, line, match, row.get('loss_line'))
+    match, loss_match = row.get('match', 'count'), row.get('loss_match')
+    against = TR.against(row)
+    # Units with equal amounts are put in a fixed random order keyed by the record id, if the row says so.
+    key = TU.keyed_uniform(d['record_id'].to_numpy(), TIE_SALT) if row.get('ties') == 'random' else None
+    new, beyond = TR.amounts(x, w[sel], T[against].to_numpy(float), tw, line, match, row.get('loss_line'), loss_match,
+                             key)
     done[v] = new
     put_banded(t, edges, w, sel, src, y, v, new, fp, fn,
                f'PUF {PUF_YEAR} cut points x per-return growth to {y} ({fp:.4f} '
-               f'positive, {fn:.4f} losses); dollar line {line}, match {match}')
-    notes[f'{src} {y} {v}'] = {'dollar line (survey-year dollars)': line, 'match': match,
-                               'units past the tax data\'s last holder (millions)': beyond / 1e6}
+               f'positive, {fn:.4f} losses); dollar line {line}, match {match}'
+               + (f', losses {loss_match}' if loss_match else '') + (f', ties {row["ties"]}' if row.get('ties') else ''))
+    missing = np.isnan(x)
+    notes[f'{src} {y} {v}'] = {'dollar line (survey-year dollars)': line, 'match': match, 'loss match': loss_match,
+                               'ties': row.get('ties', 'row order'),
+                               'units past the tax data\'s last holder (millions)': beyond / 1e6,
+                               'units with the amount withheld, missing (millions)': w[sel][missing].sum() / 1e6,
+                               'records with the amount withheld, missing': int(missing.sum())}
     # 2. The translation report: the amount as reported, after the definition fixes, after function 1, and in the tax
     #    data. For wages with deferrals subtracted, also what the subtraction took off, and from whom.
     link = TR.describe(x, w[sel])
@@ -1157,13 +1226,9 @@ def translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, 
             stages[st][f'above the dollar line, ${line:,.0f} (millions)'] = ww[xx > line].sum() / 1e6
             stages[st][f'above the dollar line, ${line:,.0f} (%)'] = 100 * ww[xx > line].sum() / ww.sum()
     report += TR.report_rows(row, y, stages)
-    # 3. The shortfall that function 2 is asked to fill: the tax data's share of units in each size range less the
-    #    survey's.
-    if TR.fills_in(row, int(y)):
-        shortfall += TR.shortfall(row, int(y), new, w[sel], tx, tw, fp, fn)
 
 
-def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
+def translate_survey_year(t, edges, w, tax, src, y, report, notes):
     """Translates every amount that the survey src shares with the PUF in year y, and adds the year's rows of the
     translation report. tax holds each year's tax data, made here the first time a year is needed."""
     # 1. The tax data for the year, made and written once.
@@ -1177,9 +1242,9 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
     done = {}
     # 2. Each amount row of the translation table.
     for row in TR.rows(src, amounts_only=True):
-        translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes, shortfall)
+        translate_row(t, edges, w, sel, d, T, tw, src, y, row, done, report, notes)
     # 3. The computed totals that the survey has no row for but has every part of, from the translated parts. Then
-    #    the partnership flag from its parts, as on the PUF.
+    #    the presence flags of the survey's presence rows: 1 where the row's items are nonzero, -1 where missing.
     for v, parts in COMPUTED.items():
         if v in done or not set(parts) <= set(done):
             continue
@@ -1189,8 +1254,8 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
                    f'computed from its translated parts; PUF {PUF_YEAR} cut points x '
                    f'per-return growth to {y} ({fp:.4f} positive, {fn:.4f} losses)')
         done[v] = new
-    if set(K1_PARTS) <= set(done):
-        t.loc[sel, 'k1_owner'] = np.column_stack([done[p] != 0 for p in K1_PARTS]).any(1).astype(np.int64)
+    for row in TR.presence_rows(src):
+        t.loc[sel, row['variable']] = TR.presence(d, row, int(y))
     # 4. The report rows for the categories and exact ages that the survey shares. The tax data has no exact ages, so
     #    a survey's exact ages are compared with the CPS of the nearest year.
     d = t[sel]
@@ -1206,30 +1271,30 @@ def translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall):
             assert (d[v] >= 0).all(), f'{src} {y} {v}: missing'
             report += TR.report_rows(row, y, stages)
         elif v in TR.CATEGORY_VARIABLES:
+            if not TR.in_training(row):     # a category kept out of training is missing on the survey's rows
+                assert (d[v] == -1).all(), f'{src} {y} {v}: kept out of training but not missing'
+                continue
             tax_side = TR.describe_category(None, tw, T[[f'age_p{k}' for k in range(common.ADULT_RANGES)]].to_numpy()) \
                 if v == 'age_range' else TR.describe_category(T[v].to_numpy(), tw)
-            assert (d[v] >= 0).all(), f'{src} {y} {v}: missing'
+            # A presence flag is missing where the survey withheld its item; every other category is never missing.
+            assert v in FLAGS or (d[v] >= 0).all(), f'{src} {y} {v}: missing'
             report += TR.report_rows(row, y, {'survey': TR.describe_category(d[v].to_numpy(), w[sel]),
                                               'tax data': tax_side})
 
 
 def translate_surveys(t, edges):
     """Translates the amounts that every survey year shares with the PUF: the definition fixes, then function 1
-    against the year's tax data, then bands on the PUF's cut points grown to the year. Writes each year's tax data,
-    the translation report and the shortfall that the fill-in is asked to fill. Returns the table and the growth
+    against the year's tax data, then bands on the PUF's cut points grown to the year. Writes each year's tax data and
+    the translation report. Returns the table and the growth
     factors of each year's shared amounts."""
     w = t['weight'].to_numpy(float)
-    report, notes, tax, shortfall = [], {}, {}, []
+    report, notes, tax = [], {}, {}
     for src in ('scf', 'cex', 'cps', 'sipp'):
         for y in sorted(t.loc[t.source == src, 'year'].unique()):
-            translate_survey_year(t, edges, w, tax, src, y, report, notes, shortfall)
+            translate_survey_year(t, edges, w, tax, src, y, report, notes)
     rep = pd.DataFrame(report)
     rep.to_csv(f'{common.DATA}/translation_report.csv', index=False)
     TR.say_report(rep)
-    sf = pd.DataFrame(shortfall)
-    sf.to_csv(f'{common.DATA}/fillin_shortfall.csv', index=False)
-    common.say('function 2, the shortfall it is asked to fill (tax data less the survey after function 1, % of units, '
-               'by size range in survey-year dollars):\n' + sf.round(2).to_string(index=False))
     common.say('function 1: ' + json.dumps(notes, indent=1, default=float))
     # The growth factors of the amounts that the surveys of each year share, and of the totals computed from them.
     factors = {}
@@ -1248,8 +1313,15 @@ def table_meta(t, factor):
     growth factors."""
     item_order = list(ITEMS) + list(PARTS) + STAGE3
     return {'items': {v: ('shared' if v in ITEMS and ITEMS[v][1] else 'puf') for v in item_order},
-            'computed_totals': {k: COMPUTED[k] for k in ['dividends', 'adjustments', 'business_income', 'sch_cf_income',
-                                                         'sch_e_income', 'sche_rent', 'sche_rest']},
+            # The totals as generation computes them from the drawn parts (and dollars.draw_dollars from their
+            # dollars): kg_st and kg_lt from this year's nets less the carryovers, and this year's net from this
+            # year's two nets and the distributions (option (d)).
+            'computed_totals': {**{k: COMPUTED[k] for k in ['dividends', 'adjustments', 'business_income',
+                                                            'sch_cf_income', 'sch_e_income', PENS_IRA]},
+                                **KG_FROM_PARTS,
+                                KG_THIS_YEAR: {**{p: 1 for p in KG_TY_PARTS}, 'kg_dist': 1}},
+            # This year's two nets as real records compute them, from the grown piece and the grown carryover.
+            'kg_this_year_parts': {p: COMPUTED[p] for p in KG_TY_PARTS},
             'categories': CATEGORIES,
             'tax_categories': TAX_CATEGORIES,
             'puf_categories': PUF_CATEGORIES,
@@ -1258,7 +1330,7 @@ def table_meta(t, factor):
             # with no industry. The industry group is never "none" where any of the group's PUF parts is nonzero.
             'scf_structure': {'after': {f'biz_workers_{k}': f'biz_industry_{k}' for k in QBI_GROUPS},
                               'industry_parts': {f'biz_industry_{k}': parts for k, parts in QBI_GROUPS.items()}},
-            'computed_flags': {'k1_owner': K1_PARTS},
+            'computed_flags': FLAGS,
             'scf_amounts': SCF_AMOUNTS,
             'cex_amounts': CEX_AMOUNTS,
             'cps_amounts': CPS_AMOUNTS,
@@ -1302,6 +1374,7 @@ def table_meta(t, factor):
             'sums': {'tips': ['tips1', 'tips2'], 'ot': ['ot1', 'ot2']},
             'flags_with': {'tips_lh1': ['tips_lh_primary', 'tips1'], 'tips_lh2': ['tips_lh_spouse', 'tips2']},
             'kg_pieces': KG_PIECES,
+            'kg_carryovers': KG_CARRYOVERS,
             'agi_signs': {v: ITEMS[v][0] for v in ITEMS if ITEMS[v][0] != 0},
             'growth_factors': factor}
 

@@ -18,7 +18,6 @@ import torch.nn as nn
 
 from shared import common
 from pretrain import qgroups
-from shared import translate as TR
 
 # ---- The slots ----
 
@@ -67,13 +66,10 @@ CATEGORICAL = ['married', 'n_dep', 'age_range'] + FILER + list(TAX_STATUS) + lis
 SCF_SLOTS = list(META['scf_amounts']) + [c for c, o in CATEGORIES.items() if o == 'scf'] + list(SCF_CATEGORIES)
 NET_WORTH_PARTS = dict(META['net_worth_parts'])
 RATIOS = {k: tuple(v) for k, v in META['ratios'].items()}   # slot: (the dollar item it makes, the item's base)
-# Each survey item that has a fill-in (fillin.py) has a second slot, <item>_reported, holding the amount the survey
-# unit reported. The original slot holds the amount on the PUF's definition; on survey rows it is filled in during
-# training.
-FILLED_ON = {}
-for _r in TR.filled():
-    FILLED_ON.setdefault(_r['variable'], set()).add(_r['survey'])
-REPORTED = {f'{v}_reported': v for v in FILLED_ON}
+# The survey items with a reporting form (fillin.py) have one slot, the amount on the tax data's definition, drawn
+# during training. What the survey reported is not a slot: it enters only through the reporting form. REPORTED is empty
+# and kept for the code that lists reported slots (generation).
+REPORTED = {}
 CEX_SLOTS = list(META['cex_amounts'])     # the consumption categories, on the CEX only
 # The CPS's person items and childcare. The spouse's share of wages is on the SIPP too.
 CPS_SLOTS = list(META['cps_amounts']) + list(CPS_CATEGORIES)
@@ -83,16 +79,21 @@ SIPP_SLOTS = list(META['sipp_amounts']) + list(SIPP_CATEGORIES)   # each adult's
 TYPE_SLOTS = ['married', 'n_dep', 'age_range']
 PREDICTED = (TYPE_SLOTS + FILER + list(TAX_STATUS) + PUF_LABELS + ['wages', 'txbl_int', 'dividends', 'capital_gains'] + KG_PIECES
              + list(ITEMS) + ['other_agi'] + [c for c, o in CATEGORIES.items() if o == 'shared']
-             + PUF_SHARES + list(SHARED_CATEGORIES) + SCF_SLOTS + list(REPORTED) + CEX_SLOTS + EXACT_AGES + CPS_SLOTS + SIPP_SLOTS)
+             + PUF_SHARES + list(SHARED_CATEGORIES) + SCF_SLOTS + CEX_SLOTS + EXACT_AGES + CPS_SLOTS + SIPP_SLOTS)
 AMOUNTS = [v for v in PREDICTED if v not in CATEGORICAL]
 SLOTS = CONTEXT + PREDICTED
 # The sources that have each slot. A slot that only one source has is "owned" by that source.
-PRESENT_ON = {**{v: set(s) for v, s in META['present_on'].items()}, **{r: set(FILLED_ON[v]) for r, v in REPORTED.items()}}
+PRESENT_ON = {v: set(s) for v, s in META['present_on'].items()}
 assert set(PREDICTED) <= set(PRESENT_ON), set(PREDICTED) - set(PRESENT_ON)
 OWNED_BY = {v: next(iter(PRESENT_ON[v])) for v in PREDICTED if len(PRESENT_ON[v]) == 1}
 # Totals and flags that are computed from their parts and never drawn. k1_owner is 1 when any of its parts is
-# nonzero.
-COMPUTED = {'capital_gains': {p: 1 for p in KG_PIECES}, **META['computed_totals']}
+# nonzero. kg_st and kg_lt are computed too, each from this year's net less its carryover (option (d)), so capital gains
+# is the sum of the drawn parts: this year's two nets less the two carryovers, plus the distributions.
+_CG_PARTS = {}
+for _p in KG_PIECES:
+    for _q, _s in META['computed_totals'].get(_p, {_p: 1}).items():
+        _CG_PARTS[_q] = _CG_PARTS.get(_q, 0) + _s
+COMPUTED = {'capital_gains': _CG_PARTS, **META['computed_totals']}
 COMPUTED_FLAGS = META['computed_flags']
 
 
@@ -108,8 +109,6 @@ def band_layout():
     owning source's positive weight at or below the band's top."""
     layout = {}
     for a in AMOUNTS:
-        if a in REPORTED:
-            continue
         recs = [_EDGES[f'{s}/{y}/{a}'] for s in SOURCES for y in YEARS if 'positive' in _EDGES.get(f'{s}/{y}/{a}', {})]
         n = {r['n_bands'] for r in recs}
         assert len(n) == 1, f'{a}: band counts differ by source'
@@ -121,8 +120,6 @@ def band_layout():
         top = list(next(_EDGES[f'{owner}/{y}/{a}'] for y in reversed(YEARS)
                         if 'positive' in _EDGES.get(f'{owner}/{y}/{a}', {}))['positive']['probs']) + [1.0]
         layout[a] = {'n_bands': n, 'first_positive': n - len(top), 'positive_top': top}
-    for r, v in REPORTED.items():
-        layout[r] = layout[v]
     return layout
 
 
@@ -173,10 +170,8 @@ TOKEN_OF = _token_table()
 def read_table():
     """Reads the training table and checks it. The split column is set to 'test' for the 2% test set (held_back)
     and 'train' for the rest, and q (the grouped weighting, qgroups.py) is added."""
-    # 1. Read the table and add the reported slots: on a survey row with a fill-in, a copy of the item's band.
+    # 1. Read the table.
     table = pd.read_parquet(common.TABLE)
-    for r, v in REPORTED.items():
-        table[r + '_band'] = np.where(table['source'].isin(FILLED_ON[v]), table[v + '_band'], -1)
     # 2. Check the values.
     used = ['source', 'year', 'weight', 'married', 'n_dep', 'household_id', 'filer_p'] + [column(v) for v in PREDICTED] \
         + AGE_PROBS + ES_PROBS

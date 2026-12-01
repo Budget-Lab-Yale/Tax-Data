@@ -3,7 +3,7 @@
 SOI put 1,232.78 of the highest-income returns into four records (RECIDs 999996 to 999999) that hold only the means of
 four AGI groups: negative AGI, $0 to $10 million, $10 to $100 million, and over $100 million. These records are left
 out of training. build() draws candidate filers from the networks and selects the top ones by SOI's selection rule. It
-weights them to the counts in SOI's booklet for the aggregate records and scales their amounts so that each group's
+gives each group's kept records equal weights totalling the group's returns and scales their amounts so that each group's
 totals equal the raw record's. It then draws their balance sheets again and grows them to the target year. The output
 is written to gen/<run>/hidden. The method follows PWBM (2020), section 2.1; FEATURES.md, "The top of the file",
 describes it in detail.
@@ -40,7 +40,7 @@ def agi_group(agi):
 
 # ---- The parts the rebuild uses, from PUF fields (build_table.puf_items) ----
 
-PRIMITIVES = (['wages', 'txbl_int', 'div_pref', 'div_ord'] + BT.KG_PIECES + list(BT.PARTS)
+PRIMITIVES = (['wages', 'txbl_int', 'div_pref', 'div_ord'] + BT.KG_PIECES + BT.KG_CARRYOVERS + list(BT.PARTS)
               + ['other_gains', 'txbl_ira_dist', 'txbl_pens_dist', 'nontxbl_pens_dist', 'ui', 'alimony',
                  'state_ref', 'gross_ss', 'exempt_int', 'first_mort_int',
                  'salt_prop'] + list(BT.ADJ_PARTS) + list(BT.NEW_ITEMS) + ['other_agi_remainder'])
@@ -64,10 +64,11 @@ def puf_totals(df, ss_taxable=None):
     """The totals and AGI from the parts, computed as dollars.draw_dollars computes them. ss_taxable, if given,
     replaces the worksheet's taxable Social Security; it is held fixed while the residual is scaled."""
     out = df.copy()
+    D.this_year_parts(out)       # this year's two nets from kg_st, kg_lt and the carryovers, as on real records
     out['capital_gains'] = common.allowed_capital_gain(out['kg_st'] + out['kg_lt'],
                                                        out['filing_status'] if 'filing_status' in out else None)
     out['capital_gains_line13'] = out['capital_gains'] + out['kg_dist']
-    for tot, parts in D.META['computed_totals'].items():
+    for tot, parts in D.totals_on_real_records().items():
         out[tot] = D.signed_sum(out, parts)
     out['business_income_drawn'] = out['business_income']
     out['other_agi'] = out['other_agi_remainder'] + out['kg_dist'] \
@@ -133,7 +134,8 @@ def booklet():
 
 
 # The booklet fields the rebuild carries, each with the column that holds it with the field's sign (a loss stored as a
-# positive number is the booklet's positive loss). The weights are matched to these fields' counts.
+# positive number is the booklet's positive loss). The checks compare these fields' counts with the booklet's (reported
+# only, not matched), and a sign the booklet has no return with is set to zero (zero_by_booklet_sign).
 COUNT_FIELDS = {**{fld: p for p, (fld, _) in BT.PARTS.items() if fld},
                 **{fld: p for p, fld in BT.ADJ_PARTS.items()},
                 **{fld: v for v, fld in BT.NEW_ITEMS.items() if fld},
@@ -175,7 +177,7 @@ EXCLUDED_FROM_SELECTION = {
     'derived': ['div_ord', 'kg_dist (zero on the aggregate records)', 'sche_other', 'part_se',
                 'nontxbl_pens_dist (selected through gross pensions, E01500)',
                 'other_item_exp', 'other_agi_remainder', 'se_tax_ded', 'se_health', 'business_income',
-                'sch_cf_income', 'sche_rent', 'sche_rest', 'adjustments']}
+                'sch_cf_income', 'adjustments']}
 
 
 def top_by_weight(x, w, n, side):
@@ -571,48 +573,20 @@ def scale_all(base, w, grp, nets, book, hold=False):
     return puf_totals(out), pd.DataFrame(rows)
 
 
-# ---- Matching the booklet's counts ----
+# ---- Weighting the donors ----
 
-def count_targets(book, frame):
-    """The booklet's count of returns with a positive and with a negative amount of each field in COUNT_FIELDS, as
-    (label, indicator for each record of frame, published count, tolerance). The tolerance is the larger of a number
-    of returns and a share of the count."""
-    tol = S['count_tolerance']
-    out = []
-    for fld, col in COUNT_FIELDS.items():
-        if fld not in book.index:
-            continue
-        x = frame[col].to_numpy(float)
-        for side, cnt in [('positive', 'returns_positive'), ('negative', 'returns_negative')]:
-            c = float(book.loc[fld, cnt])
-            ind = (x > 0) if side == 'positive' else (x < 0)
-            if c == 0 and not ind.any():
-                continue                                       # nothing to match: the booklet and the records have none
-            out.append((f'{fld} {col} {side}', ind.astype(float), c, max(float(tol['returns']), float(tol['share']) * c)))
-    return out
-
-
-def match_counts(frame, grp, n_ret, book):
-    """Weights moved as little as possible from equal weights within each group, so that the booklet's counts are
-    met within their tolerance and each group's returns exactly (the reweighting solver, reweight/solver.py). Returns
-    the weights, the starting weights, a table of every count before and after, and the solver's report."""
-    from reweight import solver as SV
-    w0 = np.zeros(len(frame))
+def equal_weights(grp, n_ret):
+    """Each group's kept records share its returns equally: a record's weight is the booklet's returns in its group (the
+    raw record's population count) divided by the records kept in the group, so each group's weights total its returns.
+    These are the weights the count matching used to start from. The booklet's counts of returns holding each item are
+    not matched (John, 1 December 2026: the algorithm is not to chase small counts for unimportant items);
+    check_booklet.csv reports them against the rebuilt returns."""
+    w = np.zeros(len(grp))
     for g in range(N_G):
         m = grp == g
         assert m.any(), f'group {GROUPS[g]}: no record'
-        w0[m] = n_ret[g] / m.sum()
-    cts = count_targets(book, frame)
-    F = np.column_stack([(grp == g).astype(float) for g in range(N_G)] + [c[1] for c in cts])
-    T = np.array(list(n_ret) + [c[2] for c in cts])
-    se = np.array([0.0] * N_G + [c[3] for c in cts])
-    ident = np.array([True] * N_G + [False] * len(cts))
-    w1, info = SV.solve(w0, F, T, se, ident, [None] * len(T), {'reweighting': {'tau': 1.0, 'newton_budget': 100}})
-    tab = pd.DataFrame({'count': [f'returns, {g}' for g in GROUPS] + [c[0] for c in cts], 'booklet': T,
-                        'tolerance': se, 'equal weights': F.T @ w0, 'after matching': F.T @ w1})
-    # A small allowance for the solver's rounding.
-    tab['met'] = np.abs(tab['after matching'] - tab['booklet']) <= tab['tolerance'] * 1.001 + 1e-6
-    return w1, w0, tab, info
+        w[m] = n_ret[g] / m.sum()
+    return w
 
 
 # ---- Weighting, scaling and placing the donors in their groups ----
@@ -628,19 +602,18 @@ def zero_groups(src, grp, nets):
 
 
 def one_round(base_src, grp, hold, nets, n_ret, book, history):
-    """Steps 4 to 6 once: set the group zeros, match the weights to the booklet's counts, and scale the amounts to the
-    groups' totals. Then find each record's group by its final AGI. With hold, each record's residual is held so that
-    its AGI stays inside its group. Appends a row to history. Returns the results as a dictionary."""
+    """Steps 4 to 6 once: set the group zeros, give each group's records equal weights totalling its returns, and scale
+    the amounts to the groups' totals. Then find each record's group by its final AGI. With hold, each record's
+    residual is held so that its AGI stays inside its group. Appends a row to history. Returns the results as a
+    dictionary."""
     base = zero_groups(base_src, grp, nets)
-    wts, w_start, counts, info = match_counts(puf_totals(base), grp, n_ret, book)
+    wts = equal_weights(grp, n_ret)
     scaled, factors_tab = scale_all(base, wts, grp, nets, book, hold=hold)
     g_final = agi_group(scaled['agi'].to_numpy(float))
     history.append({'round': len(history) + 1, 'held in group by other income': hold, 'records': len(base),
                     **{f'records, {GROUPS[g]}': int((grp == g).sum()) for g in range(N_G)},
-                    'outside their group after scaling': int((g_final != grp).sum()),
-                    'counts met': int(counts['met'].sum()), 'counts': len(counts)})
-    return dict(wts=wts, w_start=w_start, counts=counts, info=info, scaled=scaled, factors_tab=factors_tab,
-                g_final=g_final)
+                    'outside their group after scaling': int((g_final != grp).sum())})
+    return dict(wts=wts, scaled=scaled, factors_tab=factors_tab, g_final=g_final)
 
 
 def place_in_groups(base_src, grp, donor, nets, n_ret, book):
@@ -654,8 +627,7 @@ def place_in_groups(base_src, grp, donor, nets, n_ret, book):
         hold = it >= int(S['move_iterations'])
         r = one_round(base_src, grp, hold, nets, n_ret, book, history)
         mis = r['g_final'] != grp
-        common.say(f'round {it + 1}: {int(mis.sum())} records outside their group; counts met '
-                   f'{int(r["counts"]["met"].sum())} of {len(r["counts"])}')
+        common.say(f'round {it + 1}: {int(mis.sum())} records outside their group')
         if not mis.any() or it == int(S['group_iterations']) - 1:
             break
         if it < int(S['move_iterations']):
@@ -751,11 +723,10 @@ def build():
     # Check that the two pension parts are each at least zero; gross pensions are then never below taxable pensions.
     assert (base_src[common.PENSION_PARTS].to_numpy(float) >= 0).all(), 'a pension part below zero on a donor'
 
-    # 4-6. Match the weights to the booklet's counts and scale the amounts to the groups' totals, round after round,
-    #      until every record's final AGI lies inside its group.
+    # 4-6. Equal weights in each group, totalling its returns, and the amounts scaled to the groups' totals, round after
+    #      round, until every record's final AGI lies inside its group.
     base_src, grp, donor, r, history = place_in_groups(base_src, grp, keep.copy(), nets, n_ret, book)
-    wts, w_start, counts, info, scaled, factors_tab = (r[k] for k in ('wts', 'w_start', 'counts', 'info', 'scaled',
-                                                                      'factors_tab'))
+    wts, scaled, factors_tab = (r[k] for k in ('wts', 'scaled', 'factors_tab'))
     for v in PRIMITIVES:
         x = base_src[v].to_numpy(float)
         kill = (nets[v].to_numpy(float)[grp] == 0) & (x != 0)
@@ -767,9 +738,8 @@ def build():
     h15 = scaled.copy()
     h15.insert(0, 'hidden_group', grp)
     h15.insert(1, 'weight', wts)
-    h15.insert(2, 'weight_equal', w_start)
-    h15.insert(3, 'donor_record_id', cand['record_id'].to_numpy()[donor])
-    h15.insert(4, 'model', cand['model'].to_numpy()[donor])
+    h15.insert(2, 'donor_record_id', cand['record_id'].to_numpy()[donor])
+    h15.insert(3, 'model', cand['model'].to_numpy()[donor])
     h15['rules'] = ['; '.join(reasons[int(i)]) for i in donor]
     for c in ['married', 'n_dep', 'age_range', 'filing_status', 'scf_wave', 'scf_year']:
         h15[c] = cand[c].to_numpy()[donor]
@@ -778,16 +748,16 @@ def build():
     donor_2015.assign(hidden_group=grp, weight=wts).to_parquet(f'{out}/donors_2015.parquet', index=False)
 
     # Write the checks in 2015 terms.
-    checks_2015(h15, donor_2015, wts, grp, nets, n_ret, book, counts, out, agg)
+    checks_2015(h15, donor_2015, wts, grp, nets, n_ret, book, out, agg)
     history.to_csv(f'{out}/check_rounds.csv', index=False)
     factors_tab.to_csv(f'{out}/check_factors.csv', index=False)
     added.to_csv(f'{out}/check_targeted.csv', index=False)
     pd.DataFrame(zeroed).to_csv(f'{out}/check_zeroed.csv', index=False)
     pd.Series({'selected candidates': len(chosen), 'selected, population weight': w[chosen].sum(),
-               'candidates': len(cand), 'kept records': len(h15), 'count solve': info['how'],
-               'count solve converged': info['converged'], 'effective sample kept by the count matching (%)': 100 * info['effective_sample_kept'],
-               'largest weight factor of the count matching': info['largest_weight_factor_overall'],
-               'smallest weight factor of the count matching': info['smallest_weight_factor']}
+               'candidates': len(cand), 'kept records': len(h15),
+               'weights': 'equal within each group, totalling the group\'s returns',
+               **{f'kept records, {GROUPS[g]}': int((grp == g).sum()) for g in range(N_G)},
+               **{f'weight of each record, {GROUPS[g]}': n_ret[g] / (grp == g).sum() for g in range(N_G)}}
               ).to_csv(f'{out}/check_selection.csv', header=['value'])
 
     # 7-8. Draw the balance sheets again and carry the returns to the target year.
@@ -795,10 +765,10 @@ def build():
     return rows
 
 
-def checks_2015(h15, donor, w, grp, nets, n_ret, book, counts, out, agg):
+def checks_2015(h15, donor, w, grp, nets, n_ret, book, out, agg):
     """Writes the checks in 2015 dollars: counts and dollars against the booklet and the four raw records, the
-    accounting rules, and whether each record lies inside its group."""
-    counts.to_csv(f'{out}/check_counts.csv', index=False)
+    accounting rules, and whether each record lies inside its group. The booklet's counts are reported only; the
+    weights are not matched to them."""
     # Dollars by group against the raw records, for every part and the totals.
     rows = []
     tot = puf_totals(pd.DataFrame({v: nets[v].to_numpy() for v in PRIMITIVES}).fillna(0.0).assign(filing_status=0),
@@ -913,7 +883,7 @@ def target_year_rows(h15, donors, models, by_seed, out):
     puf15 = h15[PRIMITIVES + ['capital_gains_line13', 'capital_gains', 'business_income', 'business_income_drawn',
                              'other_agi', 'filing_status',   # the filing status sets the capital loss limit
                              'ss_taxable', common.GROSS_PENSIONS]   # computed totals, which recombine checks
-              + [k for k in D.META['computed_totals'] if k != 'business_income']].copy()
+              + [k for k in D.META['computed_totals'] if k != 'business_income'] + list(D.THIS_YEAR_PARTS)].copy()
     puf15 = puf15.loc[:, ~puf15.columns.duplicated()]
     grown, growth = START.grow_dollars(puf15, PY, Y)
     # The capital gain pieces are before the loss limit and are grown like any amount; recombine applies the limit.
