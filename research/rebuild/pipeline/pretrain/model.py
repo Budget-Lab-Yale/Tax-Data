@@ -295,6 +295,8 @@ def seen_as(values, hidden, label, year=None):
 SOURCE_SLOTS = {src: tuple([0, 1] + [len(CONTEXT) + j for j, v in enumerate(PREDICTED) if src in PRESENT_ON[v]])
                 for src in SOURCES}
 _SLOT_TENSORS = {}
+_TOKEN_OF = {}
+_SHARE_GATE_META = {}
 
 
 def slot_tensor(slots, device):
@@ -303,6 +305,14 @@ def slot_tensor(slots, device):
     if key not in _SLOT_TENSORS:
         _SLOT_TENSORS[key] = torch.tensor(slots, dtype=torch.long, device=device)
     return _SLOT_TENSORS[key]
+
+
+def token_table(device):
+    """TOKEN_OF cached on device so forward passes never copy it from CPU."""
+    key = str(device)
+    if key not in _TOKEN_OF:
+        _TOKEN_OF[key] = TOKEN_OF.to(device)
+    return _TOKEN_OF[key]
 
 
 def predicted_of(slots):
@@ -321,7 +331,7 @@ def token_ids(values, hidden, slots):
     attention, the step in which each slot reads the others. slots gives the SLOTS position of each column of
     values."""
     slot = slot_tensor(slots, values.device)
-    ids = TOKEN_OF.to(values.device)[slot, values.clamp(min=0)]
+    ids = token_table(values.device)[slot, values.clamp(min=0)]
     full_hidden = torch.cat([torch.zeros_like(hidden[:, :len(CONTEXT)]), hidden], 1)
     return torch.where(full_hidden | (values < 0), MASK, ids)
 
@@ -340,18 +350,22 @@ SHARE_GATES = {PREDICTED.index(s): (PREDICTED.index('married'), [PREDICTED.index
 def gate_shares(values, hidden, slots):
     """Packed values and hidden, with each share made absent where married, or any of its bases that the source has,
     is hidden. Returns new tensors."""
-    pred = predicted_of(slots)
-    at = {j: k for k, j in enumerate(pred)}
-    gated = [(at[s], at[m], [at[b] for b in bases if b in at]) for s, (m, bases) in SHARE_GATES.items() if s in at]
+    gated = _SHARE_GATE_META.get(slots)
+    if gated is None:
+        at = {j: k for k, j in enumerate(predicted_of(slots))}
+        gated = tuple((at[s], at[m], tuple(at[b] for b in bases if b in at))
+                      for s, (m, bases) in SHARE_GATES.items() if s in at)
+        _SHARE_GATE_META[slots] = gated
     if not gated:
         return values, hidden
     values, hidden = values.clone(), hidden.clone()
+    nc = len(CONTEXT)
     for ks, km, kbs in gated:
-        off = hidden[:, km] | (values[:, len(CONTEXT) + km] < 0)
+        off = hidden[:, km] | (values[:, nc + km] < 0)
         for kb in kbs:
-            off = off | hidden[:, kb] | (values[:, len(CONTEXT) + kb] < 0)
-        values[off, len(CONTEXT) + ks] = -1
-        hidden[off, ks] = False
+            off = off | hidden[:, kb] | (values[:, nc + kb] < 0)
+        values[:, nc + ks] = torch.where(off, -1, values[:, nc + ks])
+        hidden[:, ks] = hidden[:, ks] & ~off
     return values, hidden
 
 
@@ -399,10 +413,42 @@ class SlotTransformer(nn.Module):
         self.final_norm = nn.LayerNorm(width)
         self.heads = nn.ModuleList(nn.Linear(width, N_CHOICES[v]) for v in PREDICTED)
 
-    def last_layer(self, values, hidden, slots):
-        """The network's last layer at each position: [records, len(slots), width]."""
+    def _eval_encoder(self, x, mask):
+        """Evaluation-mode forward through self.encoder for bfloat16 inputs with absent slots, using scaled dot-product
+        attention directly so masked bfloat16 calls stay fast."""
+        B, L, D = x.shape
+        H = self.settings['heads']
+        dh = D // H
+        attn_m = None if mask is None else (~mask)[:, None, None, :]
+        for ly in self.encoder.layers:
+            h = ly.norm1(x)
+            qkv = nn.functional.linear(h, ly.self_attn.in_proj_weight, ly.self_attn.in_proj_bias)
+            q, k, v = qkv.chunk(3, dim=-1)
+            q = q.view(B, L, H, dh).transpose(1, 2)
+            k = k.view(B, L, H, dh).transpose(1, 2)
+            v = v.view(B, L, H, dh).transpose(1, 2)
+            a = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_m)
+            x = x + ly.self_attn.out_proj(a.transpose(1, 2).contiguous().view(B, L, D))
+            x = x + ly.linear2(nn.functional.relu(ly.linear1(ly.norm2(x))))
+        return x
+
+    def last_layer(self, values, hidden, slots, no_pad=False):
+        """The network's last layer at each position: [records, len(slots), width]. When no_pad is True, the caller
+        guarantees no slot in values is absent (< 0), so no attention mask is built."""
         x = self.token_embedding(token_ids(values, hidden, slots)) + self.slot_embedding[slot_tensor(slots, values.device)]
-        return self.final_norm(self.encoder(x, src_key_padding_mask=values < 0))
+        if no_pad:
+            return self.final_norm(self.encoder(x, src_key_padding_mask=None))
+        mask = values < 0
+        if not self.training and x.dtype == torch.bfloat16:
+            return self.final_norm(self._eval_encoder(x, mask))
+        return self.final_norm(self.encoder(x, src_key_padding_mask=mask))
+
+    def head_log_probs(self, h, slots, target_js):
+        """Log-probabilities for only the requested predicted slots target_js, running only those output layers in
+        32-bit arithmetic."""
+        pos = {j: len(CONTEXT) + k for k, j in enumerate(predicted_of(slots))}
+        hf = h.float()
+        return {j: self.heads[j](hf[:, pos[j]]).log_softmax(-1) for j in target_js}
 
     def forward(self, values, hidden, slots):
         """The log-probabilities of every value of every predicted slot: [records, predicted positions of slots,
@@ -420,7 +466,9 @@ class SlotTransformer(nn.Module):
         knows which rows have which slot."""
         out = h.new_full((len(j), MAX_CHOICES), -math.inf)
         if groups is None:
-            groups = [(jj, (j == jj).nonzero().squeeze(1)) for jj in torch.unique(j).tolist()]
+            order = j.argsort(stable=True)
+            counts = torch.bincount(j, minlength=len(PREDICTED)).tolist()
+            groups = [(jj, sel) for jj, sel in enumerate(torch.split(order, counts)) if counts[jj]]
         for jj, sel in groups:
             head = self.heads[jj]
             out[sel, :head.out_features] = head(h[sel])
@@ -435,14 +483,33 @@ class SlotTransformer(nn.Module):
         return W, b
 
 
-def log_probs_as(model, values, hidden, src):
+def log_probs_as(model, values, hidden, src, target_js=None, drop_slots=(), no_pad=False):
     """Runs the network on full-width records seen as source src (values [records, SLOTS] and hidden [records,
-    PREDICTED], already in that source's view). Returns a function from a PREDICTED index to that slot's
-    log-probabilities [records, MAX_CHOICES]."""
+    PREDICTED], already in that source's view). When target_js is given, runs only those output heads (in float32)
+    after last_layer; drop_slots lists SLOTS indices guaranteed absent (-1) on every row so they can be omitted
+    without changing attention."""
     slots = SOURCE_SLOTS[src]
-    out = model(*pack(values, hidden, slots), slots)
+    if drop_slots:
+        drop = set(drop_slots)
+        slots = tuple(s for s in slots if s not in drop)
+        if target_js is not None:
+            assert all((len(CONTEXT) + j) not in drop for j in target_js), 'requested slot dropped'
+    pv, ph = pack(values, hidden, slots)
+    if target_js is not None:
+        h = model.last_layer(pv, ph, slots, no_pad=no_pad)
+        out = model.head_log_probs(h, slots, target_js)
+        return lambda j: out[j]
+    out = model(pv, ph, slots)
     index = {j: k for k, j in enumerate(predicted_of(slots))}
     return lambda j: out[:, index[j]]
+
+
+@torch.no_grad()
+def sync_bf16_encoder(dst, src):
+    """Copies src's weights into dst with the embeddings and encoder in bfloat16 and the output layers in 32-bit."""
+    for name, p_src in src.named_parameters():
+        p_dst = dst.get_parameter(name)
+        p_dst.data.copy_(p_src.data.to(torch.float32 if name.startswith('heads.') else torch.bfloat16))
 
 
 def new_model(device):
@@ -480,7 +547,9 @@ def draw_hidden(values, generator):
     n_hide = torch.ceil(share * n_present).clamp(min=1)
     scores = torch.rand(present.shape, generator=generator, device=values.device)
     scores[~present] = 2.0
-    rank = scores.argsort(1).argsort(1)
+    order = scores.argsort(1)
+    rank = torch.empty_like(order)
+    rank.scatter_(1, order, torch.arange(order.shape[1], device=values.device).expand_as(order))
     return (rank < n_hide[:, None]) & present
 
 

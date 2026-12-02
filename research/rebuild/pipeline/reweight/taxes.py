@@ -101,72 +101,150 @@ def pin():
     return path
 
 
-def batch_command(path, src, dst, year, wage_increment):
-    """Runs tax-simulator-gpu's batch command once: the records in the file src under year's law, written to dst with
-    its manifest (a JSON file that describes the run). path is the folder of the pinned copy. Returns the manifest."""
-    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'LD_LIBRARY_PATH', 'PYTHONHOME')}
-    env.update(PYTHONPATH=f'{path}/src', PYTHONUNBUFFERED='1')
-    env['JAX_PLATFORMS'] = 'cpu'   # the calculator runs on the CPU, as the whole reweighting stage does
-    cmd = [S['python'], '-m', 'taxmodel.run.batch', '--records', src, '--year', str(int(year)), '--out', dst,
-           '--seed', str(S['draw_seed']), '--commit', S['commit'], '--wage-increment', str(float(wage_increment))]
-    common.say('taxes: ' + ' '.join(cmd))
-    subprocess.run(cmd, cwd=path, env=env, check=True)
-    return json.load(open(f'{dst}.manifest.json'))
+WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tax_worker.py')
+PINNED_WORKER_COMMIT = 'd2fefb854207ac0ac1fd01dd260a7b4980fbe4a3'
 
 
-def run_batch(frame, year, folder, tag, wage_increment=0.0):
-    """Runs the calculator's input frame (made by calculator_input.convert) through tax-simulator-gpu's batch command
-    under year's law. With a wage increment, the calculator also computes marginal tax rates on wages. Writes
-    <folder>/taxes_input_<tag>.parquet and taxes_output_<tag>.parquet, with the output's manifest. Returns the output,
-    in the input's record order, and the manifest.
+class _BatchWorker:
+    """One persistent tax-simulator-gpu worker process for the year: loads Python, JAX and the year's law once and
+    serves piece-by-piece requests over stdin/stdout JSON lines."""
 
-    The records go through the calculator in pieces of at most settings taxes.records_per_piece records, one run of
-    the batch command per piece. The calculator's memory grows with the number of records in a run. A run with a wage
-    increment computes each record's taxes a second time, and its pieces are half as large. The pieces give the same
-    output as one run: a record's taxes do not depend on the other records in its run, and the calculator's random
-    draws are keyed by record id. The pieces' outputs are put together into the one output file. The manifest is the
-    first piece's, with the record count and the seconds added up over the pieces. A settings file without
-    records_per_piece runs every record at once."""
+    def __init__(self, path, year):
+        self.path, self.year = path, int(year)
+        self.proc = None
+
+    def __enter__(self):
+        assert S['commit'] == PINNED_WORKER_COMMIT, (
+            f'tax_worker.py mirrors taxmodel.run.batch.main at commit {PINNED_WORKER_COMMIT}, '
+            f'not settings taxes.commit {S["commit"]}')
+        env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'LD_LIBRARY_PATH', 'PYTHONHOME')}
+        env.update(PYTHONPATH=f'{self.path}/src', PYTHONUNBUFFERED='1', JAX_PLATFORMS='cpu')
+        cmd = [S['python'], WORKER_PATH, str(self.year), str(S['draw_seed']), S['commit']]
+        common.say(f'taxes: starting persistent calculator worker for {self.year} ({S["commit"][:12]})')
+        self.proc = subprocess.Popen(cmd, cwd=self.path, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     text=True, bufsize=1)
+        try:
+            line = self.proc.stdout.readline()
+            if not line:
+                self.proc.wait()
+                raise RuntimeError(f'tax calculator worker exited during startup (code {self.proc.returncode})')
+            msg = json.loads(line)
+            if not msg.get('ready'):
+                raise RuntimeError(f'tax calculator worker unexpected startup reply: {msg}')
+        except Exception:
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait()
+            self.proc = None
+            raise
+        return self
+
+    def run(self, src, dst, wage_increment, row_group=None, write_manifest=False, columns=None):
+        req = {'src': src, 'dst': dst, 'wage_increment': float(wage_increment), 'row_group': row_group,
+               'write_manifest': bool(write_manifest), 'columns': columns}
+        self.proc.stdin.write(json.dumps(req) + '\n')
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline()
+        if not line:
+            self.proc.wait()
+            raise RuntimeError(f'tax calculator worker exited unexpectedly (code {self.proc.returncode})')
+        msg = json.loads(line)
+        if not msg.get('ok'):
+            raise RuntimeError(f'tax calculator worker failed: {msg.get("error")}')
+        return msg['manifest']
+
+    def __exit__(self, exc_type, exc, tb):
+        if self.proc is not None:
+            try:
+                if self.proc.stdin and not self.proc.stdin.closed:
+                    self.proc.stdin.write(json.dumps({'quit': True}) + '\n')
+                    self.proc.stdin.close()
+                self.proc.wait(timeout=30)
+            except Exception:
+                self.proc.kill()
+                self.proc.wait()
+            self.proc = None
+
+
+def run_batch(frame, year, folder, tag, wage_increment=0.0, worker=None, save_io=True, columns=None):
+    """Runs the calculator's input frame (made by calculator_input.convert) through tax-simulator-gpu's batch chain
+    under year's law. With a wage increment, the calculator also computes marginal tax rates on wages. When save_io is
+    True, writes <folder>/taxes_input_<tag>.parquet and taxes_output_<tag>.parquet, with the output's manifest. Returns
+    the output, in the input's record order, and the manifest.
+
+    The records go through the calculator in pieces of at most settings taxes.records_per_piece records (half as large
+    when wage_increment is nonzero), reusing one persistent worker process so Python, JAX and the year's law are loaded
+    once. The calculator's memory grows with the number of records in a piece. The pieces (and subset runs) give the
+    same output as one run: a record's taxes do not depend on the other records in its run, and the calculator's random
+    draws are keyed by record id. The input parquet is written once with row groups of that size and read piece by
+    piece; a settings file without records_per_piece runs every record at once."""
     path = pin()
     os.makedirs(folder, exist_ok=True)
-    src, dst = f'{folder}/taxes_input_{tag}.parquet', f'{folder}/taxes_output_{tag}.parquet'
-    frame.to_parquet(src, index=False)
-    common.release_memory()   # before the calculator's own process takes its memory
+    src = f'{folder}/taxes_input_{tag}.parquet' if save_io else f'{folder}/taxes_input_{tag}.tmp.parquet'
+    dst = f'{folder}/taxes_output_{tag}.parquet'
     per_piece = int(S.get('records_per_piece') or len(frame))
     assert per_piece > 0, 'settings taxes.records_per_piece: a positive number of records'
     if wage_increment and 'records_per_piece' in S:
         per_piece = max(1, per_piece // 2)
-    n_pieces = max(1, -(-len(frame) // per_piece))
-    if n_pieces == 1:
-        man = batch_command(path, src, dst, year, wage_increment)
-        out = pd.read_parquet(dst)
-    else:
-        # The pieces' outputs are read as Arrow tables (the form parquet files are read in), joined end to end, written
-        # as the one output file and only then made a data frame.
+    table_in = pa.Table.from_pandas(frame, preserve_index=False)
+    pq.write_table(table_in, src, row_group_size=per_piece)
+    del table_in
+    pf = pq.ParquetFile(src)
+    n_pieces = pf.num_row_groups
+    rg_rows = [pf.metadata.row_group(k).num_rows for k in range(n_pieces)]
+    del pf
+    common.say(f'taxes: {tag} ({len(frame):,} records in {n_pieces} piece(s), wage_increment={float(wage_increment):g})')
+
+    def _run_with(w_):
+        if n_pieces == 1:
+            out_path = dst if save_io else f'{folder}/taxes_output_{tag}.piece0.parquet'
+            try:
+                man_ = w_.run(src, out_path, wage_increment, row_group=None, write_manifest=save_io, columns=columns)
+                out_ = pd.read_parquet(out_path)
+            finally:
+                if not save_io and os.path.exists(out_path):
+                    os.remove(out_path)
+            return out_, man_
         tables, mans = [], []
-        for k, rows in enumerate(np.array_split(np.arange(len(frame)), n_pieces)):
-            src_k, dst_k = f'{folder}/taxes_input_{tag}.piece{k}.parquet', f'{folder}/taxes_output_{tag}.piece{k}.parquet'
-            frame.iloc[rows].to_parquet(src_k, index=False)
-            mans.append(batch_command(path, src_k, dst_k, year, wage_increment))
-            tables.append(pq.read_table(dst_k))
-            assert tables[-1].num_rows == len(rows), f'{dst_k}: {tables[-1].num_rows} rows for {len(rows)} records'
-            for f in (src_k, dst_k, f'{dst_k}.manifest.json'):
-                os.remove(f)
+        for k in range(n_pieces):
+            dst_k = f'{folder}/taxes_output_{tag}.piece{k}.parquet'
+            try:
+                mans.append(w_.run(src, dst_k, wage_increment, row_group=k, write_manifest=False, columns=columns))
+                tables.append(pq.read_table(dst_k))
+                assert tables[-1].num_rows == rg_rows[k], f'{dst_k}: {tables[-1].num_rows} rows for {rg_rows[k]} records'
+            finally:
+                if os.path.exists(dst_k):
+                    os.remove(dst_k)
         table = pa.concat_tables(tables)
         del tables
-        pq.write_table(table, dst)
-        out = table.to_pandas()
+        if save_io:
+            pq.write_table(table, dst)
+        out_ = table.to_pandas()
         del table
         missing = {}
         for m in mans:
             for c, v in m['missing_values_in_outputs'].items():
                 missing[c] = missing.get(c, 0) + v
-        man = {**mans[0], 'records': int(sum(m['records'] for m in mans)), 'input': src, 'pieces': n_pieces,
-               'missing_values_in_outputs': missing,
-               'seconds': {k: round(sum(m['seconds'][k] for m in mans), 1) for k in mans[0]['seconds']}}
-        man.pop('input_sha256', None)   # the first piece's; the whole input file has no checksum of its own
-        with open(f'{dst}.manifest.json', 'w') as fh:
-            json.dump(man, fh, indent=1)
+        man_ = {**mans[0], 'records': int(sum(m['records'] for m in mans)), 'input': src, 'pieces': n_pieces,
+                'missing_values_in_outputs': missing,
+                'seconds': {k: round(sum(m['seconds'][k] for m in mans), 1) for k in mans[0]['seconds']}}
+        man_.pop('input_sha256', None)   # the first piece's; the whole input file has no checksum of its own
+        if save_io:
+            with open(f'{dst}.manifest.json', 'w') as fh:
+                json.dump(man_, fh, indent=1)
+        return out_, man_
+
+    try:
+        if worker is not None:
+            out, man = _run_with(worker)
+        else:
+            common.release_memory()   # before the calculator's own process takes its memory
+            with _BatchWorker(path, year) as own_worker:
+                out, man = _run_with(own_worker)
+    finally:
+        if not save_io and os.path.exists(src):
+            os.remove(src)
+
     assert len(out) == len(frame) and out['id'].is_unique, f'{dst}: {len(out)} rows for {len(frame)} records'
     # The calculator writes the records in the input's order, with id as the first column. If an output is not in that
     # form, a merge on id puts it in the input's order.
@@ -208,6 +286,13 @@ SCHEDULE_A = {   # Table 2.1's category: (the file's input columns, the calculat
     'interest': (['first_mort_int'], 'claimed_interest'),
     'charity': (['char_cash', 'char_noncash'], 'claimed_charity'),
 }
+# Every Schedule A expense column that can make itemized deductions positive in calc_item_ded.
+# A filer with none of these above zero has item_ded <= 0 < std_ded and cannot itemize or claim any category.
+SCHEDULE_A_ALL_INPUTS = (
+    'med_exp', 'salt_inc_sales', 'salt_prop', 'salt_pers', 'first_mort_int', 'second_mort_int', 'inv_int_exp',
+    'char_cash', 'char_noncash', 'casualty_exp', 'job_exp', 'tax_prep_exp', 'other_misc_exp', 'other_item_exp',
+    'auto_int_exp',
+)
 
 
 def apply_repealed_adjustments(df, year, w, ctx):
@@ -236,31 +321,38 @@ def apply_repealed_adjustments(df, year, w, ctx):
     return df
 
 
-def apply_refund_rule(df, year, w, folder, ctx, C):
+def apply_refund_rule(df, year, w, folder, ctx, C, worker=None):
     """The refund rule. A refund of state income tax is taxable only if the tax was deducted the year before. The rule
     sets taxable state refunds to zero on records that the calculator says do not itemize under the year's law. From
     the year in settings taxes.refund_tax_benefit_from, an itemizer's refund is also limited by the tax benefit rule.
     other_agi, which includes the refund, falls by the dollars removed, and taxable Social Security, which depends on
-    AGI, is computed again. One calculator run on the start gives the itemizing flag. Returns the frame and puts the
-    counts in ctx['refund']."""
-    # 1. Run the calculator once to find which records itemize.
-    inp, _ = C.convert(df)
-    out, man = run_batch(inp, year, folder, 'refund', wage_increment=0.0)
-    assert (inp['id'].to_numpy() == df['record_id'].to_numpy()).all(), 'record order'
-    item = out['itemizing'].to_numpy(float) > 0
+    AGI, is computed again. One calculator run on the records with a positive refund gives their itemizing flag and
+    deductions (records with state_ref == 0 keep 0 identically). Returns the frame and puts the counts in
+    ctx['refund']."""
+    # 1. Run the calculator only on records with state_ref > 0; records with state_ref == 0 are unaffected.
     ref = df['state_ref'].to_numpy(float)
     assert np.isfinite(ref).all() and (ref >= 0).all(), 'state_ref: a missing or negative value'
     filer = df['filer'].to_numpy() == 1
-    zero = ~item & (ref > 0)
-    row = {'returns with a refund before (millions)': w[filer & (ref > 0)].sum() / 1e6,
+    need = ref > 0
+    need_idx = np.flatnonzero(need)
+    if len(need_idx):
+        inp_sub, _ = C.convert(df.iloc[need_idx])
+        out_sub, _ = run_batch(inp_sub, year, folder, 'refund', wage_increment=0.0, worker=worker,
+                               save_io=False, columns=['id', 'itemizing', 'claimed_taxes', 'item_ded', 'std_ded'])
+        assert (inp_sub['id'].to_numpy() == df['record_id'].to_numpy()[need_idx]).all(), 'record order'
+        item_sub = out_sub['itemizing'].to_numpy(float) > 0
+    else:
+        out_sub, item_sub = None, np.zeros(0, bool)
+    row = {'returns with a refund before (millions)': w[filer & need].sum() / 1e6,
            'dollars before ($ billion)': (w * ref)[filer].sum() / 1e9,
-           'records zeroed (unweighted)': int(zero.sum()),
-           'itemizing filers (millions)': w[filer & item].sum() / 1e6}
+           'records zeroed (unweighted)': int((~item_sub).sum()),
+           'itemizing filers (millions)': None}
     # 2. Keep the refund on itemizers only. A refund received in year t repays year t-1's taxes. The cap on the
     #    deduction of state and local taxes therefore bears on refunds only from 2019; refunds of 2017 taxes were
     #    deducted with no cap.
     df = df.copy(deep=False)   # the columns changed below are replaced whole; the others are shared, not copied
-    kept = np.where(item, ref, 0.0)
+    ref_sub = ref[need_idx]
+    kept_sub = np.where(item_sub, ref_sub, 0.0)
     if int(year) >= int(S['refund_tax_benefit_from']):
         # The tax benefit rule (IRS Publication 525, worksheet 2): a refund of state income tax is taxable only to the
         # extent that deducting the tax lowered tax. An itemizer's taxable refund has two limits:
@@ -271,24 +363,31 @@ def apply_refund_rule(df, year, w, folder, ctx, C):
         # The current year's taxes paid and deductions stand in for last year's. The cap enters through the
         # calculator's own claimed taxes, and the rule needs no parameter of the year's law.
         paid = df['salt_inc_sales'].to_numpy(float) + df['salt_prop'].to_numpy(float)
-        claimed = out['claimed_taxes'].to_numpy(float)
-        excess = np.maximum(out['item_ded'].to_numpy(float) - out['std_ded'].to_numpy(float), 0.0)
-        assert np.isfinite(paid).all() and np.isfinite(claimed).all() and np.isfinite(excess).all(), \
-            'refund rule: a missing taxes paid, claimed taxes or deduction'
-        benefit = np.maximum(claimed - np.maximum(paid - ref, 0.0), 0.0)
-        kept = np.where(item, np.minimum(ref, np.minimum(benefit, excess)), 0.0)
-        # Some returns report refunds that the rule would remove: SOI shows taxable refunds on about 5% of returns
-        # with AGI of $2-5 million, where taxes paid are far above the cap. An itemizer therefore keeps its whole
-        # refund with probability refund_reported_anyway. The random number comes from the record id and is the same
-        # on every run.
-        share = float(S['refund_reported_anyway'])
-        if share > 0:
-            rid = df['record_id'].to_numpy().astype(np.uint64)
-            u = ((rid * np.uint64(2654435761) + np.uint64(97)) % np.uint64(2 ** 32)).astype(float) / 2 ** 32
-            kept = np.where(item & (u < share), ref, kept)
-        row.update({'itemizer refunds cut by the tax benefit rule (unweighted)': int((item & (kept < ref - 1e-6)).sum()),
+        assert np.isfinite(paid).all(), 'refund rule: a missing taxes paid, claimed taxes or deduction'
+        if len(need_idx):
+            paid_sub = paid[need_idx]
+            claimed_sub = out_sub['claimed_taxes'].to_numpy(float)
+            excess_sub = np.maximum(out_sub['item_ded'].to_numpy(float) - out_sub['std_ded'].to_numpy(float), 0.0)
+            assert np.isfinite(claimed_sub).all() and np.isfinite(excess_sub).all(), \
+                'refund rule: a missing taxes paid, claimed taxes or deduction'
+            benefit_sub = np.maximum(claimed_sub - np.maximum(paid_sub - ref_sub, 0.0), 0.0)
+            kept_sub = np.where(item_sub, np.minimum(ref_sub, np.minimum(benefit_sub, excess_sub)), 0.0)
+            # Some returns report refunds that the rule would remove: SOI shows taxable refunds on about 5% of returns
+            # with AGI of $2-5 million, where taxes paid are far above the cap. An itemizer therefore keeps its whole
+            # refund with probability refund_reported_anyway. The random number comes from the record id and is the same
+            # on every run.
+            share = float(S['refund_reported_anyway'])
+            if share > 0:
+                rid = df['record_id'].to_numpy()[need_idx].astype(np.uint64)
+                u = ((rid * np.uint64(2654435761) + np.uint64(97)) % np.uint64(2 ** 32)).astype(float) / 2 ** 32
+                kept_sub = np.where(item_sub & (u < share), ref_sub, kept_sub)
+        removed_benefit = np.zeros(len(df), float)
+        removed_benefit[need_idx] = np.where(item_sub, ref_sub, 0.0) - kept_sub
+        row.update({'itemizer refunds cut by the tax benefit rule (unweighted)': int((item_sub & (kept_sub < ref_sub - 1e-6)).sum()),
                     'itemizer refund dollars removed by the tax benefit rule, filers ($ billion)':
-                        (w * (np.where(item, ref, 0.0) - kept))[filer].sum() / 1e9})
+                        (w * removed_benefit)[filer].sum() / 1e9})
+    kept = np.zeros(len(df), float)
+    kept[need_idx] = kept_sub
     # 3. Lower other_agi, which includes the refund with sign +1 (dollars.FOLD), by the dollars the rule removed.
     df['state_ref'] = kept
     ref2 = df['state_ref'].to_numpy(float)
@@ -311,7 +410,7 @@ def apply_refund_rule(df, year, w, folder, ctx, C):
         f"a refund {row['returns with a refund before (millions)']:.2f} million -> "
         f"{row['returns with a refund after (millions)']:.2f} million, dollars ${row['dollars before ($ billion)']:.1f} "
         f"billion -> ${row['dollars after ($ billion)']:.1f} billion (start weights)")
-    return df
+    return df, (need_idx, item_sub)
 
 
 def table21_averages(year):
@@ -340,43 +439,67 @@ def prior_factor(col, year):
         return float('nan'), f'not read: {type(e).__name__}: {str(e)[:80]}'
 
 
-def greedy_schedule_a(df, year, w, folder, ctx, C):
+def greedy_schedule_a(df, year, w, folder, ctx, C, worker=None, refund_item=None):
     """The greedy Schedule A step. Multiplies each Schedule A category's inputs by one factor s, chosen to bring the
-    start's dollars per claiming return close to Table 2.1's. Each pass runs the calculator with the current factors and
-    sets each category's next factor to s times Table 2.1's average over the start's. The factor is held between 1 -
-    max_move and 1 + max_move. Returns the frame with the inputs multiplied, or unchanged when the year has no
-    Table 2.1."""
+    start's dollars per claiming return close to Table 2.1's. Each pass runs the calculator with the current factors on
+    the filing records that have any positive Schedule A input (non-filers and filers with none cannot itemize or claim
+    any category) and sets each category's next factor to s times Table 2.1's average over the start's. The factor is
+    held between 1 - max_move and 1 + max_move. Returns the frame with the inputs multiplied (unchanged when the year
+    has no Table 2.1) and whether it filled the pre-refund itemizing filer count."""
     G = S['greedy_schedule_a']
     target = table21_averages(year)
     if target is None:
         ctx['notes'].append(f'greedy Schedule A step: no Table 2.1 for {year}; the declared priors stand')
-        return df
+        return df, False
     assert set(target) == set(SCHEDULE_A), f'Table 2.1 {year} categories {sorted(target)}'
     filer = df['filer'].to_numpy() == 1
-    # The Schedule A inputs before any factor. Each pass and the result replace these columns whole in a frame that
-    # shares its other columns with df.
-    base = {col: df[col].to_numpy(float).copy() for cols, _ in SCHEDULE_A.values() for col in cols if col in df}
+    # The Schedule A inputs before any factor. Check presence and finiteness on all rows once.
+    base = {}
+    for cols, _ in SCHEDULE_A.values():
+        for col in cols:
+            assert col in df and np.isfinite(df[col].to_numpy(float)).all(), f'{col}: missing from the file or missing values'
+            base[col] = df[col].to_numpy(float).copy()
+    has_sched_a = np.zeros(len(df), bool)
+    for col in SCHEDULE_A_ALL_INPUTS:
+        if col in df:
+            has_sched_a |= df[col].to_numpy(float) > 0
+    active = filer & has_sched_a
+    active_idx = np.flatnonzero(active)
+    w_sub = w[active_idx]
+    # Convert the active subset once; none of calculator_input.convert's other columns depend on the 6 scaled inputs.
+    inp_sub, _ = C.convert(df.iloc[active_idx])
+    assert (inp_sub['id'].to_numpy() == df['record_id'].to_numpy()[active_idx]).all(), 'record order'
+    base_sub = {col: arr[active_idx] for col, arr in base.items()}
     s = {c: 1.0 for c in SCHEDULE_A}
     lo, hi = 1.0 - G['max_move'], 1.0 + G['max_move']
     rows = []
     # 1. The passes (settings greedy_schedule_a.passes).
     for p in range(int(G['passes'])):
-        cur = df.copy(deep=False)
-        for c, (cols, _) in SCHEDULE_A.items():
-            for col in cols:
-                assert col in cur and np.isfinite(cur[col].to_numpy(float)).all(), f'{col}: missing from the file or missing values'
-                cur[col] = base[col] * s[c]
-        inp, _ = C.convert(cur)
-        out, man = run_batch(inp, year, folder, f'greedy{p + 1}', wage_increment=0.0)
-        assert (inp['id'].to_numpy() == cur['record_id'].to_numpy()).all(), 'record order'
+        if p > 0:
+            for c, (cols, _) in SCHEDULE_A.items():
+                for col in cols:
+                    inp_sub[col] = base_sub[col] * s[c]
+        cols_out = ['id', 'claimed_medical', 'claimed_taxes', 'claimed_interest', 'claimed_charity']
+        if p == 0 and refund_item is not None:
+            cols_out = cols_out + ['itemizing']
+        out, man = run_batch(inp_sub, year, folder, f'greedy{p + 1}', wage_increment=0.0, worker=worker,
+                             save_io=False, columns=cols_out)
+        if p == 0 and refund_item is not None:
+            # Pass 1 runs unscaled (s = 1) on every filer that can itemize; combine with the refund-pass itemizing
+            # flags on state_ref > 0 records to get the exact pre-refund count of itemizing filers.
+            need_idx, item_sub = refund_item
+            item_before = np.zeros(len(df), bool)
+            item_before[active_idx] = out['itemizing'].to_numpy(float) > 0
+            item_before[need_idx] = item_sub
+            ctx['refund']['itemizing filers (millions)'] = w[filer & item_before].sum() / 1e6
         for c, (cols, claimed) in SCHEDULE_A.items():
             x = out[claimed].to_numpy(float)
-            claim = filer & (x > 0)
-            avg = float((w * x)[claim].sum() / w[claim].sum())
+            claim = x > 0
+            avg = float((w_sub * x)[claim].sum() / w_sub[claim].sum())
             soi_avg = target[c][0] / target[c][1]
             new = float(np.clip(s[c] * soi_avg / avg, lo, hi))
             rows.append({'pass': p + 1, 'category': c, 'factor used (s)': s[c], 'start $ per claiming return': avg,
-                         'Table 2.1 $ per claiming return': soi_avg, 'claiming returns, start (millions)': w[claim].sum() / 1e6,
+                         'Table 2.1 $ per claiming return': soi_avg, 'claiming returns, start (millions)': w_sub[claim].sum() / 1e6,
                          'Table 2.1 returns (millions)': target[c][1] / 1e6, 'next factor': new,
                          'held at the limit': bool(new in (lo, hi))})
             s[c] = new
@@ -399,7 +522,7 @@ def greedy_schedule_a(df, year, w, folder, ctx, C):
     for c, (cols, _) in SCHEDULE_A.items():
         for col in cols:
             out_df[col] = base[col] * s[c]
-    return out_df
+    return out_df, refund_item is not None
 
 
 # ---- Computing the taxes ----
@@ -417,14 +540,16 @@ def compute(df, year, w, folder):
         df = df.drop(columns=stale)
         ctx['notes'].append(f'the start\'s computed columns (from its own year) dropped and computed again under '
                             f'{int(year)} law: {len(stale)} columns')
-    # 2. Apply the three rules: repealed adjustments, the refund rule and the greedy Schedule A step.
+    # 2. Apply the three rules and the final calculator run, reusing one persistent calculator worker throughout.
     df = apply_repealed_adjustments(df, int(year), w, ctx)
-    df = apply_refund_rule(df, year, w, folder, ctx, C)
-    df = greedy_schedule_a(df, year, w, folder, ctx, C)
-    # 3. The final calculator run, with marginal tax rates on wages.
-    inp, notes = C.convert(df)
-    ctx['conversion'] = notes
-    out, man = run_batch(inp, year, folder, 'final', wage_increment=float(S['wage_increment']))
+    common.release_memory()   # before the calculator worker takes its memory
+    with _BatchWorker(pin(), year) as worker:
+        df, refund_item = apply_refund_rule(df, year, w, folder, ctx, C, worker=worker)
+        df, refund_item_filled = greedy_schedule_a(df, year, w, folder, ctx, C, worker=worker, refund_item=refund_item)
+        # 3. The final calculator run, with marginal tax rates on wages.
+        inp, notes = C.convert(df)
+        ctx['conversion'] = notes
+        out, man = run_batch(inp, year, folder, 'final', wage_increment=float(S['wage_increment']), worker=worker)
     ctx['runs']['final'] = man
     cols = joined_columns(out)
     assert (inp['id'].to_numpy() == df['record_id'].to_numpy()).all(), 'record order'
@@ -446,6 +571,13 @@ def compute(df, year, w, folder):
     D.retirement_items(df, in_agi=True)
     # 5. Join the computed columns to the file, with the charity columns taken from the calculator's input.
     item = out['itemizing'].to_numpy(float) > 0
+    if not refund_item_filled:
+        # No Table 2.1 greedy step ran, so rows with state_ref == 0 had identical calculator inputs in final and before
+        # the refund rule; combine with the refund-pass flags on state_ref > 0 rows for the exact pre-refund count.
+        need_idx, item_sub = refund_item
+        item_before = item.copy()
+        item_before[need_idx] = item_sub
+        ctx['refund']['itemizing filers (millions)'] = w[filer_ & item_before].sum() / 1e6
     for name, (src, _) in OUTPUTS.items():
         if src.startswith('input '):
             col = src.split(' ')[1]

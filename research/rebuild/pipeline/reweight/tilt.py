@@ -216,15 +216,22 @@ def list_targets(g19, w0, fixed, filer, prescale, soi):
                                              sub, filer, g19['married'].to_numpy(), soi, fixed)
         del Fs
     else:
-        F, T, averages = TLS.conditions(g19, rows, w0)
-        if rows['rank_variable'].fillna('').astype(str).ne('').any():
-            # With an income rank group among the targets, add_calculator_targets writes every condition again
-            # after the taxes. The conditions written here are let go.
-            F = T = averages = None
+        from scale import projection_growth as PG
+        ranked = rows['rank_variable'].fillna('').astype(str).ne('').any()
+        has_calc = any(
+            e['kind'] == TLS.CALCULATOR_KIND or (
+                bool(e.get('needs_calculator'))
+                and not (e['value'].get('outside') == 'cbo counts' and Y > PG.cbo_last_year())
+            )
+            for e in TLS.LAST['config']['targets']
+        )
+        # Skip building F here when add_calculator_targets will rebuild it after taxes (ranked or calculator targets).
+        if not ranked and not has_calc:
+            F, T, averages = TLS.conditions(g19, rows, w0)
     return rows, F, T, averages, w0, w_status, prescaled
 
 
-def add_calculator_targets(g19, rows, F, T, averages, w0):
+def add_calculator_targets(g19, rows, F, T, averages, w0, prescaled=False):
     """Adds the targets on the calculator's columns and writes the full list of conditions on the weights. The
     conditions are written again when there are calculator targets, when the prescaling ran, or when a target is an
     income rank group: those groups are set on the file's starting weights, which are only final after the
@@ -233,6 +240,9 @@ def add_calculator_targets(g19, rows, F, T, averages, w0):
     calc_rows = TLS.expand(Y, start=g19, which='calculator')
     common.say(f'calculator targets: {len(calc_rows)}')
     ranked = rows['rank_variable'].fillna('').astype(str).ne('').any()
+    if F is None and not prescaled:
+        assert ranked or len(calc_rows), (
+            'list_targets skipped building conditions, but no ranked or calculator targets appeared')
     if ranked or len(calc_rows) or F is None:
         if len(calc_rows):
             rows = pd.concat([rows, calc_rows], ignore_index=True)
@@ -559,7 +569,8 @@ def prepare():
     common.release_memory()
 
     # 5. Add the targets on the calculator's columns and write every target as a condition on the weights.
-    rows, F, T, averages, se, identity, calc_rows = add_calculator_targets(g19, rows, F, T, averages, w0)
+    rows, F, T, averages, se, identity, calc_rows = add_calculator_targets(g19, rows, F, T, averages, w0,
+                                                                           prescaled=prescaled)
     common.release_memory()
 
     # 6. The checks before the solve. They only report; no target is dropped.

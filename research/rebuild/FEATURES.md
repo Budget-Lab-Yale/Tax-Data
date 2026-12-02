@@ -667,7 +667,10 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
 - **Packing.** Each batch holds one source's records and only that source's slots. Each batch's loss is scaled so every
   record counts as much as in a mixed batch. Output layers are computed in one batched multiplication, only for the
   batch's own source.
-- **Precision.** Training steps run in bfloat16; the reporting forms, the held-back loss and the logs run in 32-bit.
+- **Precision.** Training steps run in bfloat16; the held-back loss and logs run in 32-bit. In the reporting forms, the
+  read-only network passes run the encoder in bfloat16 with 32-bit output heads (keeping full 32-bit precision on the
+  CPS's own calls and all likelihood optimization), and identical records are grouped before the single-parameter form
+  fit.
 - **Grouped weighting** (`pretrain/qgroups.py`). Each record counts by its survey weight times q, where q =
   records / survey weight within the record's group. Within a group records count by weight; across groups they count
   by number. Each source's share of training is unchanged. Groups: on the PUF the 12 AGI groups (a record at p99.99
@@ -690,12 +693,13 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
 - **Outputs** in `model/<run>/`: `model.pt` (with its slot list), `train_log.csv`, `train_meta.json`, `fill_*.csv`,
   `var_log.csv`; and every 10 passes before the last a copy of the network and of its averaged copy
   (`model_pass<n>.pt`, `model_tax_side_pass<n>.pt`), so the reporting forms can be checked part way through.
-- **Time.** About 2 hours 15 minutes a network on a B200 (80 passes; seed 20261017 on 30 November 2026: 135 minutes,
-  of which the reporting forms take about 86 seconds a pass and the batches 16). The forms step asks the network once
-  for each distinct combination of what a question shows, padded to whole calls, and keeps the answers to the
-  questions later draws ask again; it gives the same answers to the last digit as asking for every record and takes
-  about half the time (B200, pass 80 of gains_this_year's network: 73 seconds against 140;
-  `explore/2026-11-30/next_round/RESULTS_PRECHECK.md`, section 4). Before, a network took about 3 hours on a B200.
+- **Time.** About 75 minutes a network on a B200 (80 passes; seed 20261017 on 2 December 2026: 74 minutes 49 seconds,
+  of which the reporting forms take about 42 seconds a pass and the batches 15, peak GPU memory 12.9 GB; down from 135
+  minutes and 22.5 GB on 30 November 2026). The forms step asks the network once for each distinct combination of what
+  a question shows, runs only the needed output head, drops padding on PUF calls without absent slots, runs the read-only
+  encoder in bfloat16 with 32-bit output heads, groups identical records before single-parameter form fitting, and keeps
+  the answers to questions later draws ask again. Before the 30 November reporting-form caching, a network took about
+  3 hours on a B200.
 
 ---
 
@@ -774,8 +778,10 @@ the network still decides the size. With no home, the mortgage share is zero. No
 
 The rules add holders and remove none, so generation runs three times (`offset_generations`). After each run but the
 last, for each ruled holding and network, one factor on every record's odds of holding it is found so that forced
-holders plus expected holders among the rest equal the network's own expected holders. The last run is kept;
-`gen/<run>/consistency.csv` reports the counts and factors.
+holders plus expected holders among the rest equal the network's own expected holders. Run 1 draws every phase and saves
+each chunk's pre-SCF state (and random generator state); runs 2 and 3 restore that state to redraw only the SCF
+balance-sheet phase (and CEX, CPS and SIPP on the final run), reproducing a full rerun bit for bit. The last run is
+kept; `gen/<run>/consistency.csv` reports the counts and factors.
 
 **Survey waves and years.** Each record, filers and non-filers, is given one SCF wave with the shares in the year's
 `targets_config/<year>/prior.yaml` ("balance sheet"), and one CEX, CPS and SIPP year with the shares there
@@ -816,7 +822,9 @@ negative AGI (RECID 999996, 140.31 returns), $0 to $10 million (999997, 233.47),
 (999998, 394) and over $100 million (999999, 465). They are rebuilt from generated records in 2015 dollars, then
 grown to the year (`top_hidden.rebuild_hidden_returns`):
 
-1. Candidates: an extra filer batch from each network, weighted to the 2015 PUF.
+1. Candidates: an extra filer batch from each network, weighted to the 2015 PUF, drawn with only the PUF items, totals,
+   late slots and exact ages (`puf_only=True`); the survey phases (SCF, CEX, CPS and SIPP) are completed later on the
+   kept donors before their balance sheets are drawn again.
 2. Selection, as SOI selected the aggregated returns: the top 400 by AGI, the 30 highest of each income item, the 30
    lowest of each loss, the 10 highest (and lowest, for two-signed fields) of most other amount fields, ranks in
    population weight. Capped, income-limited and derived fields are left out of the rule.
@@ -839,17 +847,18 @@ grown to the year (`top_hidden.rebuild_hidden_returns`):
    amounts are scaled by one factor each per group, chosen closest to one common factor, so every group's net and
    (where the booklet splits a field) positive total match. Totals are computed from the parts; taxable Social Security
    is the worksheet's, the gap to the raw E02500 moved into the residual, so each group's AGI equals the raw record's.
-7. Wealth: every rebuilt return's whole SCF block is drawn again given its final income (20 tries; the first below
-   $1 billion is kept, else the lowest, flagged `hidden_wealth_fallback`).
+7. Wealth: every rebuilt return's whole SCF block is drawn again given its final income (up to 20 tries in early-stopping
+   waves of 2, 4 and 14; the first below $1 billion is kept, else the lowest, flagged `hidden_wealth_fallback`).
 8. Into the file: PUF amounts grown by the year's growth lines, totals recomputed, other survey items the donor's own,
    flagged `synthetic_top` and `hidden_group`, ids from 90,000,000; weight in the generated file's units, free in the
    reweighting.
 
 **Balance sheets at $1 billion or more are drawn again.** Above $1 billion the file is the Forbes list alone; below it
 the SCF. Any generated record with net worth at or above $1 billion has its whole SCF block drawn again under the SCF
-label given everything else on the record, as generation drew it (its network, wave and consistency factors): 20
-tries per record from generators seeded by the record id, the first try below $1 billion kept, else the lowest,
-flagged `wealth_redraw_fallback`; the file carries `wealth_redrawn`. The SCF targets are on the SCF's units below $1
+label given everything else on the record, as generation drew it (its network, wave and consistency factors): up to 20
+tries per record in early-stopping waves of 2, 4 and 14, each wave seeded by the record id, network seed and wave index
+so a record's draws do not depend on which other records are redrawn; the first try below $1 billion is kept, else the
+lowest, flagged `wealth_redraw_fallback`; the file carries `wealth_redrawn`. The SCF targets are on the SCF's units below $1
 billion (catalog population `scf_units_below_a_billion`), and the file's side uses the same ceiling.
 
 **The Forbes lists** (`resources/top/forbes_billionaires_<year>.csv`, 2015-2026, built by
@@ -1127,16 +1136,15 @@ Every record's federal income and payroll taxes under the target year's law come
 (`reweight/taxes.py`, settings `taxes`):
 
 1. The file becomes the calculator's input frame (`shared/calculator_input.convert`, `CALCULATOR_CONTRACT.md`).
-2. tax-simulator-gpu's batch command (`python -m taxmodel.run.batch`) runs it on the CPU in the calculator's own Python
-   environment (`taxes.python`), from a copy of that repository at the pinned commit (`taxes.commit`, written once under
-   `<out>/lib/`). The records go through in pieces of at most `taxes.records_per_piece` records (100,000), one run of
-   the command per piece; the run that also computes marginal rates takes pieces of half that size. This bounds the
-   calculator's memory, which grows with the number of records in a run: about 2.3 GB a piece, against 8 to 14 GB for
-   457,000 records at once. The pieces give the same taxes as one run, column for column: a record's taxes do not
-   depend on the other records, and the calculator's random draws are keyed by record id. Each run takes about 12
-   seconds, most of it the calculator's start, whatever the number of records. The five passes of a year (the refund
-   rule, three Schedule A passes and the final run) are 30 runs for 457,000 records, about 5 minutes; a larger
-   `records_per_piece` trades memory for time.
+2. A persistent worker process (`reweight/tax_worker.py`) runs tax-simulator-gpu on the CPU in the calculator's own
+   Python environment (`taxes.python`), from a copy of that repository at the pinned commit (`taxes.commit`, written
+   once under `<out>/lib/`). One worker per year loads JAX and the year's tax law once and scores all passes in pieces
+   of at most `taxes.records_per_piece` records (100,000; half that when marginal rates are requested), keeping memory
+   around 2.3 GB a piece instead of 8 to 14 GB for 457,000 records at once. The pieces give the same taxes as one run,
+   column for column: a record's taxes do not depend on the other records, and the calculator's random draws are keyed
+   by record id. The refund pass runs only on records with a positive state refund (`state_ref > 0`), and the three
+   Schedule A passes run only on filers with at least one Schedule A input above zero, producing bit-for-bit identical
+   outputs in roughly half the time of spawning a fresh process per piece.
 3. The output columns join the file by record id, each the calculator's name with `calc_` in front: AGI, itemizing and
    itemized deductions claimed, the standard deduction, the QBI deduction, taxable income, income tax before credits,
    the AMT, the child credit's two parts, the EITC, nonrefundable and refundable credits, income tax after credits, the
@@ -1242,7 +1250,9 @@ groups). The families in a past year, with 2019's counts:
 - The standard error of an average is on the average itself, times the group's weight after the reweighting; the solve
   is repeated once at the first answer's group weights if any moved more than 0.1%.
 - Newton's method on the multipliers, at most 150 steps in all (`newton_budget`), stopping when the largest gradient is
-  below 1e-8. A slow solve is a reason to check the targets, not to raise the budget.
+  below 1e-8. Each step factors the dense Hessian by Cholesky decomposition (falling back to LU if needed) and updates
+  the log-weights incrementally during the line search. A slow solve is a reason to check the targets, not to raise the
+  budget.
 - The table of conditions (one row per record, one column per target, each entry the record's contribution to the
   target) is kept as a sparse matrix, which stores only the entries that are not zero: about 7% of them in a past year
   (`reweight/sparse_table.py`; 0.5 GB for 457,000 records and 1,325 targets, against 4.8 GB in full). The Hessian is
@@ -1319,15 +1329,19 @@ its 2023 split.
   the larger of the target at the starting weights and 0.1% of the item's national total in the group at those
   weights, plus the rounding of the IRS's counts to the nearest 10 for a count. Each is divided by the square root of
   the AGI group's share of the weight.
-- **The integrated solve** (`reweight/state_joint.py`, 16 CPUs, about 10 seconds a Newton step). Record-by-area
+- **The integrated solve** (`reweight/state_joint.py`, 16 CPUs). Record-by-area
   weights w_is = w0_i x p0_is x exp(x_i' lambda_national + z_i' (lambda_s - mu_g)), with the solver's cost, tau and
   soft cap, the year's national targets and the state targets. mu_g is the group's share-weighted sum of its areas'
   multipliers, one number per item; it is the part of each share condition that subtracts the national amount. Without
   it, two state multipliers would interact only within one area and AGI group; with it, each group's areas are tied
   together through 2K extra unknowns (the change in mu_g and in the group's national amounts of the K items), which
   join the national multipliers in the dense part of the Newton system. The system is then one dense matrix of about
-  2,300 rows (factored by LU decomposition; it is symmetric but not positive definite), about 580 small blocks, and a
-  term for records above their cap. When every area of a group has a target for an item, the item's conditions sum to
+  2,300 rows (factored by LU decomposition; it is symmetric but not positive definite), about 580 small blocks (keeping
+  each group's eliminated border block directly rather than assembling a global border matrix), and a
+  term for records above their cap. The factored Hessian is reused across Newton steps as a preconditioner for
+  conjugate gradients (with the solve tolerance tightening as the gradient shrinks, re-factoring whenever a step stalls
+  or stops pointing downhill), cutting integrated solve time by roughly 26-46% while matching the exact solution to
+  under 5e-10. When every area of a group has a target for an item, the item's conditions sum to
   zero whatever the weights; the standard errors keep the system solvable. Budget 200 Newton steps (settings
   `state_weights.newton_budget`; the national solves keep 150).
 - **Future years** (`reweight/state_weights.py --carry`): a record's state weight is the year's national weight times
@@ -1335,8 +1349,8 @@ its 2023 split.
   stops the stage.
 - **A year that stops short**: one that uses all its steps with its largest gradient within 10 times the stopping size
   is used and named in the log and the check; beyond that its files are written, its job fails and the check stops.
-- **Check** (`state_weights.py --check`): every year's file and state weights against each other, into
-  `checks/by_year.csv`.
+- **Check** (`state_weights.py --check`): streams each year's state weights row-group by row-group to check every
+  year's file and state weights against each other with low memory (~32 MB peak), into `checks/by_year.csv`.
 
 ---
 
@@ -1347,7 +1361,8 @@ column, the non-microdata columns and the `calc_*` columns; for past years after
 `final/<year>/tilt/y<year>/`.
 
 **The Tax-Simulator file** (`output/taxsim_file.py`, stage `taxsim_file`): the year file as Tax-Simulator's
-`tax_units_<year>.csv` (and `.parquet`), production's 188 columns in its order with its conventions for missing values,
+`tax_units_<year>.csv` (written with PyArrow's multi-threaded CSV writer) and `.parquet`, production's 188 columns in
+its order with its conventions for missing values,
 in `taxsim/y<year>/`. Where each column comes from is `TAXSIM_FILE_COLUMNS.csv`, written beside the output and copied to
 `research/rebuild/`. The record id is written as `id`; Tax-Simulator's `kg_lt` includes distributions.
 
@@ -1355,7 +1370,8 @@ in `taxsim/y<year>/`. Where each column comes from is `TAXSIM_FILE_COLUMNS.csv`,
 per year, in `<out>/package/<run>/` (permissions 700), the files that turn a holder's own 2015 PUF into the year's
 Tax-Simulator file, and the round trip that checks both merge scripts reproduce our file. `PACKAGE.md` describes it.
 
-**Reports.** `output/report_tilt.py` writes each year's `report.md` and `report_*.csv` (every target, thin cells,
+**Reports.** `output/report_tilt.py` reads only the columns it reports on and writes each year's `report.md` and
+`report_*.csv` (every target, thin cells,
 published numbers not targeted, untargeted statistics before and after, each network's values, the commit and inputs).
 The report stage (`output/report_cex.py`, `report_cps.py`, `report_sipp.py`, `report_translation.py`) compares the file's
 consumption, CPS person items and overtime, and tips with the target year's survey mix, and writes the translation
@@ -1370,14 +1386,14 @@ report.
 | survey preparation (scf, cex, filing, cps, sipp) | CPU | 1-4 minutes each |
 | SOI tables, errors | CPU | under a minute |
 | training table, side files | CPU | about 5 minutes each |
-| training, per network | GPU (H200) | about 62 minutes |
+| training, per network (80 passes with reporting forms) | GPU (B200) | about 75 minutes (12.9 GB peak) |
 | a past year's folder, targets and dollar maps | CPU | about 3 minutes |
-| draw and top step | GPU, 120 GB | 45-50 minutes (draw 17, top 31) |
-| a past year's solve inputs (the start, prescaling, taxes, targets) | 4 CPUs, 7 GB | about 8 minutes |
+| draw and top step | GPU (H200), 32 GB | about 16 minutes (draw 8-9, top 7-8) |
+| a past year's solve inputs (the start, prescaling, taxes, targets) | 4 CPUs, 9 GB | about 5 minutes (2 min on 16 CPUs) |
 | state chances | GPU | about a minute |
-| integrated state solve, with the outputs and the report | 16 CPUs, 11 GB | 15-45 minutes |
-| projection year (solve and carried split) | 4 CPUs, 11 GB | about 4 minutes |
-| Tax-Simulator file | 2 CPUs, 8 GB | about 2 minutes |
+| integrated state solve, with the outputs and the report | 16 CPUs, 11 GB | 8-31 minutes (2022: 23 min, down from 42) |
+| projection year (solve and carried split) | 4 CPUs, 11 GB | about 4.5-5 minutes (down from 7.5) |
+| Tax-Simulator file | 2 CPUs, 8 GB | 20-55 seconds (CSV write 5.5s, down from 55s) |
 | package and round trip | CPU | about 3 minutes |
 
 The memory figures are the most the step's processes held at once, at 2019's size (457,000 records, 1,325 national

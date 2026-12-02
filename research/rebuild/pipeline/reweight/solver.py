@@ -29,6 +29,8 @@ solver computes the same quantities from either form.
 """
 import numpy as np
 import pandas as pd
+import scipy.linalg as sl
+import scipy.sparse as sp
 
 from reweight import sparse_table as ST
 
@@ -128,11 +130,18 @@ def _soft_weights(z, p, c, U):
 def _soft_value(z, e, p, c, U):
     """The record part of the dual under the soft cap: the sum over records with p > 0 of z e - h(e), where
     h(e) = e log(e / p) - e + p + (c / 2) ((e - U)+)^2 is the record's share of the cost. (This is the convex
-    conjugate of h, evaluated at the e that _soft_weights gives.)"""
+    conjugate of h, evaluated at the e that _soft_weights gives.)
+
+    Below the cap, log(e / p) = z, so z e - h(e) simplifies to e - p with no log needed. Above the cap (typically
+    under 2% of records), we keep e (z - log(e / p)) - (c / 2) (e - U)^2 rather than substituting c (e - U), so
+    small rounding errors in e are not multiplied by c U during the line search near convergence."""
     pos = p > 0
-    ee, pp = e[pos], p[pos]
-    h = ee * np.log(np.where(ee > 0, ee / pp, 1.0)) - ee + pp + 0.5 * c[pos] * np.maximum(ee - U[pos], 0.0) ** 2   # 0 log 0 = 0
-    return float((z[pos] * ee - h).sum())
+    val = (e[pos] - p[pos]).sum()
+    over = pos & (e > U)
+    if over.any():
+        eo, po, Uo = e[over], p[over], U[over]
+        val += (eo * (z[over] - np.log(eo / po)) - 0.5 * c[over] * (eo - Uo) ** 2).sum()
+    return float(val)
 
 
 # ---- Newton's method on the dual ----
@@ -153,9 +162,8 @@ def _newton(X, t, p, s2, lam, max_steps, tol, soft=None):
     if soft is not None:
         c_soft, U_soft = soft
 
-    def dual(lam):
+    def dual(lam, z):
         with np.errstate(over='ignore', invalid='ignore'):
-            z = X @ lam
             if soft is not None:
                 e = _soft_weights(z, p, c_soft, U_soft)
                 return _soft_value(z, e, p, c_soft, U_soft) - lam @ t + 0.5 * (s2 * lam ** 2).sum(), e
@@ -181,49 +189,66 @@ def _newton(X, t, p, s2, lam, max_steps, tol, soft=None):
         H[np.diag_indices(m)] += s2
         return H
 
-    D, e = dual(lam)
+    def finish(status):
+        _, e_exact = dual(lam, X @ lam)
+        return lam, e_exact, status
+
+    z = X @ lam
+    D, e = dual(lam, z)
     if not np.isfinite(D):            # a warm start that overflows: start again from the starting weights
         lam = np.zeros_like(lam)
-        D, e = dual(lam)
+        z = np.zeros(X.shape[0])
+        D, e = dual(lam, z)
     best, stuck = np.inf, 0
     NEWTON['calls'] += 1
     for _ in range(max_steps):
         g = gradient(lam, e)
         if g.size == 0:   # no condition to meet: the starting weights stand
-            return lam, e, 'converged'
+            return finish('converged')
         size_g = np.abs(g).max()
         if size_g < tol:
-            return lam, e, 'converged'
+            return finish('converged')
         # Rounding error sets a floor under the gradient. The method stops when the gradient is below 1e-7 (a miss of
         # one part in ten million of a target) and has not halved in five steps.
         stuck = stuck + 1 if size_g > 0.5 * best else 0
         best = min(best, size_g)
         if stuck >= 5 and size_g < 1e-7:
-            return lam, e, 'converged'
+            return finish('converged')
         NEWTON['steps'] += 1
         H = hessian(lam, e)
         d = np.sqrt(np.diag(H)) + 1e-300      # puts each multiplier on its own scale before solving
-        step = np.linalg.solve(H / d[:, None] / d[None, :] + 1e-12 * np.eye(m), -g / d) / d
+        H /= d[:, None]
+        H /= d[None, :]
+        H[np.diag_indices(m)] += 1e-12
+        rhs = -g / d
+        try:
+            step = sl.cho_solve(sl.cho_factor(H, lower=True, check_finite=False), rhs, check_finite=False) / d
+        except sl.LinAlgError:
+            step = np.linalg.solve(H, rhs) / d
+        dz = X @ step
+        gs = float(g @ step)
         a = 1.0
         while True:
-            D_new, e_new = dual(lam + a * step)
-            if np.isfinite(D_new) and D_new <= D + 1e-4 * a * (g @ step):
+            lam_new = lam + a * step
+            z_new = z + a * dz
+            D_new, e_new = dual(lam_new, z_new)
+            if np.isfinite(D_new) and D_new <= D + 1e-4 * a * gs:
                 break
             # Near the answer the fall in the dual is smaller than its rounding error, and the test above cannot
             # detect it. There, a step is taken if the dual does not visibly rise and the gradient shrinks.
             if np.isfinite(D_new) and D_new <= D + 1e-13 * max(1.0, abs(D)) and \
-                    np.abs(gradient(lam + a * step, e_new)).max() < size_g:
+                    np.abs(gradient(lam_new, e_new)).max() < size_g:
                 break
             a /= 2
             if a < 1e-12:
                 # Rounding error can stop the line search at the answer. The method has converged if the gradient is
                 # within 100 times the tolerance.
-                return lam, e, 'converged' if np.abs(g).max() < 100 * tol else 'stalled'
-        lam, D, e = lam + a * step, D_new, e_new
+                return finish('converged' if size_g < 100 * tol else 'stalled')
+        lam, z, D, e = lam_new, z_new, D_new, e_new
     g = gradient(lam, e)
     if np.abs(g).max() >= tol:
         NEWTON['capped_calls'] += 1
-    return lam, e, 'converged' if np.abs(g).max() < tol else 'out of steps'
+    return finish('converged' if np.abs(g).max() < tol else 'out of steps')
 
 
 def _solve(w0, F, T, se, identity, averages, settings, offset=None, extra=None, size_of=None):
@@ -466,22 +491,70 @@ def thin_cells(w0, w1, F, averages, factors=True):
     eff, largest, records = np.zeros(m), np.full(m, np.nan), np.zeros(m, int)
     w1sq = w1 ** 2
     factor = np.where(w0 > 0, w1 / np.where(w0 > 0, w0, 1.0), 0.0)
-    for j0 in range(0, m, BLOCK):
-        j1 = min(j0 + BLOCK, m)
-        C = ST.block(F, j0, j1)
-        for j in range(j0, j1):
-            if averages[j] is not None:
-                mem, v, _ = averages[j]
-                C[:, j - j0] = np.asarray(mem, bool) * np.asarray(v, float)
-        on = C != 0
-        A = np.abs(C)
-        wa = w1 @ A
-        den = w1sq @ (C ** 2)
-        eff[j0:j1] = np.where(den > 0, wa ** 2 / np.where(den > 0, den, 1.0), 0.0)
-        records[j0:j1] = on.sum(0)
-        if factors:
-            material = ((w1[:, None] * A) >= THIN_FACTOR_MIN_SHARE * wa[None, :]) & on
-            largest[j0:j1] = np.where(material.any(0), (material * factor[:, None]).max(0), np.nan)
+    if ST.is_sparse(F):
+        Fc = F if sp.isspmatrix_csc(F) else F.tocsc()
+        if not Fc.has_canonical_format:
+            Fc = Fc.copy()
+            Fc.sum_duplicates()
+        nz = Fc.data != 0
+        cs = np.concatenate([[0], np.cumsum(nz, dtype=np.int64)])
+        starts, ends = cs[Fc.indptr[:-1]], cs[Fc.indptr[1:]]
+        counts = ends - starts
+        records[:] = counts
+        ne = np.flatnonzero(counts > 0)
+        if len(ne):
+            rows = Fc.indices[nz]
+            vals = Fc.data[nz]
+            starts_ne = starts[ne]
+            w_abs = w1[rows] * np.abs(vals)
+            wa_ne = np.add.reduceat(w_abs, starts_ne)
+            den_ne = np.add.reduceat(w1sq[rows] * (vals ** 2), starts_ne)
+            eff[ne] = np.where(den_ne > 0, wa_ne ** 2 / np.where(den_ne > 0, den_ne, 1.0), 0.0)
+            if factors:
+                col_wa = np.repeat(wa_ne, counts[ne])
+                mat = w_abs >= THIN_FACTOR_MIN_SHARE * col_wa
+                has_mat = np.maximum.reduceat(mat, starts_ne)
+                f_mat = np.where(mat, factor[rows], -np.inf)
+                max_f = np.maximum.reduceat(f_mat, starts_ne)
+                largest[ne] = np.where(has_mat, max_f, np.nan)
+        for j, avg in enumerate(averages):
+            if avg is None:
+                continue
+            mem, v, _ = avg
+            col = np.asarray(mem, bool) * np.asarray(v, float)
+            on = col != 0
+            records[j] = int(on.sum())
+            if records[j] == 0:
+                eff[j] = 0.0
+                if factors:
+                    largest[j] = np.nan
+            else:
+                c_on = col[on]
+                a_on = np.abs(c_on)
+                w_on = w1[on]
+                wa_j = float(w_on @ a_on)
+                den_j = float(w1sq[on] @ (c_on ** 2))
+                eff[j] = (wa_j ** 2 / den_j) if den_j > 0 else 0.0
+                if factors:
+                    mat = (w_on * a_on) >= THIN_FACTOR_MIN_SHARE * wa_j
+                    largest[j] = float(factor[on][mat].max()) if mat.any() else np.nan
+    else:
+        for j0 in range(0, m, BLOCK):
+            j1 = min(j0 + BLOCK, m)
+            C = ST.block(F, j0, j1)
+            for j in range(j0, j1):
+                if averages[j] is not None:
+                    mem, v, _ = averages[j]
+                    C[:, j - j0] = np.asarray(mem, bool) * np.asarray(v, float)
+            on = C != 0
+            A = np.abs(C)
+            wa = w1 @ A
+            den = w1sq @ (C ** 2)
+            eff[j0:j1] = np.where(den > 0, wa ** 2 / np.where(den > 0, den, 1.0), 0.0)
+            records[j0:j1] = on.sum(0)
+            if factors:
+                material = ((w1[:, None] * A) >= THIN_FACTOR_MIN_SHARE * wa[None, :]) & on
+                largest[j0:j1] = np.where(material.any(0), (material * factor[:, None]).max(0), np.nan)
     few_w = eff < THIN_WARNING[0]
     few_s = eff < THIN_STOP[0]
     far_w = np.nan_to_num(largest) > THIN_WARNING[1]
@@ -505,7 +578,7 @@ def _per_target(w0, w1, F, T, se, identity, averages):
     means the solver failed."""
     landed = F.T @ w1                    # each condition's left-hand side (for an average: the group's weight x miss)
     Tl, size = T.astype(float).copy(), np.abs(T).astype(float)
-    value, before, after = T.astype(float).copy(), F.T @ w0, F.T @ w1
+    value, before, after = T.astype(float).copy(), F.T @ w0, landed.copy()
     for j, a in enumerate(averages):
         if a is not None:
             mem, v, mm = a

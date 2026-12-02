@@ -132,6 +132,12 @@ def stage_env(folder, run=None, **extra):
     return env
 
 
+def _thread_env():
+    """BLAS/OpenMP thread settings matching the allocated CPUs for CPU-bound reweighting and projection steps."""
+    n = os.environ.get('REBUILD_THREADS') or os.environ.get('SLURM_CPUS_PER_TASK')
+    return dict(OMP_NUM_THREADS=n, OPENBLAS_NUM_THREADS=n, MKL_NUM_THREADS=n) if n else {}
+
+
 def run_stages(folder, stages, run=None, **extra):
     """Run the named stages on one folder, in order. On a file built from the real PUF, the Tax-Simulator file stage
     is followed by the CRS package."""
@@ -243,7 +249,7 @@ class Run:
         R = self.past(y)
         assert os.path.getsize(f'{R}/top_cache.pkl') > 0
         assert not os.path.exists(f'{R}/tilt/y{y}/file_{y}.parquet'), f'{R} already holds a file'
-        run_stages(R, ['inputs'], run=f'y{y}')
+        run_stages(R, ['inputs'], run=f'y{y}', **_thread_env())
 
     def step_chances(self, y):
         R = self.past(y)
@@ -258,10 +264,7 @@ class Run:
         the report beside them. A solve that fails still gets its final folder when its check was written; the failure
         is raised afterward."""
         R, F, I = self.past(y), self.final(y), f'{self.out}/integrated/y{y}'
-        env = stage_env(R, f'y{y}')
-        n = os.environ.get('REBUILD_THREADS') or os.environ.get('SLURM_CPUS_PER_TASK')
-        if n:
-            env.update(OMP_NUM_THREADS=n, OPENBLAS_NUM_THREADS=n, MKL_NUM_THREADS=n)
+        env = stage_env(R, f'y{y}', **_thread_env())
         failed = None
         try:
             run_command(py('reweight.state_joint', '--run', f'{self.out}/run', '--out', self.out, '--year', y,
@@ -306,7 +309,7 @@ class Run:
             assert os.path.getsize(f'{B}/{FUTURE_FIRST}/tilt/y{FUTURE_FIRST}/file_{FUTURE_FIRST}.parquet') > 0
             link(f'{B}/{FUTURE_FIRST}/tilt/y{FUTURE_FIRST}', f'{F}/tilt/y{FUTURE_FIRST}')
         run_settings(f'{self.train}/settings.json', f'{F}/settings.json', year=y)
-        run_stages(F, ['reweight'], run=f'y{y}')
+        run_stages(F, ['reweight'], run=f'y{y}', **_thread_env())
         run_command(py('reweight.state_weights', '--run', B, '--out', self.out, '--year', y, '--carry'),
                     stage_env(F, f'y{y}'))
 
@@ -373,14 +376,12 @@ def models(train):
 
 def side_files(train, side):
     """Build the side files: the training table built again with every survey year in place of each year's mix, in a
-    copy of the training data. The years command uses only <side>/data/*_all.parquet."""
+    folder that symlinks the read-only survey unit files from the training data. The years command uses only
+    <side>/data/*_all.parquet."""
     shutil.rmtree(side, ignore_errors=True)
     os.makedirs(f'{side}/data/maps')
-    for f in sorted(glob.glob(f'{train}/data/*')):
-        b = os.path.basename(f)
-        if b in ('maps', 'table.parquet'):
-            continue
-        (shutil.copytree if os.path.isdir(f) else shutil.copy2)(f, f'{side}/data/{b}')
+    for f in sorted(glob.glob(f'{os.path.abspath(train)}/data/*_units_*.csv.gz')):
+        link(f, f'{side}/data/{os.path.basename(f)}')
     env = stage_env(train, None)
     env['REBUILD_OUT'] = side
     run_command(STAGES['side_files'][0], env)

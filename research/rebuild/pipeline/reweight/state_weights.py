@@ -11,6 +11,7 @@ import os
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from shared import common
 
@@ -178,22 +179,74 @@ def write_long(path, ids, weights, P, areas):
     return len(r)
 
 
+def _reduce_runs(ids, wt):
+    """Sum weights over each contiguous run of identical record ids. Returns (run_ids, run_sums)."""
+    n = len(ids)
+    if n == 0:
+        return ids[:0], np.empty(0, dtype=np.float64)
+    starts = np.empty(n, dtype=bool)
+    starts[0] = True
+    np.not_equal(ids[1:], ids[:-1], out=starts[1:])
+    idx = np.flatnonzero(starts)
+    return ids[idx], np.add.reduceat(wt, idx)
+
+
+def _sum_weights_by_id(path):
+    """Read id and weight one Parquet row group at a time and sum each record's area weights, keeping peak memory to
+    one row group instead of the full 24-million-row table. Combines adjacent runs across row-group boundaries, and
+    sorts if any id appears in more than one run. Returns (unique_ids, totals, n_rows, file_weight)."""
+    pf = pq.ParquetFile(path)
+    chunk_ids, chunk_sums = [], []
+    n_rows, file_weight = 0, 0.0
+    for rg in range(pf.num_row_groups):
+        t = pf.read_row_group(rg, columns=['id', 'weight'])
+        ids = t['id'].to_numpy(zero_copy_only=False)
+        wt = t['weight'].to_numpy(zero_copy_only=False).astype(np.float64, copy=False)
+        del t
+        if len(ids) == 0:
+            continue
+        n_rows += len(ids)
+        file_weight += float(wt.sum())
+        r_ids, r_sums = _reduce_runs(ids, wt)
+        chunk_ids.append(r_ids)
+        chunk_sums.append(r_sums)
+    if n_rows == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64), 0, 0.0
+    all_ids = chunk_ids[0] if len(chunk_ids) == 1 else np.concatenate(chunk_ids)
+    all_sums = chunk_sums[0] if len(chunk_sums) == 1 else np.concatenate(chunk_sums)
+    run_ids, run_sums = _reduce_runs(all_ids, all_sums)
+    if len(run_ids) <= 1 or len(np.unique(run_ids)) == len(run_ids):
+        return run_ids, run_sums, n_rows, file_weight
+    order = np.argsort(run_ids, kind='mergesort')
+    u_ids, u_sums = _reduce_runs(run_ids[order], run_sums[order])
+    return u_ids, u_sums, n_rows, file_weight
+
+
+def _align_totals(tot_ids, tot_vals, w_ids, msg):
+    """Verify tot_ids and w_ids have the exact same unique ids, and return tot_vals aligned to w_ids."""
+    if len(tot_ids) == len(w_ids) and np.array_equal(tot_ids, w_ids):
+        return tot_vals
+    assert len(tot_ids) == len(w_ids) and pd.Index(w_ids).is_unique, msg
+    idx = pd.Index(tot_ids).get_indexer(w_ids)
+    assert (idx >= 0).all(), msg
+    return tot_vals[idx]
+
+
 def check_written(path, df, items_x):
     """Read the state weights file back and check it: every record's area weights sum to its national weight, and
     every item's national total is unchanged. Returns the largest errors and the file's size."""
-    d = pd.read_parquet(path, columns=['id', 'weight'])
-    tot = d.groupby('id', sort=False)['weight'].sum()
-    w = pd.Series(df['weight'].to_numpy(float), index=df['record_id'].to_numpy())
-    assert set(tot.index) == set(w.index), f'{path}: the ids differ from the file'
-    tot = tot.reindex(w.index)
+    tot_ids, tot_vals, n_rows, file_weight = _sum_weights_by_id(path)
+    w_ids = df['record_id'].to_numpy()
+    w = df['weight'].to_numpy(float)
+    tot = _align_totals(tot_ids, tot_vals, w_ids, f'{path}: the ids differ from the file')
     # Weights too small to divide by are left out of the relative error.
-    rel = (tot - w).abs() / w.where(w > 1e-300, np.inf)
-    out = {'records': len(w), 'rows': len(d), 'largest_share_sum_error': float(rel.max()),
-           'bytes': os.path.getsize(path), 'national_weight': float(w.sum()), 'file_weight': float(d['weight'].sum())}
+    rel = np.abs(tot - w) / np.where(w > 1e-300, w, np.inf)
+    out = {'records': len(w), 'rows': n_rows, 'largest_share_sum_error': float(rel.max()) if len(rel) else float('nan'),
+           'bytes': os.path.getsize(path), 'national_weight': float(w.sum()), 'file_weight': file_weight}
     worst = 0.0
     for v, x in items_x.items():
-        a = float((w.to_numpy() * x).sum())
-        b = float((tot.to_numpy() * x).sum())
+        a = float((w * x).sum())
+        b = float((tot * x).sum())
         if a != 0:
             worst = max(worst, abs(b / a - 1))
     out['largest_item_total_error'] = worst
@@ -248,13 +301,15 @@ def check_all(a):
         f, c = f'{a.out}/files/state_weights_{y}.parquet', f'{a.out}/checks/check_{y}.json'
         r = dict(json.load(open(c)), file=os.path.exists(f)) if os.path.exists(c) else dict(year=y, file=os.path.exists(f))
         if r['file']:   # each file read back against the year file's national weights
-            d = pd.read_parquet(f, columns=['id', 'weight']).groupby('id', sort=False)['weight'].sum()
-            w = pd.read_parquet(f'{a.run}/{y}/tilt/y{y}/file_{y}.parquet', columns=['record_id', 'weight']).set_index('record_id')['weight']
-            assert d.index.nunique() == len(w) and set(d.index) == set(w.index), f'{y}: the ids differ'
-            d = d.reindex(w.index)
-            r['largest_share_sum_error'] = float(((d - w).abs() / w.where(w > 1e-300, np.inf)).max())
-            r['weight_difference'] = float(d.sum() - w.sum())
-            r['records_under_1e-6'] = int((w < 1e-6).sum())
+            tot_ids, tot_vals, _, _ = _sum_weights_by_id(f)
+            wf = pq.read_table(f'{a.run}/{y}/tilt/y{y}/file_{y}.parquet', columns=['record_id', 'weight'])
+            w_ids = wf['record_id'].to_numpy(zero_copy_only=False)
+            w_vals = wf['weight'].to_numpy(zero_copy_only=False).astype(np.float64, copy=False)
+            tot_vals = _align_totals(tot_ids, tot_vals, w_ids, f'{y}: the ids differ')
+            rel = np.abs(tot_vals - w_vals) / np.where(w_vals > 1e-300, w_vals, np.inf)
+            r['largest_share_sum_error'] = float(rel.max()) if len(rel) else float('nan')
+            r['weight_difference'] = float(tot_vals.sum() - w_vals.sum())
+            r['records_under_1e-6'] = int((w_vals < 1e-6).sum())
         rows.append(r)
     d = pd.DataFrame(rows)
     d.to_csv(f'{a.out}/checks/by_year.csv', index=False)

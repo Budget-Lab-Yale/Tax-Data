@@ -6,9 +6,9 @@ each has its AGI group set in advance and is weighted by 1 / q of its group (qgr
 the CPS label at the target year. Each record is drawn one slot at a time, each slot from the network's probabilities
 given the slots drawn so far. The slots come in phases: the record's own PUF items, the computed totals, the exact ages,
 and then the SCF, CEX, CPS and SIPP items, each under that survey's label. Rules on the draw keep the items consistent
-with each other. The consistency rules add holders of some assets. To offset them, the whole stack is drawn several
-times, and after each draw the odds of those holdings are scaled down. FEATURES.md, "3. Generation", describes the
-method.
+with each other. The consistency rules add holders of some assets. To offset them, the SCF balance-sheet phase is
+drawn several times (reusing the earlier PUF phase unchanged), and after each draw the odds of those holdings are
+scaled down. FEATURES.md, "3. Generation", describes the method.
 """
 import json
 import os
@@ -90,6 +90,8 @@ RULE_HOLDINGS = [slots_of(r['then_at_least_one_nonzero']) for r in RULES]
 RULED = sorted({v for r in RULES for v in r['then_at_least_one_nonzero']}, key=P.index)   # the ruled holdings
 DEPENDENT_RANGES = torch.tensor(common.DEPENDENT_RANGES)
 SURVEY_ONLY = slots_of(AGE_SLOTS + SCF_SLOTS + CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS)
+UNDRAWN_PUF_ONLY = slots_of(SCF_SLOTS + CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS)
+UNDRAWN_SCF_ONLY = slots_of(CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS)
 CPS_VIEW = slots_of(AGE_SLOTS + CPS_SLOTS + [r for r in M.REPORTED if 'cps' in M.PRESENT_ON[r]])   # on every CPS row
 TOTALS = slots_of(list(COMPUTED) + list(FLAGS))
 GATED_SLOTS = torch.tensor(list(GATED), dtype=torch.long)
@@ -255,30 +257,64 @@ def scf_order(size, gen):
     return perm
 
 
+_DEV_CACHE = {}
+
+
+def _on(tensor, device):
+    """Cache module-level constant tensors on device so step loops do not copy them from CPU on every step."""
+    key = (id(tensor), str(device))
+    hit = _DEV_CACHE.get(key)
+    if hit is None or hit[0] is not tensor:
+        out = tensor.to(device)
+        _DEV_CACHE[key] = (tensor, out)
+        return out
+    return hit[1]
+
+
+def _mask_1d(key, n, device, init, dtype=torch.float32):
+    """Cache a small 1D mask [n] on device, keyed by name, length, device and data type."""
+    ck = (key, n, str(device), dtype)
+    out = _DEV_CACHE.get(ck)
+    if out is None:
+        out = init(n, device).to(dtype)
+        _DEV_CACHE[ck] = out
+    return out
+
+
 def dependent(values):
     """Records whose primary filer is in a dependent-filer age range."""
-    return torch.isin(values[:, NC + P.index('age_range')], DEPENDENT_RANGES.to(values.device))
+    return torch.isin(values[:, NC + P.index('age_range')], _on(DEPENDENT_RANGES, values.device))
 
 
 def only(probs, rows, allowed=None):
-    """On the selected rows, the probabilities limited to the allowed values (allowed is [rows, values], 1 or 0) and
-    rescaled to sum to 1. With allowed None, the value 0 for certain. If every allowed value has probability zero,
-    the allowed values are taken as equally likely."""
+    """On the selected rows, the probabilities limited to the allowed values (None means value 0 for certain; a 1D
+    [values], full-batch [records, values], or compact [selected, values] 1/0 mask) and rescaled to sum to 1. If every
+    allowed value has probability zero, the allowed values are taken as equally likely."""
     if allowed is None:
-        probs[rows] = 0.0
-        probs[rows, 0] = 1.0
+        zero = _mask_1d('zero', probs.shape[1], probs.device,
+                        lambda n, d: torch.eye(1, n, dtype=probs.dtype, device=d)[0], dtype=probs.dtype)
+        return torch.where(rows[:, None], zero[None, :], probs)
+    if allowed.dim() == 1:
+        a = allowed[None, :]
+    elif len(allowed) == len(probs):
+        a = allowed
+    else:
+        q = probs[rows] * allowed
+        total = q.sum(1, keepdim=True)
+        q = torch.where(total > 0, q / total.clamp_min(1e-30), allowed / allowed.sum(1, keepdim=True).clamp_min(1))
+        probs = probs.clone()
+        probs[rows] = q
         return probs
-    q = probs[rows] * allowed
+    q = probs * a
     total = q.sum(1, keepdim=True)
-    q = torch.where(total > 0, q / total.clamp_min(1e-30), allowed / allowed.sum(1, keepdim=True).clamp_min(1))
-    probs[rows] = q
-    return probs
+    q = torch.where(total > 0, q / total.clamp_min(1e-30), a / a.sum(1, keepdim=True).clamp_min(1))
+    return torch.where(rows[:, None], q, probs)
 
 
 def not_none(probs, rows):
     """On the selected rows, the value 0 (none) ruled out and the other values rescaled."""
-    allowed = torch.ones(int(rows.sum()), probs.shape[1], device=probs.device)
-    allowed[:, 0] = 0.0
+    allowed = _mask_1d('not_none', probs.shape[1], probs.device,
+                       lambda n, d: torch.cat([torch.zeros(1, device=d), torch.ones(n - 1, device=d)]))
     return only(probs, rows, allowed)
 
 
@@ -290,15 +326,17 @@ def cps_structure(values, slot, probs):
     or over, because the non-filer targets count adults from 18 and children under 17."""
     married = values[:, NC + P.index('married')] == 1
     n_dep = values[:, NC + P.index('n_dep')]
-    on_spouse = torch.isin(slot, SPOUSE.to(slot.device))
-    categorical = torch.isin(slot, CPS_CATEGORICAL.to(slot.device))
+    on_spouse = torch.isin(slot, _on(SPOUSE, slot.device))
+    categorical = torch.isin(slot, _on(CPS_CATEGORICAL, slot.device))
     probs = only(probs, on_spouse & ~married)
     probs = not_none(probs, on_spouse & married & categorical)
     probs = not_none(probs, slot == SEX_PRIMARY)
     sel = (slot == SPOUSE_AGE) & married
-    adult = torch.zeros(probs.shape[1], device=probs.device)
-    adult[ADULT_AGE + 1:M.PERSON_CATEGORIES[P[SPOUSE_AGE]]] = 1.0   # value a + 1 is age a
-    probs = only(probs, sel, adult.expand(int(sel.sum()), -1))
+    def _adult_spouse(n, d):
+        m = torch.zeros(n, device=d)
+        m[ADULT_AGE + 1:M.PERSON_CATEGORIES[P[SPOUSE_AGE]]] = 1.0   # value a + 1 is age a
+        return m
+    probs = only(probs, sel, _mask_1d('adult_spouse', probs.shape[1], probs.device, _adult_spouse))
     for k, j in list(enumerate(DEP_AGES, start=1)) + list(enumerate(DEP_SSN, start=1)):
         probs = only(probs, (slot == j) & (n_dep < k))
         probs = not_none(probs, (slot == j) & (n_dep >= k))
@@ -310,7 +348,7 @@ def cps_structure(values, slot, probs):
         probs = only(probs, (slot == P.index(item)) & (values[:, NC + P.index(base)] <= 0))
     sel = slot == PRIMARY_AGE
     if sel.any():
-        rng = RANGE_OF_AGE_VALUE.to(probs.device)
+        rng = _on(RANGE_OF_AGE_VALUE, probs.device)
         allowed = torch.zeros(int(sel.sum()), probs.shape[1], device=probs.device)
         allowed[:, :len(rng)] = (rng[None, :] == values[sel, NC + P.index('age_range')][:, None]).float()
         nonfiler = values[sel, NC + P.index('filer')] == 0
@@ -329,18 +367,17 @@ def earn_structure(values, slot, probs):
     of 1 to 3; on the PUF, code 0 with earnings occurs on only 0.02% of joint returns' weight. A married couple with
     neither wages nor positive self-employment income has code 0. Otherwise the network's probabilities stand."""
     sel = slot == ES_SLOT
-    if not bool(sel.any()):
-        return probs
     married = values[:, NC + MARRIED] == 1
     wages = positive(values, 'wages')
     se = torch.zeros_like(married)
     for b in GATED[SE_SHARE]:
         se = se | (values[:, NC + b] >= M.BAND_LAYOUT[P[b]]['first_positive'])
     probs = only(probs, sel & (~married | (~wages & ~se)))
-    some = sel & married & wages
-    allowed = torch.zeros(int(some.sum()), probs.shape[1], device=probs.device)
-    allowed[:, 1:4] = 1.0
-    return only(probs, some, allowed)
+    def _earn_1_3(n, d):
+        m = torch.zeros(n, device=d)
+        m[1:4] = 1.0
+        return m
+    return only(probs, sel & married & wages, _mask_1d('earn_1_3', probs.shape[1], probs.device, _earn_1_3))
 
 
 _BAND_TABLES = {}
@@ -441,14 +478,11 @@ def sipp_structure(values, slot, probs):
     filer's tips are zero without wages, and the spouse's are zero without a share of wages above zero. A leisure and
     hospitality flag is 0 where its tips are zero."""
     married = values[:, NC + MARRIED] == 1
-    probs = only(probs, torch.isin(slot, SIPP_SPOUSE.to(slot.device)) & ~married)
+    probs = only(probs, torch.isin(slot, _on(SIPP_SPOUSE, slot.device)) & ~married)
     for share, base in SIPP_STRUCTURE['zero_without'].items():
         probs = only(probs, (slot == P.index(share)) & (values[:, NC + P.index(base)] <= 0))
     for flag, share in SIPP_STRUCTURE['lh_of'].items():
-        sel = slot == P.index(flag)
-        if sel.any():
-            assert (values[sel, NC + P.index(share)] >= 0).all(), f'{share} not drawn before {flag}'
-        probs = only(probs, sel & (values[:, NC + P.index(share)] == 0))
+        probs = only(probs, (slot == P.index(flag)) & (values[:, NC + P.index(share)] == 0))
     return probs
 
 
@@ -465,10 +499,7 @@ def qbi_structure(values, slot, probs):
     for j, ind in SCF_AFTER.items():
         probs = only(probs, (slot == j) & (values[:, NC + ind] == 0))
     for j, parts in INDUSTRY_PARTS.items():
-        sel = slot == j
-        if not bool(sel.any()):
-            continue
-        probs = not_none(probs, (values[:, NC + parts.to(values.device)] != 0).any(1) & sel)
+        probs = not_none(probs, (values[:, NC + _on(parts, values.device)] != 0).any(1) & (slot == j))
     return probs
 
 
@@ -484,7 +515,7 @@ def structural(values, slot, probs):
     probs = sipp_structure(values, slot, probs)
     probs = deferral_structure(values, slot, probs)
     probs = qbi_structure(values, slot, probs)
-    return only(probs, dependent(values) & torch.isin(slot, SURVEY_ONLY.to(values.device)))
+    return only(probs, dependent(values) & torch.isin(slot, _on(SURVEY_ONLY, values.device)))
 
 
 def scale_odds(probs, slot, factors):
@@ -507,6 +538,17 @@ def apply_must(slot, probs, must):
     q[:, 0] = 0
     ok = must[rows, slot] & (q.sum(1) > 1e-12)
     return torch.where(ok[:, None], q / q.sum(1, keepdim=True).clamp_min(1e-30), probs), ok
+
+
+def pack_as(values, hidden, label, year=None):
+    """Pack full-width values and hidden into source `label`'s slots, setting the source label and year."""
+    pv, ph = M.pack(values, hidden, M.SOURCE_SLOTS[label])
+    pv[:, 0] = M.SOURCES.index(label)
+    if isinstance(year, torch.Tensor):
+        pv[:, 1] = year
+    elif year is not None:
+        pv[:, 1] = M.YEARS.index(year)
+    return pv, ph
 
 
 # ---- One chunk of records ----
@@ -566,7 +608,46 @@ class Chunk:
             self.column[src][list(slots)] = torch.arange(len(slots), device=device)
         self.not_asked = {}
         self.bounded = 0                                             # wage shares drawn inside an earnings split range
+        self._check_order(order)
         self.gate_shares()
+
+    def _check_order(self, order):
+        """Checks once per chunk that married comes before filing status, and each tips share before its leisure flag."""
+        has_mars = (order == MARS).any(1)
+        if bool(has_mars.any()):
+            has_mar = (order == MARRIED).any(1)
+            mar_pos = (order == MARRIED).int().argmax(1)
+            mars_pos = (order == MARS).int().argmax(1)
+            assert bool((~has_mars | self.filled[:, MARRIED] | (has_mar & (mar_pos < mars_pos))).all()), \
+                'married is drawn before full filing status'
+        for flag, share in SIPP_STRUCTURE['lh_of'].items():
+            jf, js = P.index(flag), P.index(share)
+            has_f = (order == jf).any(1)
+            if bool(has_f.any()):
+                has_s = (order == js).any(1)
+                s_pos = (order == js).int().argmax(1)
+                f_pos = (order == jf).int().argmax(1)
+                assert bool((~has_f | self.filled[:, js] | (has_s & (s_pos < f_pos))).all()), \
+                    f'{share} not drawn before {flag}'
+
+    def save_pre_scf(self, order, gpu_gen, rule_counts):
+        """Saves the chunk's state right before the SCF phase for later offset runs. Reusing this state is exact
+        because offset factors apply only to SCF slots, and nothing before the SCF phase changes must, resolved,
+        own_chance, forced or bounded."""
+        return {'values': self.values.cpu().clone(), 'filled': self.filled.cpu().clone(),
+                'triggered': self.triggered.cpu().clone(),
+                'not_asked': {j: m.cpu().clone() for j, m in self.not_asked.items()},
+                'gen_state': gpu_gen.get_state().clone(), 'order': order.cpu(), 'rule_counts': dict(rule_counts)}
+
+    def restore_pre_scf(self, snap, gpu_gen):
+        """Restores a snapshot saved by save_pre_scf into this fresh chunk before redrawing SCF."""
+        assert snap['values'].shape[0] == len(self.rows), 'cached chunk size does not match'
+        device = self.values.device
+        gpu_gen.set_state(snap['gen_state'])
+        self.values = snap['values'].to(device).clone()
+        self.filled = snap['filled'].to(device).clone()
+        self.triggered = snap['triggered'].to(device).clone()
+        self.not_asked = {j: m.to(device).clone() for j, m in snap['not_asked'].items()}
 
     def gate_shares(self):
         """Makes each share that is not yet drawn present and hidden once married and its bases are drawn, the unit is
@@ -588,18 +669,23 @@ class Chunk:
         returns are not married, as in the data. Under the CPS label, or with adult_only, the age range is an adult
         one."""
         sel = slot == MARS
-        if sel.any():
-            assert self.filled[sel, MARRIED].all(), 'married is drawn before full filing status'
-            married = self.values[sel, NC + MARRIED] == 1
-            allowed = torch.zeros(int(sel.sum()), probs.shape[1], device=probs.device)
-            allowed[married, 2] = 1.0
-            allowed[~married, 1] = allowed[~married, 3] = allowed[~married, 4] = 1.0
-            probs = only(probs, sel, allowed)
-        sel = slot == AGE_RANGE
-        if (self.label == 'cps' or self.adult_only) and sel.any():
-            allowed = torch.zeros(int(sel.sum()), probs.shape[1], device=probs.device)
-            allowed[:, :common.ADULT_RANGES] = 1.0
-            probs = only(probs, sel, allowed)
+        married = self.values[:, NC + MARRIED] == 1
+        def _mars_joint(n, d):
+            m = torch.zeros(n, device=d)
+            m[2] = 1.0
+            return m
+        def _mars_single(n, d):
+            m = torch.zeros(n, device=d)
+            m[1] = m[3] = m[4] = 1.0
+            return m
+        probs = only(probs, sel & married, _mask_1d('mars_joint', probs.shape[1], probs.device, _mars_joint))
+        probs = only(probs, sel & ~married, _mask_1d('mars_single', probs.shape[1], probs.device, _mars_single))
+        if self.label == 'cps' or self.adult_only:
+            def _adult_range(n, d):
+                m = torch.zeros(n, device=d)
+                m[:common.ADULT_RANGES] = 1.0
+                return m
+            probs = only(probs, slot == AGE_RANGE, _mask_1d('adult_range', probs.shape[1], probs.device, _adult_range))
         return probs
 
     def last_layer(self, values, hidden, src):
@@ -634,7 +720,7 @@ class Chunk:
         the network's own chance that each holding is nonzero, before the offset's factors. The pick therefore does not
         depend on the factors."""
         for r in range(len(RULES)):
-            g = RULE_HOLDINGS[r].to(slot.device)
+            g = _on(RULE_HOLDINGS[r], slot.device)
             first = self.triggered[:, r] & ~self.resolved[:, r] & torch.isin(slot, g)
             if self.records is None and not first.any():
                 continue
@@ -700,8 +786,8 @@ class Chunk:
         groups is used in the redraw (see slot_probs)."""
         # 1. Run the network on the records as the survey sees them, and get each record's probabilities for its slot.
         hidden = (self.values[:, NC:] >= 0) & ~self.filled
-        view, view_hidden = M.seen_as(self.values, hidden, label, year)
-        h, col = self.last_layer(view, view_hidden, label), self.column[label]
+        pv, ph = pack_as(self.values, hidden, label, year)
+        h, col = self.model.last_layer(pv, ph, M.SOURCE_SLOTS[label]), self.column[label]
         slot_p = self.slot_probs(h[self.rows, col[NC + slot]], slot, groups)
         # 2. In the SCF phase, each ruled holding's chance of being nonzero, by the network alone. (No consistency rule
         #    applies in the other phases.)
@@ -777,6 +863,39 @@ class Chunk:
             self.values[m, NC + j] = 0
 
 
+def chunk_from_table(network, factors, coded, label_idx, year_idx, scf_year_idx, order, gen, device,
+                     survey_year=None, records=None, reset_unasked_shares=False):
+    """Build a Chunk from an already-drawn table of PUF slots and exact ages, ready to draw survey phases (SCF alone
+    for balance-sheet redraws, or SCF/CEX/CPS/SIPP for completing Part A donors)."""
+    n = len(coded)
+    v = torch.full((n, len(M.SLOTS)), -1, dtype=torch.long)
+    v[:, 0] = torch.as_tensor(np.asarray(label_idx, dtype=np.int64))
+    v[:, 1] = torch.as_tensor(np.asarray(year_idx, dtype=np.int64))
+    v[:, NC:] = torch.as_tensor(np.asarray(coded, dtype=np.int64))
+    v = v.to(device)
+    syear = ({src: torch.zeros(n, dtype=torch.long) for src in SURVEY_YEARS} if survey_year is None else survey_year)
+    d = Chunk(network, n, order.to(device), {}, 0, factors, gen,
+              torch.as_tensor(np.asarray(scf_year_idx, dtype=np.int64)), syear)
+    d.records = records
+    d.values = v.clone()
+    d.filled = torch.ones(n, len(P), dtype=torch.bool, device=device)
+    for j in SURVEY_ONLY.tolist() + REP_SLOTS.tolist():
+        d.filled[:, j] = False                      # hidden until drawn; the reported slots are never drawn
+    if reset_unasked_shares:
+        dep = dependent(d.values)
+        married = d.values[:, NC + MARRIED] == 1
+        for j, bases in GATED.items():
+            some = torch.zeros_like(married)
+            for b in bases:
+                some |= d.values[:, NC + b] > 0
+            d.filled[~married | ~some | dep, j] = False
+    d.after_totals()                                # the rules each record triggers; every survey slot present
+    for a in AGE_SLOTS:
+        d.values[:, NC + P.index(a)] = v[:, NC + P.index(a)]
+        d.filled[:, P.index(a)] = True
+    return d
+
+
 # ---- Drawing a batch of records ----
 
 def complete_preset(preset, n, label, filer, totals_preset):
@@ -801,37 +920,35 @@ def complete_preset(preset, n, label, filer, totals_preset):
     return preset
 
 
+def survey_order(size, cpu_gen):
+    """Each record's order of the SCF, CEX, CPS and SIPP survey slots."""
+    shuffled = lambda x: x[torch.rand(size, len(x), generator=cpu_gen).argsort(1)]
+    return torch.cat([scf_order(size, cpu_gen), shuffled(slots_of(CEX_SLOTS)),
+                      shuffled(slots_of(CPS_FIRST)), shuffled(slots_of(CPS_OVERTIME)),
+                      shuffled(slots_of(SIPP_TIPS)), shuffled(slots_of(SIPP_FLAGS))], 1)
+
+
 def slot_orders(size, first, then, rest, late, cpu_gen, device):
     """Each record's order of slots. The phases come in a fixed sequence; within most phases the slots come in a random
     order that differs from record to record."""
     shuffled = lambda x: x[torch.rand(size, len(x), generator=cpu_gen).argsort(1)]
     return torch.cat([shuffled(first), then.expand(size, -1), shuffled(rest), late.expand(size, -1),
-                      shuffled(slots_of(AGE_SLOTS)), scf_order(size, cpu_gen), shuffled(slots_of(CEX_SLOTS)),
-                      shuffled(slots_of(CPS_FIRST)), shuffled(slots_of(CPS_OVERTIME)),
-                      shuffled(slots_of(SIPP_TIPS)), shuffled(slots_of(SIPP_FLAGS))], 1).to(device)
+                      shuffled(slots_of(AGE_SLOTS)), survey_order(size, cpu_gen)], 1).to(device)
 
 
-def draw_late_and_survey_slots(d, order, n_own, n_late):
-    """Draws the rest of a chunk whose own items and computed totals are already drawn. First come the late slots (the
-    spouse's share of self-employment income and the earnings split code) under the batch's label. Then come the exact
-    ages under the CPS label, and then each survey's slots under that survey's label, at the record's year of that
-    survey (for the SCF, the income year of the record's wave). Returns the values, each ruled holding's own chance of
-    being nonzero, and whether a rule forced it."""
-    k = n_own
-    for count, label, year in [(n_late, d.label, None), (len(AGE_SLOTS), 'cps', d.survey_year['cps']),
-                               (len(SCF_SLOTS), 'scf', d.scf_year), (len(CEX_SLOTS), 'cex', d.survey_year['cex']),
-                               (len(CPS_SLOTS), 'cps', d.survey_year['cps']), (len(SIPP_SLOTS), 'sipp', d.survey_year['sipp'])]:
+def draw_survey_phases(d, order, start_k, phases):
+    """Draw the named survey phases in order starting at slot-order index start_k."""
+    k = start_k
+    for count, label, year in phases:
         for step in range(k, k + count):
             d.survey_step(order[:, step], label, year)
         k += count
-    assert k == order.shape[1]
-    d.finish()
-    return d.values.cpu(), d.own_chance.cpu(), d.forced.cpu()
+    return k
 
 
 @torch.no_grad()
 def generate(model, n, seed, preset=None, factors=None, chunk=50_000, label='puf', year=None, filer=1,
-             totals_preset=False, adult_only=False):
+             totals_preset=False, adult_only=False, cache=None, cache_key=None, scf_only=False, puf_only=False):
     """Draws n PUF-style records from one network. Returns them as a table, and how many records each consistency
     rule applies to.
 
@@ -839,10 +956,14 @@ def generate(model, n, seed, preset=None, factors=None, chunk=50_000, label='puf
     flag. preset holds values set before anything is drawn ({variable: one band per record}). factors holds, for each
     ruled holding, the factor on its odds of being nonzero (the offset). With totals_preset, the computed totals and
     flags are preset (a real PUF record's own bands) and kept. With adult_only, an age range drawn under the PUF label
-    is an adult one (used for the PUF's aggregate records). For each ruled holding the table also carries the network's
-    own chance that it is nonzero (_own_<v>) and whether a rule forced it (_forced_<v>)."""
+    is an adult one (used for the PUF's aggregate records). When cache is a dict, run 1 saves each chunk's pre-SCF
+    state (including the random generator state) under (cache_key, start), and later offset runs restore it to redraw
+    only SCF (and CEX/CPS/SIPP on the final run when scf_only is False), reproducing a full rerun bit for bit. With
+    puf_only, only the PUF items, totals, late slots and exact ages are drawn. For each ruled holding the table also
+    carries the network's own chance that it is nonzero (_own_<v>) and whether a rule forced it (_forced_<v>)."""
     # 1. Complete the preset values.
     preset, factors = complete_preset(preset, n, label, filer, totals_preset), factors or {}
+    assert set(factors).issubset(SCF_SLOTS), 'offset factors apply only to SCF slots'
 
     # 2. Seed the random generators. The slot orders are drawn on the CPU and the values on the device. Give each
     #    record its SCF wave and its CEX, CPS and SIPP years, each from a generator of its own.
@@ -863,42 +984,76 @@ def generate(model, n, seed, preset=None, factors=None, chunk=50_000, label='puf
                      and v not in STATUS_SLOTS and v not in M.PUF_LABELS and v not in LATE_SLOTS])
     n_own = len(first) + len(then) + len(rest)
     late = slots_of([v for v in LATE_SLOTS if v not in preset or P.index(v) in GATED])
+    k_scf = n_own + len(late) + len(AGE_SLOTS)
     rule_counts = {r['name']: 0 for r in RULES}
 
-    # 4. Draw the records chunk by chunk. In each chunk: draw the own items one slot at a time, compute the totals
-    #    (or, with totals_preset, only the bookkeeping that follows them), then draw the late and survey slots.
+    # 4. Draw the records chunk by chunk. On run 1 (or with no cache): draw the own items, compute the totals, draw
+    #    the late slots and exact ages, optionally save the pre-SCF snapshot, then draw SCF and the remaining surveys.
+    #    On later offset runs: restore the pre-SCF snapshot and generator state, draw SCF, and on the final run draw
+    #    CEX, CPS and SIPP.
     parts = []
     for start in range(0, n, chunk):
         size = min(chunk, n - start)
-        order = slot_orders(size, first, then, rest, late, cpu_gen, device)
-        d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
-                  {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
-        for step in range(n_own):
-            d.puf_step(order[:, step])
-        for name, count in (d.after_totals() if totals_preset else d.compute_totals()).items():
-            rule_counts[name] += count
-        parts.append(draw_late_and_survey_slots(d, order, n_own, len(late)))
+        ck = (cache_key, start) if cache is not None else None
+        if ck is not None and ck in cache:
+            snap = cache[ck]
+            order = snap['order'].to(device)
+            d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
+                      {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
+            d.restore_pre_scf(snap, gpu_gen)
+            for name, count in snap['rule_counts'].items():
+                rule_counts[name] += count
+        else:
+            order = slot_orders(size, first, then, rest, late, cpu_gen, device)
+            d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
+                      {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
+            for step in range(n_own):
+                d.puf_step(order[:, step])
+            cc = d.after_totals() if totals_preset else d.compute_totals()
+            for name, count in cc.items():
+                rule_counts[name] += count
+            k = draw_survey_phases(d, order, n_own, [(len(late), d.label, None),
+                                                     (len(AGE_SLOTS), 'cps', d.survey_year['cps'])])
+            assert k == k_scf
+            if ck is not None:
+                cache[ck] = d.save_pre_scf(order, gpu_gen, cc)
+        if not puf_only:
+            k = draw_survey_phases(d, order, k_scf, [(len(SCF_SLOTS), 'scf', d.scf_year)])
+            if not scf_only:
+                k = draw_survey_phases(d, order, k, [(len(CEX_SLOTS), 'cex', d.survey_year['cex']),
+                                                     (len(CPS_SLOTS), 'cps', d.survey_year['cps']),
+                                                     (len(SIPP_SLOTS), 'sipp', d.survey_year['sipp'])])
+                assert k == order.shape[1]
+        d.finish()
+        if puf_only:
+            d.values[:, NC + _on(UNDRAWN_PUF_ONLY, device)] = -1
+        elif scf_only:
+            d.values[:, NC + _on(UNDRAWN_SCF_ONLY, device)] = -1
+        parts.append((d.values.cpu(), d.own_chance.cpu(), d.forced.cpu()))
 
     # 5. Put the chunks together as a table, with each record's SCF wave and the tax year of each survey phase.
     table = to_table(torch.cat([p[0] for p in parts]))
     oc, fc = torch.cat([p[1] for p in parts]).numpy(), torch.cat([p[2] for p in parts]).numpy()
+    cols_extra = {}
     for i, v in enumerate(RULED):
-        table[f'_own_{v}'], table[f'_forced_{v}'] = oc[:, i], fc[:, i]
-    table['scf_wave'] = np.array([w for w, _, _ in SCF_WAVES])[wave_k]
-    table['scf_year'] = np.array([y for _, y, _ in SCF_WAVES])[wave_k]
+        cols_extra[f'_own_{v}'], cols_extra[f'_forced_{v}'] = oc[:, i], fc[:, i]
+    cols_extra['scf_wave'] = np.array([w for w, _, _ in SCF_WAVES])[wave_k]
+    cols_extra['scf_year'] = np.array([y for _, y, _ in SCF_WAVES])[wave_k]
     for src, k in svy_k.items():
-        table[f'{src}_year'] = np.array([y for y, _ in SURVEY_YEARS[src]])[k]
-    return table, rule_counts
+        cols_extra[f'{src}_year'] = np.array([y for y, _ in SURVEY_YEARS[src]])[k]
+    return pd.concat([table, pd.DataFrame(cols_extra)], axis=1), rule_counts
 
 
 def to_table(values):
     """The drawn values as a data frame: source, year, one column per slot (bands for amounts), and weight 1."""
     v = values.numpy()
-    out = pd.DataFrame({'source': [M.SOURCES[i] for i in v[:, 0]], 'year': [M.YEARS[i] for i in v[:, 1]]})
+    src_arr = np.asarray(M.SOURCES, dtype=object)
+    yr_arr = np.asarray(M.YEARS)
+    cols = {'source': src_arr[v[:, 0]], 'year': yr_arr[v[:, 1]]}
     for j, var in enumerate(P):
-        out[M.column(var)] = v[:, NC + j]
-    out['weight'] = 1.0
-    return out
+        cols[M.column(var)] = v[:, NC + j]
+    cols['weight'] = np.ones(len(v), dtype=float)
+    return pd.DataFrame(cols)
 
 
 # ---- The filer batch, with each record's AGI group set in advance ----
@@ -912,7 +1067,7 @@ def label_counts(n, records):
     return base
 
 
-def label_part(model, mod, k, n_models, fac, group_records=None, seed=None):
+def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cache=None, scf_only=False, puf_only=False):
     """Network k's share of the filer batch (one of n_models shares). Its share of label_records is split across the
     12 AGI groups in proportion to the PUF's records in each group. Each record's group is set in advance and
     everything else is drawn given it. A record's weight is its group's PUF-year returns divided by the records drawn
@@ -930,7 +1085,8 @@ def label_part(model, mod, k, n_models, fac, group_records=None, seed=None):
         n_k = int(n_g.sum())
     g_of = np.repeat(np.arange(len(rec)), n_g)
     seed = int(G['label_seed']) + mod['seed_shift'] if seed is None else int(seed)
-    part, counts = generate(model, n_k, seed, preset={LABEL: torch.tensor(g_of)}, factors=fac)
+    part, counts = generate(model, n_k, seed, preset={LABEL: torch.tensor(g_of)}, factors=fac,
+                            cache=cache, cache_key=(mod['run'], 'label', seed), scf_only=scf_only, puf_only=puf_only)
     g = part[LABEL].to_numpy()
     assert (g == g_of).all()
     part['weight'] = ret[g] / n_g[g]
@@ -1064,7 +1220,7 @@ def drawn_from_probs(o, column, probs, salt):
     return x, miss
 
 
-def real_puf_part(model, mod, k, n_models, fac):
+def real_puf_part(model, mod, k, n_models, fac, cache=None, scf_only=False):
     """Network k's copy of the real PUF (one of n_models copies). Each ordinary record has every PUF slot preset; the
     four aggregate records have their amounts preset, and their filing status, dependents and adult age range are
     drawn. Every survey item is then drawn given the record. Each record's weight is its PUF weight divided by
@@ -1082,7 +1238,8 @@ def real_puf_part(model, mod, k, n_models, fac):
     preset['age_range'], preset['earn_split'] = torch.as_tensor(rng), torch.as_tensor(es)
     common.say(f"{mod['run']}: real PUF copy {k + 1}: earnings split code drawn from its probabilities on "
                f"{int(es_miss.sum()):,} joint returns with no demographics (codes {np.bincount(es[es_miss], minlength=len(M.ES_PROBS)).tolist()})")
-    part, counts = generate(model, len(o), seed, preset=preset, factors=fac, totals_preset=True)
+    part, counts = generate(model, len(o), seed, preset=preset, factors=fac, totals_preset=True,
+                            cache=cache, cache_key=(mod['run'], 'real_ord', seed), scf_only=scf_only)
     for v in slots:
         c = M.column(v)
         # A gated share that is -1 in the preset was drawn; every other preset value must be unchanged.
@@ -1101,7 +1258,8 @@ def real_puf_part(model, mod, k, n_models, fac):
     drawn_a = set(TYPE_SLOTS) | set(STATUS_SLOTS) | set(LATE_SLOTS)
     pre_a = {v: torch.as_tensor(a[M.column(v)].to_numpy().astype(np.int64)) for v in slots if v not in drawn_a}
     part_a, counts_a = generate(model, len(a), seed + 7, preset=pre_a, factors=fac, totals_preset=True,
-                                adult_only=True)
+                                adult_only=True, cache=cache, cache_key=(mod['run'], 'real_agg', seed + 7),
+                                scf_only=scf_only)
     part_a['age_range_drawn'] = 1
     part_a['puf_aggregate'] = 1
     counts = {r: counts[r] + counts_a[r] for r in counts}
@@ -1154,9 +1312,15 @@ def nonfiler_records():
     return n
 
 
+_MODELS_CACHE = {}
+
+
 def load_models(device):
     """The pooled networks: for each, its run, the network, its training seed and the shift added to its generation
-    seeds."""
+    seeds. Cached per (output folder, device) so top_hidden and top_billionaires load them once."""
+    key = (common.OUT, str(device))
+    if key in _MODELS_CACHE:
+        return _MODELS_CACHE[key]
     assert len({e['run'] for e in MODELS}) == len(MODELS) and len({e['seed_shift'] for e in MODELS}) == len(MODELS), \
         'each pooled model is a different run with its own seed shift'
     out = []
@@ -1166,6 +1330,7 @@ def load_models(device):
         out.append({'run': e['run'], 'seed': seed, 'seed_shift': int(e['seed_shift']),
                     'network': M.load_model(device, os.path.join(folder, 'model.pt'))})
         common.say(f"model {e['run']} (training seed {seed}), generation seeds shifted by {e['seed_shift']}")
+    _MODELS_CACHE[key] = out
     return out
 
 
@@ -1174,7 +1339,7 @@ def equal_shares(n, k):
     return [n // k + (i < n % k) for i in range(k)]
 
 
-def nonfiler_part(model, mod, fac, n_nf_k, n_nf, n_models, nf_years):
+def nonfiler_part(model, mod, fac, n_nf_k, n_nf, n_models, nf_years, cache=None, scf_only=False):
     """One network's share of the non-filer batch: n_nf_k records under the CPS label, filing flag 0, split across the
     CPS years of nf_years in their shares, with a seed for each CPS year. Each network carries an equal share of the
     batch's n_nf records. Returns the records and the rule counts."""
@@ -1183,7 +1348,7 @@ def nonfiler_part(model, mod, fac, n_nf_k, n_nf, n_models, nf_years):
     sizes[-1] = n_nf_k - sum(sizes[:-1])
     for j, ((ny, _), size) in enumerate(zip(nf_years, sizes)):
         part_nf, c = generate(model, size, G['nonfiler_seed'] + mod['seed_shift'] + 100 * j, factors=fac, label='cps',
-                              year=ny, filer=0)
+                              year=ny, filer=0, cache=cache, cache_key=(mod['run'], 'nf', j, ny), scf_only=scf_only)
         if len(nf_years) > 1:
             common.say(f"  non-filers drawn at CPS {ny}: {size:,} records")
         nf_parts.append(part_nf)
@@ -1205,7 +1370,7 @@ def assign_record_ids(s, k):
         assert s['record_id'].is_unique and (s.loc[~r, 'record_id'] < REAL_ID).all()
 
 
-def build_stack(models, factors):
+def build_stack(models, factors, cache=None, scf_only=False):
     """Draws the filer batch and the non-filer batch, each in equal shares from every network, and stacks them.
     factors holds each network's offset factors, by run. Returns the stack and the label check for each network and
     AGI group. Also logs how many records each consistency rule applied to."""
@@ -1218,25 +1383,26 @@ def build_stack(models, factors):
         # 1. The filers: every real 2015 PUF record with its survey items drawn (real_puf), or records drawn with
         #    their AGI group set in advance. Each network carries an equal share of the filers' weight.
         if REAL_PUF:
-            part, check, counts = real_puf_part(model, mod, k, len(models), fac)
+            part, check, counts = real_puf_part(model, mod, k, len(models), fac, cache=cache, scf_only=scf_only)
         else:
-            part, check, counts = label_part(model, mod, k, len(models), fac)
+            part, check, counts = label_part(model, mod, k, len(models), fac, cache=cache, scf_only=scf_only)
         part['weight'] *= LABEL_RECORDS / len(models) / part['weight'].sum()
         part['stratifier'] = 'label'
         checks.append(check)
         rule_counts = {r: rule_counts[r] + counts[r] for r in rule_counts}
         common.say(f"{mod['run']}: filers done")
         # 2. The non-filers.
-        nf, counts = nonfiler_part(model, mod, fac, n_nf_k, n_nf, len(models), nf_years)
+        nf, counts = nonfiler_part(model, mod, fac, n_nf_k, n_nf, len(models), nf_years,
+                                   cache=cache, scf_only=scf_only)
         rule_counts = {r: rule_counts[r] + counts[r] for r in rule_counts}
         common.say(f"{mod['run']}: nonfiler done")
         if REAL_PUF:
             nf['puf_recid'], nf['puf_copy'], nf['puf_aggregate'], nf['age_range_drawn'] = -1, -1, 0, 0
-        # 3. Stack the two batches, give each record an id, and store its picks.
+        # 3. Stack the two batches, give each record an id, and store its picks (needed only on the final run).
         s = pd.concat([part, nf], ignore_index=True)
         s['model'] = mod['seed']
         assign_record_ids(s, k)
-        stacks.append(store_picks(s, k))
+        stacks.append(s if scf_only else store_picks(s, k))
     stack = pd.concat(stacks, ignore_index=True)
     # 4. Check that each network carries its equal share of each batch's weight, and log the shares of the SCF waves
     #    and the survey years against the shares set in the year's configuration.
@@ -1310,13 +1476,13 @@ def main():
     common.say('SCF waves of the balance sheet: ' + ', '.join(f'{w} wave (income year {y}) {100 * s:.2f}%'
                                                               for w, y, s in SCF_WAVES))
 
-    # 2. Draw the whole stack offset_generations times. The first run uses no offset factors. After each run but the
-    #    last, each network's factors are recomputed from its own records and used in the next run. The last run's
-    #    stack and label check are kept.
-    factors, report = {m['run']: {} for m in models}, []
+    # 2. Draw the stack offset_generations times. Run 1 draws every phase and saves each chunk's pre-SCF state; later
+    #    runs restore that state to redraw only SCF (and CEX, CPS and SIPP on the final run). The first run uses no
+    #    offset factors; after each run but the last, each network's factors are recomputed from its own records.
     runs = int(C['offset_generations'])
+    factors, report, cache = {m['run']: {} for m in models}, [], ({} if runs > 1 else None)
     for run in range(1, runs + 1):
-        stack, check = build_stack(models, factors)
+        stack, check = build_stack(models, factors, cache=cache, scf_only=(1 < run < runs))
         check.insert(0, 'run', run)
         check.to_csv(os.path.join(common.GEN, 'label_check.csv'), index=False)
         nxt = {}
