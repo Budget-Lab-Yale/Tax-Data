@@ -118,9 +118,15 @@ YEAR_SURVEYS = {'cex': set(META['cex_amounts']), 'cps': set(META['cps_amounts'])
 SURVEY_OF = {v: src for src, vs in YEAR_SURVEYS.items() for v in vs}   # amount: the survey whose year picks its map
 
 
+_MAPS_CACHE = {}
+
+
 def load_maps(year):
     """A year's dollar maps, {variable: map rows}, with each SCF wave's maps under WAVE_MAPS and each survey year's
-    under YEAR_MAPS."""
+    under YEAR_MAPS. Cached per (maps folder, year) so top_hidden and top_billionaires load them once."""
+    key = (common.MAPS, int(year))
+    if key in _MAPS_CACHE:
+        return _MAPS_CACHE[key]
     split = lambda m: {v: g for v, g in m.groupby('variable')}
     maps = {}
     for source in ['puf', 'cex', 'cps', 'sipp']:
@@ -135,6 +141,7 @@ def load_maps(year):
             years.setdefault(src, {})[y] = split(pd.read_parquet(f))
     if years:
         maps[YEAR_MAPS] = years
+    _MAPS_CACHE[key] = maps
     return maps
 
 
@@ -151,13 +158,21 @@ def draw_one(bands, vmap, rng, u=None):
     """Dollars for the bands from the map rows vmap. Each record takes the value of one real record in its band,
     picked with chance proportional to weight by the record's number u (between 0 and 1). With u None, the numbers
     are drawn from rng."""
-    u = rng.random(len(bands)) if u is None else np.asarray(u, float)
-    values = np.full(len(bands), np.nan)
+    bands = np.asarray(bands)
+    n = len(bands)
+    u = rng.random(n) if u is None else np.asarray(u, float)
+    values = np.full(n, np.nan)
+    if n == 0:
+        return values
     by = by_band(vmap)
-    for band in np.unique(bands):
+    order = np.argsort(bands, kind='mergesort')
+    sb = bands[order]
+    cuts = np.flatnonzero(np.r_[True, sb[1:] != sb[:-1], True])
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        band = sb[a]
         if band in by:
             cum, vals = by[band]
-            idx = np.flatnonzero(bands == band)
+            idx = order[a:b]
             pick = np.minimum(np.searchsorted(cum, u[idx] * cum[-1], side='right'), len(cum) - 1)
             values[idx] = vals[pick]
     assert not (np.isnan(values) & (bands >= 0)).any(), 'records in bands the map lacks'

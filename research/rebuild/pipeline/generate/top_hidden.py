@@ -212,19 +212,21 @@ def folder():
 
 def draw_candidates(models, factors):
     """The candidate records: each network's share of the number set for each AGI group (candidate_records), drawn
-    as generation draws filers but with a seed of their own. A record's weight is its group's 2015 PUF returns
-    divided by the records drawn in the group, divided by the number of networks."""
+    with only the PUF items, totals, late slots and exact ages (puf_only=True) under a seed of their own; survey phases
+    are completed later on the kept donors. A record's weight is its group's 2015 PUF returns divided by the records
+    drawn in the group, divided by the number of networks."""
     from generate import generate as G
     alloc = np.asarray(S['candidate_records'], int)
     parts = []
     for k, mod in enumerate(models):
         n_k = np.array([G.equal_shares(int(a), len(models))[k] for a in alloc])
         part, _, _ = G.label_part(mod['network'], mod, k, len(models), factors[mod['run']], group_records=n_k,
-                                  seed=int(S['candidate_seed']) + mod['seed_shift'])
+                                  seed=int(S['candidate_seed']) + mod['seed_shift'], puf_only=True)
         part['weight'] = part['weight'] / len(models)
         part['stratifier'] = 'label'
         part['model'] = mod['seed']
         part['record_id'] = k * G.ID_BLOCK + np.arange(len(part))
+        part['surveys_drawn'] = 0
         parts.append(G.store_picks(part, k, stream=4343))   # the candidates' picks come from a stream of their own
         common.say(f"{mod['run']}: {len(part):,} candidates")
     return pd.concat(parts, ignore_index=True)
@@ -543,13 +545,14 @@ def scale_all(base, w, grp, nets, book, hold=False):
     raw_ss = nets['ss_taxable'].to_numpy(float)
     out[v] = base[v].to_numpy(float)
     ss = puf_totals(out)['ss_taxable'].to_numpy(float)
+    if hold:
+        # The bounds on the residual depend only on the other items and filing status, which the loop never changes.
+        without = D.agi(puf_totals(out.assign(other_agi_remainder=0.0), ss_taxable=np.zeros(len(out))))
+        lo = agi_without_ss_at(np.array([AGI_RANGE[g][0] for g in grp]), out) - without
+        hi = agi_without_ss_at(np.array([AGI_RANGE[g][1] for g in grp]), out) - without
     for k in range(SS_ROUNDS):
         T = nets[v].to_numpy(float) + short + (raw_ss - by_group(ss))
         if hold:
-            # The bounds on the residual that keep each record's AGI, with taxable Social Security, inside its group.
-            without = D.agi(puf_totals(out.assign(other_agi_remainder=0.0), ss_taxable=np.zeros(len(out))))
-            lo = agi_without_ss_at(np.array([AGI_RANGE[g][0] for g in grp]), out) - without
-            hi = agi_without_ss_at(np.array([AGI_RANGE[g][1] for g in grp]), out) - without
             y, notes = scale_bounded(base[v].to_numpy(float), w, grp, T, lo, hi)
             out[v] = y
             row = {'part': v, 'notes': ['held so each record\'s AGI stays in its group', note] + notes}
@@ -683,6 +686,53 @@ def redraw_wealth(rows, models, by_seed, maps):
     return new, dol, np.where(ok, kept, -1), tried, kept
 
 
+def complete_surveys(donors, models, by_seed):
+    """Draw SCF, CEX, CPS and SIPP slots for the kept donors whose candidates were drawn with puf_only=True."""
+    import torch
+    from generate import generate as G
+    from pretrain import model as M
+    P, NC = M.PREDICTED, len(M.CONTEXT)
+    svy_slots = G.SCF_SLOTS + G.CEX_SLOTS + G.CPS_SLOTS + G.SIPP_SLOTS
+    if 'surveys_drawn' not in donors or (donors['surveys_drawn'].to_numpy() == 1).all():
+        return donors.drop(columns=['surveys_drawn'], errors='ignore')
+    todo = donors['surveys_drawn'].to_numpy() == 0
+    out = donors.drop(columns=['surveys_drawn']).copy()
+    device = next(models[0]['network'].parameters()).device
+    model_of = out['model'].to_numpy()
+    coded_all = np.column_stack([out[M.column(v)].to_numpy().astype(np.int64) for v in P])
+    lbl_all = out['source'].map(M.SOURCES.index).to_numpy()
+    yr_all = out['year'].map(M.YEARS.index).to_numpy()
+    scf_all = out['scf_year'].map(M.YEARS.index).to_numpy()
+    svy_yr_all = {src: out[f'{src}_year'].map(M.YEARS.index).to_numpy() for src in G.SURVEY_YEARS}
+    with torch.no_grad():
+        for mod in models:
+            m = np.flatnonzero(todo & (model_of == mod['seed']))
+            if not len(m):
+                continue
+            seed = int(S['candidate_seed']) + mod['seed_shift'] + 1000
+            cpu_gen = torch.Generator().manual_seed(seed)
+            gpu_gen = torch.Generator(device=device).manual_seed(seed)
+            order = G.survey_order(len(m), cpu_gen).to(device)
+            syear = {src: torch.as_tensor(svy_yr_all[src][m], dtype=torch.long) for src in G.SURVEY_YEARS}
+            d = G.chunk_from_table(mod['network'], by_seed[mod['seed']], coded_all[m], lbl_all[m], yr_all[m],
+                                   scf_all[m], order, gpu_gen, device, survey_year=syear, reset_unasked_shares=True)
+            G.draw_survey_phases(d, order, 0, [(len(G.SCF_SLOTS), 'scf', d.scf_year),
+                                               (len(G.CEX_SLOTS), 'cex', d.survey_year['cex']),
+                                               (len(G.CPS_SLOTS), 'cps', d.survey_year['cps']),
+                                               (len(G.SIPP_SLOTS), 'sipp', d.survey_year['sipp'])])
+            d.finish()
+            vals = d.values.cpu().numpy()
+            for v in svy_slots:
+                c = M.column(v)
+                out.iloc[m, out.columns.get_loc(c)] = vals[:, NC + P.index(v)].astype(out[c].dtype)
+    dep = out['age_range'].isin(common.DEPENDENT_RANGES).to_numpy()
+    sex = out[M.column('sex_primary')].to_numpy()
+    assert (sex[~dep] >= 1).all() and (sex[dep] == 0).all(), \
+        'part A donors: unexpected sex_primary after completing surveys'
+    common.say(f'part A donors: completed survey phases on {int(todo.sum()):,} kept donors')
+    return out
+
+
 # ---- The build ----
 
 def build():
@@ -760,8 +810,9 @@ def build():
                **{f'weight of each record, {GROUPS[g]}': n_ret[g] / (grp == g).sum() for g in range(N_G)}}
               ).to_csv(f'{out}/check_selection.csv', header=['value'])
 
-    # 7-8. Draw the balance sheets again and carry the returns to the target year.
-    rows = target_year_rows(h15, cand.iloc[donor].reset_index(drop=True), models, by_seed, out)
+    # 7-8. Complete survey phases on the kept donors, draw balance sheets again, and carry to the target year.
+    donors = complete_surveys(cand.iloc[donor].reset_index(drop=True), models, by_seed)
+    rows = target_year_rows(h15, donors, models, by_seed, out)
     return rows
 
 

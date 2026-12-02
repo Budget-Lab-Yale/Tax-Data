@@ -563,40 +563,40 @@ def kept_picks(rids, kept, salt):
             for i, v in enumerate(D.META['scf_amounts'])}
 
 
-def redraw_chunk(network, factors, coded, label_idx, year_idx, scf_year_idx, rids, tries, seed, device):
+def redraw_chunk(network, factors, coded, label_idx, year_idx, scf_year_idx, rids, tries, seed, device,
+                 model_seed=0, wave_idx=0):
     """A generation chunk (generate.Chunk) holding `tries` copies of each record, ready to draw the SCF-only slots
     again. Every slot but the survey-only and reported slots is filled in from coded. The exact ages, which
     generation draws before the SCF phase, are kept. Each record's tries get a slot order and a random generator
-    seeded by (seed, its id). A record's tries therefore come out the same whichever other records are redrawn."""
+    seeded by (seed, model_seed, its id, wave_idx). A record's tries therefore come out the same whichever other
+    records are redrawn."""
     import torch
     from generate import generate as G
-    from pretrain import model as M
-    P, NC = M.PREDICTED, len(M.CONTEXT)
-    n = len(rids) * tries
     orders, records = [], []
     for r, rid in enumerate(rids):
-        gen_seed = int(np.random.default_rng([int(seed), int(rid)]).integers(2 ** 62))
+        gen_seed = int(np.random.default_rng([int(seed), int(model_seed), int(rid), int(wave_idx)]).integers(2 ** 62))
         orders.append(G.scf_order(tries, torch.Generator().manual_seed(gen_seed)))
         records.append((torch.arange(r * tries, (r + 1) * tries, device=device),
                         torch.Generator(device=device).manual_seed(gen_seed + 1)))
     order = torch.cat(orders)
-    rep = lambda x: torch.as_tensor(np.repeat(np.asarray(x, dtype=np.int64), tries))
-    v = torch.full((n, len(M.SLOTS)), -1, dtype=torch.long)
-    v[:, 0], v[:, 1] = rep(label_idx), rep(year_idx)
-    v[:, NC:] = torch.as_tensor(np.repeat(np.asarray(coded, dtype=np.int64), tries, axis=0))
-    v = v.to(device)
-    syear = {src: torch.zeros(n, dtype=torch.long) for src in G.SURVEY_YEARS}   # not used by the SCF phase
-    d = G.Chunk(network, n, order.to(device), {}, 0, factors, None, rep(scf_year_idx), syear)
-    d.records = records
-    d.values = v.clone()
-    d.filled = torch.ones(n, len(P), dtype=torch.bool, device=device)
-    for j in G.SURVEY_ONLY.tolist() + G.REP_SLOTS.tolist():
-        d.filled[:, j] = False                      # hidden until drawn; the reported slots are never drawn
-    d.after_totals()                                # the rules each record triggers; every survey slot present
-    for a in G.AGE_SLOTS:
-        d.values[:, NC + P.index(a)] = v[:, NC + P.index(a)]
-        d.filled[:, P.index(a)] = True
+    rep = lambda x: np.repeat(np.asarray(x, dtype=np.int64), tries)
+    d = G.chunk_from_table(network, factors, np.repeat(np.asarray(coded, dtype=np.int64), tries, axis=0),
+                           rep(label_idx), rep(year_idx), rep(scf_year_idx), order, None, device, records=records)
     return d, order
+
+
+def _wave_sizes(tries):
+    """Split tries into small early-stopping waves (2, 4, then the rest) so records that pass early skip later tries."""
+    if tries <= 2:
+        return [tries]
+    out, left = [], tries
+    for w in (2, 4):
+        if left > w:
+            out.append(w)
+            left -= w
+    if left > 0:
+        out.append(left)
+    return out
 
 
 def rows_by_slot(slot_at, step, device):
@@ -616,55 +616,87 @@ def rows_by_slot(slot_at, step, device):
 
 
 def redraw_records(network, factors, coded, label_idx, year_idx, scf_year_idx, waves, rids, maps, ceiling, tries, seed,
-                   salt, device):
+                   salt, device, model_seed=0):
     """Draws the SCF-only slots of many records again, under the SCF label at each record's wave and given everything
-    else on the record, as generation draws them. Each record gets `tries` tries. coded holds the records' slot values
-    in the stack's coding; label_idx, year_idx and scf_year_idx give each record's label, year and SCF income year as
-    indices. Try t's dollars use picks keyed by the record's id and salt + 100 t. The first try below the ceiling is
-    kept, otherwise the lowest. Returns, per record, the kept try's SCF slots and dollars, every try's net worth
-    [records, tries], the try kept, and whether any try was below the ceiling."""
+    else on the record, as generation draws them. Each record gets up to `tries` tries in waves (2, 4, then the rest),
+    stopping as soon as a wave has a try below the ceiling. Every record's wave tries are seeded by its own id and
+    wave index, so its redraw does not depend on which other records are redrawn. Returns, per record, the kept try's
+    SCF slots and dollars, every drawn try's net worth [records, tries] (NaN where not drawn), the try kept, and
+    whether any try was below the ceiling."""
     import torch
     from generate import generate as G
     from pretrain import model as M
     P, NC = M.PREDICTED, len(M.CONTEXT)
     R = len(rids)
-    # 1. Set up the tries and draw the SCF slots one step at a time.
-    d, order = redraw_chunk(network, factors, coded, label_idx, year_idx, scf_year_idx, rids, tries, seed, device)
-    slot_at = order.numpy().reshape(R, tries, -1)   # [record, try, step]
-    with torch.no_grad():
-        for step in range(order.shape[1]):
-            d.survey_step(d.order[:, step], 'scf', d.scf_year, rows_by_slot(slot_at, step, device))
-    # 2. Turn every try's bands into dollars and keep, for each record, the first try below the ceiling (otherwise the
-    #    lowest).
-    vals = d.values.cpu().numpy()
-    got = pd.DataFrame({M.column(x): vals[:, NC + P.index(x)] for x in G.SCF_SLOTS})
-    got['record_id'], got['scf_wave'] = np.repeat(np.asarray(rids), tries), np.repeat(np.asarray(waves), tries)
-    dd = balance_sheet_dollars(got, maps, int(salt) + 100 * np.tile(np.arange(tries), R))
-    nw = dd['net_worth'].to_numpy(float).reshape(R, tries)
-    below = nw < ceiling
-    ok = below.any(1)
-    kept = np.where(ok, below.argmax(1), nw.argmin(1))
-    at = np.arange(R) * tries + kept
-    return (got.drop(columns=['record_id', 'scf_wave']).iloc[at].reset_index(drop=True),
-            dd.iloc[at].reset_index(drop=True), nw, kept, ok)
+    rids = np.asarray(rids, dtype=np.int64)
+    waves_arr = np.asarray(waves)
+    nw = np.full((R, tries), np.nan)
+    ok = np.zeros(R, bool)
+    kept = np.zeros(R, int)
+    best_nw = np.full(R, np.inf)
+    best_wave = np.full(R, -1, int)
+    best_at = np.zeros(R, int)
+    wave_res = []
+
+    t_offset = 0
+    for wi, w_tries in enumerate(_wave_sizes(tries)):
+        rem = np.flatnonzero(~ok)
+        if not len(rem):
+            break
+        m = len(rem)
+        d, order = redraw_chunk(network, factors, coded[rem], label_idx[rem], year_idx[rem], scf_year_idx[rem],
+                                rids[rem], w_tries, seed, device, model_seed=model_seed, wave_idx=wi)
+        slot_at = order.numpy().reshape(m, w_tries, -1)
+        with torch.no_grad():
+            for step in range(order.shape[1]):
+                d.survey_step(d.order[:, step], 'scf', d.scf_year, rows_by_slot(slot_at, step, device))
+        vals = d.values.cpu().numpy()
+        got = pd.DataFrame({M.column(x): vals[:, NC + P.index(x)] for x in G.SCF_SLOTS})
+        got['record_id'], got['scf_wave'] = np.repeat(rids[rem], w_tries), np.repeat(waves_arr[rem], w_tries)
+        t_idx = t_offset + np.tile(np.arange(w_tries), m)
+        dd = balance_sheet_dollars(got, maps, int(salt) + 100 * t_idx)
+        nw_w = dd['net_worth'].to_numpy(float).reshape(m, w_tries)
+        nw[rem, t_offset:t_offset + w_tries] = nw_w
+        wave_res.append((got.drop(columns=['record_id', 'scf_wave']), dd))
+        below = nw_w < ceiling
+        hit = below.any(1)
+        local_t = np.where(hit, below.argmax(1), nw_w.argmin(1))
+        chosen_nw = nw_w[np.arange(m), local_t]
+        take = hit | (chosen_nw < best_nw[rem])
+        upd = rem[take]
+        ok[upd] = hit[take]
+        kept[upd] = t_offset + local_t[take]
+        best_nw[upd] = chosen_nw[take]
+        best_wave[upd] = wi
+        best_at[upd] = np.flatnonzero(take) * w_tries + local_t[take]
+        t_offset += w_tries
+
+    got_parts, dd_parts = [], []
+    for wi, (got_clean, dd_w) in enumerate(wave_res):
+        sel = np.flatnonzero(best_wave == wi)
+        if len(sel):
+            got_parts.append(got_clean.iloc[best_at[sel]].set_index(sel))
+            dd_parts.append(dd_w.iloc[best_at[sel]].set_index(sel))
+    return (pd.concat(got_parts).sort_index().reset_index(drop=True),
+            pd.concat(dd_parts).sort_index().reset_index(drop=True), nw, kept, ok)
 
 
 def redraw_many(models, factors, r, coded, label_idx, year_idx, maps, ceiling, tries, seed, salt, device):
     """redraw_records on the records r (columns record_id, scf_wave, scf_year, model), each by the network that drew
     it. factors holds each network's offset factors, by training seed. Returns the kept tries' SCF slots and dollars
-    (in r's order), every try's net worth [records, tries], the try kept, and whether any try was below the
+    (in r's order), every drawn try's net worth [records, tries], the try kept, and whether any try was below the
     ceiling."""
     from pretrain import model as M
     rids, waves, model_of = r['record_id'].to_numpy().astype(np.int64), r['scf_wave'].to_numpy(), r['model'].to_numpy()
     scf_year_idx = r['scf_year'].map(M.YEARS.index).to_numpy()
-    nw, kept, ok, bands, dol = np.zeros((len(r), tries)), np.zeros(len(r), int), np.zeros(len(r), bool), [], []
+    nw, kept, ok, bands, dol = np.full((len(r), tries), np.nan), np.zeros(len(r), int), np.zeros(len(r), bool), [], []
     for mod in models:
         m = np.flatnonzero(model_of == mod['seed'])
         if not len(m):
             continue
         got, dd, nw[m], kept[m], ok[m] = redraw_records(
             mod['network'], factors[mod['seed']], coded[m], label_idx[m], year_idx[m], scf_year_idx[m], waves[m], rids[m],
-            maps, ceiling, tries, seed, salt, device)
+            maps, ceiling, tries, seed, salt, device, model_seed=mod['seed'])
         bands.append(got.set_index(m))
         dol.append(dd.set_index(m))
     return pd.concat(bands).sort_index(), pd.concat(dol).sort_index(), nw, kept, ok
@@ -729,12 +761,15 @@ def redraw_balance_sheets(df, raw, year, ceiling, notes):
         if c in out:
             out[c] = out[c].astype(np.float64)      # the picks are kept in full precision
             out.iloc[todo, out.columns.get_loc(c)] = u
-    tab = pd.DataFrame({'record_id': rids, 'net worth before': nw[todo], 'tries below the ceiling': (nw_tries < ceiling).sum(1),
+    tries_drawn = np.isfinite(nw_tries).sum(1)
+    drawn_tries = int(tries_drawn.sum())
+    tab = pd.DataFrame({'record_id': rids, 'net worth before': nw[todo], 'tries drawn': tries_drawn,
+                        'drawn tries below the ceiling': (nw_tries < ceiling).sum(1),
                         'try kept': kept + 1, 'net worth after': after, 'fallback': ~ok})
     out['wealth_redraw_fallback'] = 0
     out.loc[out['record_id'].isin(tab.loc[tab.fallback, 'record_id']), 'wealth_redraw_fallback'] = 1
     out['wealth_redrawn'] = out['record_id'].isin(tab['record_id']).astype(int)
-    notes.append(f'redraw: {len(tab)} generated records at or above ${ceiling / 1e9:g} billion, {tries} tries each '
+    notes.append(f'redraw: {len(tab)} generated records at or above ${ceiling / 1e9:g} billion, up to {tries} tries each '
                  f'({fnote}); {int((~tab.fallback).sum())} kept a try below it, {int(tab.fallback.sum())} fell back to their '
-                 f'lowest try; {tab["tries below the ceiling"].sum() / (tries * len(tab)):.1%} of all tries were below it')
+                 f'lowest try; {tab["drawn tries below the ceiling"].sum() / max(drawn_tries, 1):.1%} of {drawn_tries:,} drawn tries were below it')
     return out, tab

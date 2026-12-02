@@ -466,7 +466,9 @@ class SlotTransformer(nn.Module):
         knows which rows have which slot."""
         out = h.new_full((len(j), MAX_CHOICES), -math.inf)
         if groups is None:
-            groups = [(jj, (j == jj).nonzero().squeeze(1)) for jj in torch.unique(j).tolist()]
+            order = j.argsort(stable=True)
+            counts = torch.bincount(j, minlength=len(PREDICTED)).tolist()
+            groups = [(jj, sel) for jj, sel in enumerate(torch.split(order, counts)) if counts[jj]]
         for jj, sel in groups:
             head = self.heads[jj]
             out[sel, :head.out_features] = head(h[sel])
