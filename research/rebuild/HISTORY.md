@@ -1320,3 +1320,50 @@ approved the plan 30 November; not merged).** One commit per change; the round's
   (John: "our algorithm should not be reward hacking to meet these trivial little counts for unimportant items").
   The matching had stopped the three-network 2019 file: one donor held both medical expenses and farm rent, and 23
   farm-rent holders were set to weight zero (`explore/2026-11-30/next_round/DRAW3_FAILURE.md`).
+
+**1-2 December: pipeline speedups and cleanup (branch `autoresearch-neon-rebuild`, merged to `rebuild-joint-model`).**
+Five accepted optimization commits across every major stage of the rebuild, each reviewed by Claude Code Opus 5.5 xhigh
+before committing and verified end-to-end against the 1 December `606ac39` baseline (`explore/2026-12-01/autoresearch_neon/results.tsv`):
+- **Pretraining and reporting forms (`559f9a0`):** cached `TOKEN_OF` on device, removed GPU-to-CPU syncs in
+  `gate_shares` and `draw_hidden`, computed only the needed output head (`head_log_probs`), dropped attention padding on
+  complete PUF calls, ran read-only reporting-form encoder passes in bfloat16 with 32-bit output heads (keeping full
+  32-bit precision on `cps_call` and all likelihood optimization), grouped identical records via CPU `np.bincount`
+  before single-parameter L-BFGS form fitting, switched to fused `AdamW`, and removed dead code. Full 80-pass B200
+  validation (seed `20261017`): `133.6 min -> 73.9 min` (`-44.7%`; forms refit `111.4 -> 53.8 min`, `-51.7%`; peak GPU
+  memory `22.49 -> 12.91 GB`, `-42.6%`); pass-80 held-back loss `0.8900 -> 0.8903` (all 5 sources within `0.002`, all
+  14 form log-likelihoods within `0.0013`), bit-exact double-run determinism.
+- **Tax-Simulator export, tilt report, state-weight checks and side files (`b5d93d4`):** multi-threaded PyArrow CSV
+  writer in `output/taxsim_file.py` (`54.6s -> 5.45s`, 10× faster; R `readr` 0/188 type diffs, `data.table` 0/188 value
+  diffs); column-pruned parquet read and fused Sections 4-5 in `output/report_tilt.py` (3.7× faster; also fixed a
+  pre-existing Section 5 bug where total rows wrote dollar sums into `records model k`); row-group streaming in
+  `reweight/state_weights.py --check` (3× faster, `32 MB` vs `768 MB` peak RAM); symlinked read-only `*_units_*.csv.gz`
+  in `run.py:side_files()` (15/15 bit-exact).
+- **Persistent tax-calculator worker and subset filtering (`e96d199`):** standalone persistent worker
+  `reweight/tax_worker.py` (pinned to `taxes.commit`) loading JAX and tax law once per year instead of 15-30 subprocess
+  starts; exact subset filtering for the refund rule (`state_ref > 0`) and Schedule A passes (filers with any Schedule A
+  input > 0); skipped duplicate `F` construction in `tilt.list_targets`; cached static tables and `_start_file`; scoped
+  BLAS/OMP thread pinning. `2019 inputs` `586s -> 302s` (`-48.5%`, `109s` on 16 CPUs), `2025 future` `458s -> 277s`
+  (`-39.5%`), **100% bit-for-bit identical** across all columns on `2017`/`2019` inputs and `2024`/`2025`/`2040` future.
+- **Integrated and national reweighting solvers (`886b01a`):** eliminated the 386 MB global border matrix `B` in
+  `reweight/state_joint.py` (keeping per-group `C_g`), reused the factored Hessian across Newton steps via adaptive
+  conjugate gradients, used exact soft-cap dual values, and switched `reweight/solver.py` to Cholesky (with LU fallback)
+  and incremental line search. *(Dropped a float32 border/Hessian shortcut after Opus flagged it and same-node 2023 A/B
+  testing reproduced a non-downhill failure on step 18.)* Same-node A/B speedups: `2021` `42.2m -> 31.3m` (`-25.8%`),
+  `2022` `42.3m -> 22.9m` (`-46.5%`), `2023` `27.1m -> 19.1m` (`-29.5%`); all 9 past years (`2015-2023`) converged in
+  `78-149` steps (`grad <= 5.1e-9`, `max_rel <= 4.7e-10`).
+- **Generation, Part A and billionaire redraw (`840047b`):** cached pre-SCF chunk state (and random generator state)
+  across `offset_generations` runs in `generate/generate.py` with `Chunk.save_pre_scf`/`restore_pre_scf`, sync-free rule
+  masks, `M.pack`-based `pack_as`, once-per-chunk ordering checks, dict-of-arrays `to_table`, and cached
+  `load_models`/`load_maps`; `argsort+bincount+split` in `model.py:slot_probs` and single-sort `draw_one` in
+  `shared/dollars.py`; `puf_only=True` Part A candidates with explicit `surveys_drawn` marker and `complete_surveys` on
+  kept donors plus hoisted bounds out of `SS_ROUNDS` in `generate/top_hidden.py` (Opus caught a silent zero-placeholder
+  bug in v2 before committing); early-stopping `[2, 4, 14]` waves preserving per-record independence in
+  `generate/top_billionaires.py`. H200 `2019 draw+top` `1,527s -> 964s` (`-36.9%`), `2015 real_puf` `491s -> 404s`
+  (`-17.7%`); `stack.parquet` and `consistency.csv` **100% bit-exact** (`0` differing cols) on 2019, 2016 and 2015
+  `real_puf`; `hidden_2015.parquet` byte-exact with baseline candidates; Part A and billionaire redraws are fresh draws
+  from the same distribution.
+- **Integrated end-to-end validation (all 5 commits combined):** full 2019 downstream chain (`inputs -> chances ->
+  integrated -> finish -> taxsim_file -> check`) converged in 126 steps (`integrated+finish+report_tilt` 8.2m, `taxsim`
+  18s, `check` 15s; `fit.csv` warning `195 -> 184`, stop `91 -> 81`; national totals within `0.0002%-0.30%`), full 2025
+  projection chain (`future` 293s, `taxsim` 53s; weights `5.97e-13`, tax output max abs diff `$9.5e-7`), and H200 branch
+  HEAD check (`0` differing cols on 2019 `stack.parquet`).
