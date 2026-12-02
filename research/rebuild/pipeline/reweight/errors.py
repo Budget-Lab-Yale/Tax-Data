@@ -66,6 +66,11 @@ def _cv_table():
     return pd.read_csv(f'{CV_DIR}/soi_cv.csv', keep_default_na=False, na_values=[''], low_memory=False)
 
 
+_SOI_CELL_IDS = set()     # id(c) of cached soi_cells frames (kept alive by lru_cache)
+_BORROW_CACHE = {}        # id(c): precomputed (donors_c, donors_a, donors_ar) for borrow_cv
+
+
+@lru_cache(maxsize=None)
 def soi_cells(year, table='1.4'):
     """The all-returns cells of Table 1.4 (or of the table named, '3.3') in one year, with their CVs, in prep/soi.py's
     terms: lo, hi, variable, statistic (the name soi.py gives the item, or else the mirror's item), value (in dollars
@@ -84,6 +89,7 @@ def soi_cells(year, table='1.4'):
     c['cv_pct'] = c['cv_pct'].mask((c['cv_pct'] > 0) & (c['cv_pct'] < FULL_SAMPLE_CV_BELOW), 0.0)
     c['se'] = c['value'] * c['cv_pct'] / 100
     c['total_row'] = ~np.isfinite(c['lo']) & ~np.isfinite(c['hi'])
+    _SOI_CELL_IDS.add(id(c))
     return c, use
 
 
@@ -113,6 +119,36 @@ def sum_error(cells, parts, lo, hi):
     return np.sqrt(var), total, n, '; '.join(sorted(set(notes)))
 
 
+def _build_borrow_donors(cells, need_amount=True):
+    """Precomputes dense NumPy donor arrays for borrow_cv from a Table 1.4 cells frame."""
+    cv_arr = cells['cv_pct_published'].to_numpy(float) if 'cv_pct_published' in cells else cells['cv_pct'].to_numpy(float)
+    val_arr = cells['value'].to_numpy(float)
+    stat_arr = cells['statistic'].to_numpy()
+    item_arr = cells['item'].to_numpy()
+    row_arr = cells['row_label'].to_numpy()
+    pos = (cv_arr > 0) & (val_arr > 0)
+    mc = pos & (stat_arr == 'count')
+    donors_c = (np.log(val_arr[mc]), cv_arr[mc], val_arr[mc], item_arr[mc], row_arr[mc])
+    if not need_amount:
+        return donors_c, None, None
+    ma = pos & (stat_arr == 'amount')
+    lo_arr, hi_arr = cells['lo'].to_numpy(), cells['hi'].to_numpy()
+    cnt_mask = stat_arr == 'count'
+    cnt_map = dict(zip(zip(lo_arr[cnt_mask], hi_arr[cnt_mask], item_arr[cnt_mask]), val_arr[cnt_mask]))
+    item_a = item_arr[ma]
+    ret_a = np.fromiter(
+        (cnt_map.get((lo_, hi_, it_.replace(' > amount', ' > number of returns')), np.nan)
+         for lo_, hi_, it_ in zip(lo_arr[ma], hi_arr[ma], item_a)),
+        dtype=float, count=int(ma.sum()),
+    )
+    log_va = np.log(val_arr[ma])
+    cv_a, val_a, row_a = cv_arr[ma], val_arr[ma], row_arr[ma]
+    donors_a = (log_va, cv_a, val_a, item_a, row_a)
+    hr = ret_a > 0
+    donors_ar = (log_va[hr], np.log(ret_a[hr]), cv_a[hr], val_a[hr], item_a[hr], row_a[hr])
+    return donors_c, donors_a, donors_ar
+
+
 def borrow_cv(cells, count=None, amount=None, returns=None):
     """The CV that a cell of another SOI table borrows from Table 1.4 of the same year: the median CV of the BORROW_K
     closest Table 1.4 cells. For a count, the closest count cells in log number of returns. For an amount, the closest
@@ -120,25 +156,27 @@ def borrow_cv(cells, count=None, amount=None, returns=None):
     given). Cells with a CV of 0 or no CV are not lent. Returns (CV in percent, a description of the cells used)."""
     # Lending uses the published CVs. The rule that a CV below FULL_SAMPLE_CV_BELOW counts as 0 applies to the standard
     # error of a target that rests on such cells, not to the choice of cells to lend (soi_cells keeps both).
-    if 'cv_pct_published' in cells:
-        cells = cells.assign(cv_pct=cells['cv_pct_published'])
-    d = cells[(cells.cv_pct > 0) & (cells.value > 0)]
-    if count is not None:
-        d = d[d.statistic == 'count']
-        dist = np.abs(np.log(d.value) - np.log(count))
+    cid = id(cells)
+    if cid in _SOI_CELL_IDS:
+        donors = _BORROW_CACHE.get(cid)
+        if donors is None:
+            donors = _build_borrow_donors(cells, need_amount=True)
+            _BORROW_CACHE[cid] = donors
     else:
-        d = d[d.statistic == 'amount'].copy()
-        n = cells[(cells.statistic == 'count')].set_index(['lo', 'hi', 'item'])['value']
-        d['returns'] = [n.get((r.lo, r.hi, r.item.replace(' > amount', ' > number of returns')), np.nan)
-                        for r in d.itertuples()]
-        dist = (np.log(d.value) - np.log(amount)) ** 2
-        if returns is not None:
-            d = d[d.returns > 0]
-            dist = dist[d.index] + (np.log(d.returns) - np.log(returns)) ** 2
-        dist = np.sqrt(dist)
-    near = d.loc[dist.sort_values(kind='stable').index[:BORROW_K]]
-    cv = float(near.cv_pct.median())
-    what = '; '.join(f'{r.item} in {r.row_label} ({r.value:,.0f}, CV {r.cv_pct:.2f}%)' for r in near.itertuples())
+        donors = _build_borrow_donors(cells, need_amount=(count is None))
+    donors_c, donors_a, donors_ar = donors
+    if count is not None:
+        log_v, cv_d, val_d, item_d, row_d = donors_c
+        dist = np.abs(log_v - np.log(count))
+    elif returns is None:
+        log_v, cv_d, val_d, item_d, row_d = donors_a
+        dist = np.sqrt((log_v - np.log(amount)) ** 2)
+    else:
+        log_v, log_r, cv_d, val_d, item_d, row_d = donors_ar
+        dist = np.sqrt((log_v - np.log(amount)) ** 2 + (log_r - np.log(returns)) ** 2)
+    order = np.argsort(dist, kind='stable')[:BORROW_K]
+    cv = float(np.median(cv_d[order])) if len(order) else float('nan')
+    what = '; '.join(f'{item_d[i]} in {row_d[i]} ({val_d[i]:,.0f}, CV {cv_d[i]:.2f}%)' for i in order)
     return cv, what
 
 

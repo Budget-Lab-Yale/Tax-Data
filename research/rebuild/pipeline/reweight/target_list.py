@@ -16,12 +16,14 @@ TARGETS.md, "How a year's targets are written down", describes the format.
 import copy
 import json
 import os
+import re
 import subprocess
 from functools import lru_cache
 
 import numpy as np
 import openpyxl
 import pandas as pd
+import pyarrow.parquet as pq
 import yaml
 
 from shared import common
@@ -451,6 +453,13 @@ def table_17_item(v, st):
     return items[st]
 
 
+@lru_cache(maxsize=None)
+def _table_14a(year):
+    t = pd.read_csv(os.path.join(TG.MIRROR, CAT['sources']['soi 1.4A']['file']), dtype=str, keep_default_na=False)
+    return t[(t['tax_year'] == str(year)) & (t['table'] == '1.4A') & (t['panel'] == 'All returns')
+             & (t['row_label'] == 'All returns, total')]
+
+
 def published_14a(year, cells, v, stats):
     """Target rows from Table 1.4A, sales of capital assets on Schedule D, read from the SOI mirror: the all-AGI total
     of the count and amount items that the variable names under "soi 1.4A" in the catalog. Amounts are published in
@@ -458,9 +467,7 @@ def published_14a(year, cells, v, stats):
     (c,) = cells
     assert c['agi'] is None and not c['parts'], f'Table 1.4A: all-AGI totals only, not {c["label"]}'
     items = variable_def(v).get('soi 1.4A')
-    t = pd.read_csv(os.path.join(TG.MIRROR, CAT['sources']['soi 1.4A']['file']), dtype=str, keep_default_na=False)
-    t = t[(t['tax_year'] == str(year)) & (t['table'] == '1.4A') & (t['panel'] == 'All returns')
-          & (t['row_label'] == 'All returns, total')]
+    t = _table_14a(year)
     out = []
     for st in stats:
         assert items and st in items, f'Table 1.4A: no item for {v} {st} in the catalog'
@@ -521,6 +528,12 @@ def published_17(soi, year, cells, v, stats):
     return out
 
 
+@lru_cache(maxsize=None)
+def _table_25(year):
+    t = pd.read_csv(os.path.join(TG.MIRROR, 'bysize_eitc.csv'), dtype=str, keep_default_na=False)
+    return t[(t.tax_year == str(year)) & (t.row_label == 'Total')]
+
+
 def published_25(year, cells, v, stats):
     """Target rows from SOI Table 2.5: returns with the earned income credit by the number of qualifying children,
     all AGI (the mirror's bysize_eitc.csv, row Total). For each group of children (grouping eitc_children, on
@@ -528,8 +541,7 @@ def published_25(year, cells, v, stats):
     Table 1.4's nearest cells (errors.borrow_cv), as for the other tables' counts and amounts."""
     lab = {'none': 'no qualifying children', 'one': 'one qualifying child', 'two': 'two qualifying children',
            'three or more': 'three or more qualifying children'}
-    t = pd.read_csv(os.path.join(TG.MIRROR, 'bysize_eitc.csv'), dtype=str, keep_default_na=False)
-    t = t[(t.tax_year == str(year)) & (t.row_label == 'Total')]
+    t = _table_25(year)
     assert len(t), f'Table 2.5 {year}: no Total row in bysize_eitc.csv'
     donors, _ = errors.soi_cells(year)
     rows = []
@@ -552,13 +564,18 @@ def published_25(year, cells, v, stats):
     return rows
 
 
+@lru_cache(maxsize=None)
+def _table_21():
+    return pd.read_csv(os.path.join(common.RESOURCES, 'table21_2015_2023.csv'))
+
+
 def published_21(year, cells, v, stats):
     """Target rows from Table 2.1 (itemized deductions) in the itemized-deduction AGI groups, with standard errors
     from the table's CVs by group. A missing CV is borrowed from the nearest year. The residual 'other' category gets
     a judgment error of 10%."""
     (c,) = cells
     assert c['agi'] == 'itemized_agi_groups'
-    data = pd.read_csv(os.path.join(common.RESOURCES, 'table21_2015_2023.csv'))
+    data = _table_21()
     category = v.removeprefix('itemized_')
     # The taxes line is Table 2.1's state and local taxes (limited from 2018), not the total of taxes paid. That total
     # adds other taxes the calculator does not compute (resources/build_table21_state_local.py).
@@ -1071,11 +1088,53 @@ FILE_RANK_LINES = {}   # (variable, population, percentile): the file's dollar l
 
 # ---- Targets of a projection year from outside sources: a growth rate applied to the start file's own level ----
 
-def _start_file(spec, pop_name):
+_UNSET = object()
+_START_FILE_CACHE = {}   # path: (DataFrame of columns loaded so far, full_loaded)
+
+
+def _start_needed_cols(path, pop_name, variable):
+    """The columns of path needed for population(df, pop_name) and record_value(df, variable), or None if the variable
+    has a complex definition requiring the full frame."""
+    if variable is _UNSET:
+        return None
+    cols = {'weight'}
+    rule = CAT['populations'][pop_name]['rule']
+    if rule != 'all':
+        schema = set(pq.ParquetFile(path).schema_arrow.names)
+        cols.update(tok for tok in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', rule) if tok in schema)
+    if net_worth_ceiling(pop_name) is not None:
+        cols.add('net_worth')
+    if variable is not None:
+        d = variable_def(variable)
+        if 'record' in d:
+            cols.add(d['record'])
+        elif 'parts' in d:
+            cols.update(d['parts'])
+        else:
+            return None
+    return sorted(cols)
+
+
+def _start_file(spec, pop_name, variable=_UNSET):
     """The start's file (the reweighted file of year spec['year']): its path, the records, their final weights, and a
-    mask of the population's records."""
+    mask of the population's records. Reads only the columns needed when variable is given, and caches them per path."""
     path = f"{common.OUT}/tilt/{spec['run']}/file_{spec['year']}.parquet"
-    df = pd.read_parquet(path)
+    need = _start_needed_cols(path, pop_name, variable)
+    df, full = _START_FILE_CACHE.get(path, (None, False))
+    if need is None:
+        if not full:
+            df = pd.read_parquet(path)
+            _START_FILE_CACHE[path] = (df, True)
+    else:
+        missing = [c for c in need if df is None or c not in df.columns]
+        if missing:
+            part = pd.read_parquet(path, columns=missing)
+            if df is None:
+                df = part
+            else:
+                for c in missing:
+                    df[c] = part[c]
+            _START_FILE_CACHE[path] = (df, full)
     return path, df, df['weight'].to_numpy(float), population(df, pop_name)
 
 
@@ -1095,7 +1154,7 @@ def outside_rows(src, year, cells, v, stats, e):
     spec = start_spec(year)
     assert spec['mode'] == 'from_year', f'entry {e["id"]}: an outside target needs a start from an earlier year\'s file'
     s = spec['year']
-    path, df, w, pop = _start_file(spec, e['population'])
+    path, df, w, pop = _start_file(spec, e['population'], variable=v)
     nw = GR._csv('z1_household_net_worth.csv')
     f = float(nw.loc[year]) / float(nw.loc[s])
     out = []
@@ -1122,9 +1181,10 @@ def cbo_count_rows(year, v, stats, e):
     spec = start_spec(year)
     assert spec['mode'] == 'from_year', f'entry {e["id"]}: a CBO count target needs a start from an earlier year\'s file'
     s = spec['year']
-    path, df, w, member = _start_file(spec, e['population'])
+    cv = (variable_def(v).get('count_variable') or v) if v is not None else None
+    path, df, w, member = _start_file(spec, e['population'], variable=cv)
     if v is not None:
-        xc = record_value(df, variable_def(v).get('count_variable') or v)
+        xc = record_value(df, cv)
         assert np.isfinite(xc).all(), f'entry {e["id"]}: {v} missing on {int((~np.isfinite(xc)).sum())} records of the {s} file'
         member &= xc != 0
     lev = float(w[member].sum())
@@ -1190,6 +1250,12 @@ def _grid_value(selected, c, spec, source, measure, item=None):
     return float(x.sum())
 
 
+@lru_cache(maxsize=None)
+def _grid_table(filename, year, table):
+    t = pd.read_csv(os.path.join(common.RAW['soi_tables'], filename), keep_default_na=False, dtype=str)
+    return t[(t.tax_year == str(year)) & (t.table == str(table))]
+
+
 def published_grid(source, year, cells, v, stats, e):
     """Target rows from a published table in tidy form, selected by the catalog's item, measure and group labels.
 
@@ -1203,8 +1269,7 @@ def published_grid(source, year, cells, v, stats, e):
       errors.FULL_SAMPLE_SE instead.
     """
     definition = CAT['sources'][source]
-    t = pd.read_csv(os.path.join(common.RAW['soi_tables'], definition['file']), keep_default_na=False, dtype=str)
-    t = t[(t.tax_year == str(year)) & (t.table == str(definition['table']))]
+    t = _grid_table(definition['file'], year, definition['table'])
     donors, donor_year = errors.soi_cells(year)
     spec = definition['units'] if v is None else variable_def(v)['published'][source]
     out = []
@@ -1259,6 +1324,7 @@ def published_grid(source, year, cells, v, stats, e):
 
 # ---- SOI's tables of W-2 statistics (Excel workbooks) ----
 
+@lru_cache(maxsize=None)
 def _w2_sheet(path, sheet, heading):
     """The rows of a sheet of a W-2 workbook, and the index of its heading row: the first row with a cell that starts
     with heading (Table 2.D's sheet holds a second table below the first). The sheet's amounts must be in
@@ -1487,6 +1553,7 @@ def published_w2_agi(source, year, cells, v, stats, e):
     return out
 
 
+@lru_cache(maxsize=None)
 def _w2_percentiles(path, sheet):
     """A W-2 percentile table (Table 4.C), as a dict of item label: {percentile: value in dollars}. The percentile
     columns are read from the heading row ('10th' is 10)."""
