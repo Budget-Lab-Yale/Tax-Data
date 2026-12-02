@@ -11,6 +11,9 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.csv as pcsv
 
 from shared import calculator_input as C
 from shared import common
@@ -68,6 +71,7 @@ FLAGS = ['blind1', 'blind2', 'dep_ssn1', 'dep_ssn2', 'dep_ssn3', 'dep_ctc1', 'de
          'sstb_sole_prop', 'sstb_part', 'sstb_scorp', 'sstb_farm']   # 0/1 flags, written TRUE/FALSE as production writes them
 INTEGERS = ['id', 'filer', 'dep_status', 'filing_status', 'male1', 'age1', 'parent_rank', 'n_dep', 'n_dep_ctc',
             'n_dep_eitc', 'tips_lh1', 'tips_lh2', 'nols', 'forbes_flag']
+NULLABLE_INTEGERS = ('age2', 'male2', 'dep_age1', 'dep_age2', 'dep_age3', 'divorce_year')
 
 # EXTRA: the columns made here rather than by calculator_input.convert, as (status, where the column comes from).
 # RULES: the rules applied on top of the converter. Both are written into TAXSIM_FILE_COLUMNS.csv.
@@ -274,17 +278,74 @@ def check(g):
     return msgs
 
 
+def _as_float(s):
+    """Return a series as a 64-bit float array, reusing the existing buffer when possible."""
+    return s.to_numpy(float, copy=False) if isinstance(s.dtype, np.dtype) else s.to_numpy(float, na_value=np.nan)
+
+
 def write_csv(g, path):
-    """Production's text form: NA for missing, TRUE/FALSE flags, whole numbers without a decimal point."""
-    t = g.copy()
-    for c in FLAGS:
-        t[c] = flag(t[c].to_numpy(float))
-    for c in INTEGERS:
-        assert t[c].notna().all() and (t[c] == t[c].round()).all(), f'{c}: not a whole number'
-        t[c] = t[c].astype(np.int64)
-    for c in ('age2', 'male2', 'dep_age1', 'dep_age2', 'dep_age3', 'divorce_year'):
-        t[c] = t[c].astype('Int64')          # whole numbers with NA, as production's 23 and NA
-    t.to_csv(path, index=False, na_rep='NA')
+    """Production's text form: NA for missing, TRUE/FALSE flags, whole numbers without a decimal point.
+    Builds an Arrow table (storing flags and all-missing columns as small lookup dictionaries instead of repeated
+    strings) and writes it with PyArrow's multi-threaded CSV writer."""
+    n = len(g)
+    flag_set, int_set, null_int_set = set(FLAGS), set(INTEGERS), set(NULLABLE_INTEGERS)
+    flag_dict = pa.array(['FALSE', 'TRUE', 'NA'])
+    na_dict = pa.array(['NA'])
+    na_codes = pa.array(np.zeros(n, dtype=np.int8))
+    cols = {}
+    for c in g.columns:
+        s = g[c]
+        if c in flag_set:
+            v = _as_float(s)
+            codes = np.where(np.isnan(v), np.int8(2), np.where(v == 1, np.int8(1), np.int8(0)))
+            cols[c] = pa.DictionaryArray.from_arrays(pa.array(codes), flag_dict)
+        elif c in int_set:
+            if isinstance(s.dtype, np.dtype) and np.issubdtype(s.dtype, np.integer):
+                cols[c] = pa.array(s.to_numpy(np.int64, copy=False))
+            else:
+                v = _as_float(s)
+                assert np.isfinite(v).all() and (v == np.round(v)).all(), f'{c}: not a whole number'
+                cols[c] = pa.array(v.astype(np.int64))
+        elif c in null_int_set:
+            if isinstance(s.dtype, np.dtype) and np.issubdtype(s.dtype, np.integer):
+                cols[c] = pa.array(s.to_numpy(np.int64, copy=False))
+            else:
+                v = _as_float(s)
+                na = np.isnan(v)
+                if not na.any():
+                    assert np.isfinite(v).all() and (v == np.round(v)).all(), f'{c}: not a whole number'
+                    cols[c] = pa.array(v.astype(np.int64))
+                elif na.all():
+                    cols[c] = pa.DictionaryArray.from_arrays(na_codes, na_dict)
+                else:
+                    ok = ~na
+                    vo = v[ok]
+                    assert np.isfinite(vo).all() and (vo == np.round(vo)).all(), f'{c}: not a whole number'
+                    iv = np.zeros(n, dtype=np.int64)
+                    iv[ok] = vo.astype(np.int64)
+                    cols[c] = pc.fill_null(pc.cast(pa.array(iv, mask=na), pa.string()), 'NA')
+        elif s.dtype == object or pd.api.types.is_string_dtype(s.dtype):
+            raw = pa.array(s, type=pa.string(), from_pandas=True)
+            assert not (n and pc.any(pc.match_substring_regex(raw, r'[,"\n\r]')).as_py()), \
+                f'{c}: text value contains a comma, quote, or line break'
+            cols[c] = pc.fill_null(raw, 'NA')
+        elif isinstance(s.dtype, np.dtype) and np.issubdtype(s.dtype, np.integer):
+            cols[c] = pa.array(s.to_numpy(np.int64, copy=False))
+        else:
+            v = _as_float(s)
+            na = np.isnan(v)
+            if not na.any():
+                cols[c] = pa.array(v)
+            elif na.all():
+                cols[c] = pa.DictionaryArray.from_arrays(na_codes, na_dict)
+            else:
+                cols[c] = pc.fill_null(pc.cast(pa.array(v, type=pa.float64(), from_pandas=True), pa.string()), 'NA')
+    table = pa.table(cols)
+    header = (','.join(g.columns) + '\n').encode('utf-8')
+    opts = pcsv.WriteOptions(include_header=False, batch_size=16384, quoting_style='none')
+    with open(path, 'wb') as fh:
+        fh.write(header)
+        pcsv.write_csv(table, fh, write_options=opts)
 
 
 # Columns the converter writes as 0 that the year file holds (made by the non-microdata imputations or the draw), and

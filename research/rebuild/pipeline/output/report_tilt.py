@@ -16,6 +16,7 @@ import subprocess
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from shared import common
 from shared import dollars as D
@@ -146,9 +147,27 @@ def table(df, floatfmt=',.2f'):
 
 # ---- Reading the run ----
 
+DOLLAR_SKIP = set(D.RATIOS) | set(D.AGE_SLOTS) | {'weeks_primary', 'weeks_spouse', 'hours_primary', 'hours_spouse',
+                                                  'business_income_drawn', 'other_agi_remainder'} | \
+    {v for v in D.ORDER if v.startswith('biz_workers_')}      # the QBI items' outside workers: counts, not dollars
+DOLLAR_EXTRA = ['agi', 'capital_gains_line13', 'sch_cf_income', 'sch_e_income', 'wages1', 'wages2', 'se1', 'se2',
+                'value.primary_mortgage', 'total_consumption', 'net_worth']
+
+
+def _needed_columns(available):
+    """The subset of columns in file_<year>.parquet that report_tilt.py actually reads."""
+    avail = set(available)
+    base = ['weight_start', 'weight', 'filer', 'age_range', 'filing_status', 'model', 'gross_pens_dist', *D.AGI_PARTS]
+    fam = [c for f in TG.FAMILIES.values() for c in f['income'] + f['loss']]
+    dollars = [v for v in dict.fromkeys(D.ORDER + DOLLAR_EXTRA) if v not in DOLLAR_SKIP]
+    return [c for c in dict.fromkeys(base + fam + dollars) if c in avail]
+
+
 def read_run(run, year):
     """The year's file (with AGI added), the solver's fit table and the target list."""
-    df = pd.read_parquet(f'{run}/file_{year}.parquet')
+    path = f'{run}/file_{year}.parquet'
+    cols = _needed_columns(pq.read_schema(path).names)
+    df = pd.read_parquet(path, columns=cols)
     fit = pd.read_csv(f'{run}/fit.csv')
     tl = pd.read_csv(f'{run}/targets.csv')
     for c in ('weight_start', 'weight'):
@@ -162,7 +181,7 @@ def read_run(run, year):
         print(f'report: {int(none.sum()):,} of {len(df):,} records have no starting weight (zero in the previous year\'s file); left out of the report')
         assert (df.loc[none, 'weight'] == 0).all(), 'a record with no starting weight has a weight after the tilt'
         df = df.loc[~none].reset_index(drop=True)
-    df = df.assign(agi=D.agi(df))
+    df['agi'] = D.agi(df)
     return df, fit, tl
 
 
@@ -635,12 +654,7 @@ def published_page(p):
 
 def dollar_items(df):
     """Every dollar item in the file, in the generation order, then the computed totals."""
-    skip = set(D.RATIOS) | set(D.AGE_SLOTS) | {'weeks_primary', 'weeks_spouse', 'hours_primary', 'hours_spouse',
-                                              'business_income_drawn', 'other_agi_remainder'} | \
-        {v for v in D.ORDER if v.startswith('biz_workers_')}      # the QBI items' outside workers: counts, not dollars
-    extra = ['agi', 'capital_gains_line13', 'sch_cf_income', 'sch_e_income', 'wages1', 'wages2', 'se1', 'se2',
-             'value.primary_mortgage', 'total_consumption', 'net_worth']
-    items = [v for v in dict.fromkeys(D.ORDER + extra) if v in df and v not in skip]
+    items = [v for v in dict.fromkeys(D.ORDER + DOLLAR_EXTRA) if v in df and v not in DOLLAR_SKIP]
     bad = {v: int(df[v].isna().sum()) for v in items if df[v].isna().any()}
     assert not bad, f'missing dollar values in the file: {bad}'
     return items
@@ -656,39 +670,22 @@ def standard_cells(df):
     return cells
 
 
-def add_cell(rows, X, NZ, items, weights, cell, m, cols):
-    """Append to rows the holders and the total of the items cols among the records m, under each set of weights.
-    X holds the records' amounts and NZ whether each is not zero."""
-    Xm, Nm = X[m][:, cols], NZ[m][:, cols]
-    res = {name: (w[m] @ Nm, w[m] @ Xm, w[m] @ np.abs(Xm)) for name, w in weights.items()}
-    rec = Nm.sum(0)
-    for j, c in enumerate(cols):
-        for s, k in (('holders', 0), ('total', 1)):
-            r = {'statistic': s, 'item': label(items[c]), 'variable': items[c], 'cell': cell, 'records': int(rec[j])}
-            r.update({name: v[k][j] for name, v in res.items()})
-            # The gross: the total of the item's absolute values (for holders, the number of holders). A move of an
-            # item that can be negative is measured against it, so that a total near zero does not make a small move
-            # look large.
-            r.update({f'{name} gross': v[0 if k == 0 else 2][j] for name, v in res.items()
-                      if not name.startswith('records')})
-            rows.append(r)
+def _cell_list(df, items):
+    """Every (cell_name, mask_or_None, col_indices_or_None) evaluated in sections 4 and 5."""
+    cells = [(name, None if bool(m.all()) else m, None) for name, m in standard_cells(df)]
+    wage = common.wage_group(df['wages'].to_numpy(float))
+    some = [items.index(v) for v in ('net_worth', 'total_consumption') if v in items]
+    if some:
+        cells += [(f'wages {g}', wage == g, some) for _, _, g in common.WAGE_GROUPS]
+    return cells
 
 
-def standard_stats(df, weights):
-    """Holders and total of every dollar item in every standard cell, under each set of weights; also net worth and
-    total consumption by wage group. A set of weights whose name starts with 'records' counts records."""
+def _dollar_matrices(df):
+    """Dollar items list and dense (records, items) matrices of amounts X and nonzero indicators NZ."""
     items = dollar_items(df)
     X = df[items].to_numpy(float)
     NZ = (X != 0).astype(float)
-    rows = []
-    allc = list(range(len(items)))
-    for cell, m in standard_cells(df):
-        add_cell(rows, X, NZ, items, weights, cell, m, allc)
-    wage = common.wage_group(df['wages'].to_numpy(float))
-    some = [items.index(v) for v in ('net_worth', 'total_consumption') if v in items]
-    for _, _, g in common.WAGE_GROUPS:
-        add_cell(rows, X, NZ, items, weights, f'wages {g}', wage == g, some)
-    return pd.DataFrame(rows)
+    return items, X, NZ
 
 
 def targeted_variables(tl):
@@ -726,37 +723,102 @@ def moves_page(m):
             'Full table: report_moves.csv (moves on targeted variables after the others).']
 
 
-def model_table(df, w1, tv, notes):
-    """Section 5's table: the standard statistics computed from each network's records alone, each network's records
-    scaled up to the file's total weight, and the gap between the largest and smallest as a share of the gross. None
-    if the file comes from one network."""
+def moves_and_models(df, w0, w1, tv, notes):
+    """Sections 4 and 5 together: builds the dollar and nonzero tables once, computes before/after totals per cell,
+    and when the file comes from multiple networks evaluates each network on its own rows alone (counting each
+    network's nonzero records directly for both holders and totals). Returns (moves_df, models_df_or_None)."""
+    items, X, NZ = _dollar_matrices(df)
+    labels = [label(v) for v in items]
+    W_ba = np.vstack([w0, w1])
+
+    has_models = False
+    ks = []
     if 'model' not in df:
         notes.append('The file has no model column: it comes from one trained model, so there is nothing to compare.')
-        return None
-    model = df['model'].to_numpy()
-    ks = sorted(pd.unique(model))
-    if len(ks) < 2:
-        notes.append(f'Every record comes from one model ({ks[0]}): nothing to compare.')
-        return None
-    W = w1.sum()
-    weights = {'pooled': w1}
-    for k in ks:
-        mk = model == k
-        weights[f'model {k}'] = np.where(mk, w1 * W / w1[mk].sum(), 0.0)
-        weights[f'records model {k}'] = mk.astype(float)
-    st = standard_stats(df, weights)
-    vals = st[[f'model {k}' for k in ks]].to_numpy(float)
+    else:
+        model = df['model'].to_numpy()
+        ks = sorted(pd.unique(model))
+        if len(ks) < 2:
+            notes.append(f'Every record comes from one model ({ks[0]}): nothing to compare.')
+        else:
+            has_models = True
+            W_tot = w1.sum()
+            w_scaled = np.zeros(len(df), dtype=float)
+            for k in ks:
+                mk = model == k
+                w_scaled[mk] = w1[mk] * (W_tot / w1[mk].sum())
+
+    mv_rows, mt_rows = [], []
+    m_cols = [f'model {k}' for k in ks]
+    for cell, m, cols in _cell_list(df, items):
+        Xm = X if m is None else X[m]
+        Nm = NZ if m is None else NZ[m]
+        if cols is not None:
+            Xm, Nm = Xm[:, cols], Nm[:, cols]
+        Wm = W_ba if m is None else W_ba[:, m]
+        hold = Wm @ Nm
+        tot = Wm @ Xm
+        gross = Wm @ np.abs(Xm)
+        rec = Nm.sum(0)
+        c_idx = range(len(items)) if cols is None else cols
+
+        if has_models:
+            model_m = model if m is None else model[m]
+            ws_m = w_scaled if m is None else w_scaled[m]
+            n_c = len(c_idx)
+            m_hold = np.empty((len(ks), n_c), dtype=float)
+            m_tot = np.empty((len(ks), n_c), dtype=float)
+            m_rec = np.empty((len(ks), n_c), dtype=float)
+            for ki, k in enumerate(ks):
+                sel = model_m == k
+                Nm_k = Nm[sel]
+                wk = ws_m[sel]
+                m_hold[ki] = wk @ Nm_k
+                m_tot[ki] = wk @ Xm[sel]
+                m_rec[ki] = Nm_k.sum(0)
+            min_rec = m_rec.min(0)
+
+        for j, c in enumerate(c_idx):
+            lab, var, rj = labels[c], items[c], int(rec[j])
+            mv_rows.append({'statistic': 'holders', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                            'before': hold[0, j], 'after': hold[1, j],
+                            'before gross': hold[0, j], 'after gross': hold[1, j]})
+            mv_rows.append({'statistic': 'total', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                            'before': tot[0, j], 'after': tot[1, j],
+                            'before gross': gross[0, j], 'after gross': gross[1, j]})
+            if has_models:
+                mrj = int(min_rec[j])
+                r0 = {'statistic': 'holders', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                      'pooled': hold[1, j]}
+                r1 = {'statistic': 'total', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                      'pooled': tot[1, j]}
+                for ki, mc in enumerate(m_cols):
+                    r0[mc] = m_hold[ki, j]
+                    r1[mc] = m_tot[ki, j]
+                r0['pooled gross'] = hold[1, j]
+                r1['pooled gross'] = gross[1, j]
+                r0['fewest records in a model'] = mrj
+                r1['fewest records in a model'] = mrj
+                mt_rows.append(r0)
+                mt_rows.append(r1)
+
+    mv = moves(pd.DataFrame(mv_rows), tv)
+    if not has_models:
+        return mv, None
+
+    st = pd.DataFrame(mt_rows)
+    vals = st[m_cols].to_numpy(float)
     with np.errstate(divide='ignore', invalid='ignore'):   # measured against the gross of all the records, as in section 4
         st['gap (% of gross)'] = 100 * (vals.max(1) - vals.min(1)) / st['pooled gross'].to_numpy(float)
-    rec = st[[f'records model {k}' for k in ks]].to_numpy(float)
-    st['fewest records in a model'] = rec.min(1).astype(int)
-    st = st.drop(columns=[f'records model {k}' for k in ks] + [f'model {k} gross' for k in ks])
     st['variable targeted somewhere'] = st['variable'].isin(tv)
+    cols_out = ['statistic', 'item', 'variable', 'cell', 'records', 'pooled', *m_cols, 'pooled gross',
+                'gap (% of gross)', 'fewest records in a model', 'variable targeted somewhere']
+    st = st[cols_out]
     st['_g'] = st['gap (% of gross)']
     st = st.sort_values(['variable targeted somewhere', '_g'], ascending=[True, False], na_position='last')
     notes.append(f'Models: {", ".join(str(k) for k in ks)}; each model\'s records are scaled up to the whole '
                  f"file's weight after the tilt.")
-    return st.drop(columns='_g')
+    return mv, st.drop(columns='_g')
 
 
 def models_page(mt, notes):
@@ -838,8 +900,7 @@ def main():
     th = thin_cells(t)
     p = published(df, t, w0, w1, n3)
     tv = targeted_variables(tl)
-    mv = moves(standard_stats(df, {'before': w0, 'after': w1}), tv)
-    mt = model_table(df, w1, tv, n5)
+    mv, mt = moves_and_models(df, w0, w1, tv, n5)
     ov = overall(df, t, th, w0, w1, run, tl)
 
     # 3. Write the tables, then the page.

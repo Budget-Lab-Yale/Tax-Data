@@ -373,14 +373,12 @@ def models(train):
 
 def side_files(train, side):
     """Build the side files: the training table built again with every survey year in place of each year's mix, in a
-    copy of the training data. The years command uses only <side>/data/*_all.parquet."""
+    folder that symlinks the read-only survey unit files from the training data. The years command uses only
+    <side>/data/*_all.parquet."""
     shutil.rmtree(side, ignore_errors=True)
     os.makedirs(f'{side}/data/maps')
-    for f in sorted(glob.glob(f'{train}/data/*')):
-        b = os.path.basename(f)
-        if b in ('maps', 'table.parquet'):
-            continue
-        (shutil.copytree if os.path.isdir(f) else shutil.copy2)(f, f'{side}/data/{b}')
+    for f in sorted(glob.glob(f'{os.path.abspath(train)}/data/*_units_*.csv.gz')):
+        link(f, f'{side}/data/{os.path.basename(f)}')
     env = stage_env(train, None)
     env['REBUILD_OUT'] = side
     run_command(STAGES['side_files'][0], env)
