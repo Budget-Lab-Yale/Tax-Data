@@ -161,9 +161,24 @@ class Joint:
             g = {**g, 'T': g['T'][:, keep], 'se': g['se'][:, keep], 'fixed': g['fixed'][:, keep], 'size': g['size'][keep],
                  'share': g['share'][:, keep]}
             K = Z.shape[1]
+            p0 = n_state
+            n_state_g = int(mask.sum())
+            p1 = p0 + n_state_g
             pos = np.full((self.A, K), -1, dtype=np.int64)
-            pos[mask] = n_state + np.arange(int(mask.sum()))
-            n_state += int(mask.sum())
+            pos[mask] = p0 + np.arange(n_state_g)
+            pos_loc = np.full((self.A, K), -1, dtype=np.int64)
+            pos_loc[mask] = np.arange(n_state_g)
+            n_state = p1
+            areas_meta = []
+            q = 0
+            for s in range(self.A):
+                ks = np.flatnonzero(mask[s])
+                if len(ks):
+                    q1 = q + len(ks)
+                    assert np.array_equal(pos[s, ks], np.arange(p0 + q, p0 + q1))
+                    areas_meta.append((s, ks, q, q1, p0 + q, p0 + q1))
+                    q = q1
+            assert q == n_state_g
             share = np.where(mask, np.nan_to_num(g['share']), 0.0)
             # The value of a share condition. The fixed records' amounts do not move: the condition on the free
             # records is the share times the fixed records' national amount of the item, less their amount in the
@@ -178,18 +193,25 @@ class Joint:
             yrows, zrows = n_aux + np.arange(K), n_aux + K + np.arange(K)
             n_aux += 2 * K
             dense = np.concatenate([cols, self.mN + yrows, self.mN + zrows])
-            self.groups.append(dict(rows=r, X=Xg[:, cols].toarray(order='C'), cols=cols, Z=Z, Z2=Z[:, iu] * Z[:, ju], iu=iu, ju=ju, P=(w0_free[r, None] / self.W) * P0[r],
-                                    p=self.p_rec[r], mask=mask, pos=pos, t=t, nu=nu, share=share, c=c_all[r], U=U_s[r],
+            X = Xg[:, cols].toarray(order='C')
+            self.groups.append(dict(rows=r, X=X, cols=cols, Z=Z, Z2=Z[:, iu] * Z[:, ju], iu=iu, ju=ju,
+                                    P=(w0_free[r, None] / self.W) * P0[r], p=self.p_rec[r], mask=mask, pos=pos,
+                                    pos_loc=pos_loc, p0=p0, p1=p1, n_state=n_state_g, areas=areas_meta,
+                                    t=t, nu=nu, share=share, c=c_all[r], U=U_s[r],
                                     yrows=yrows, zrows=zrows, dense=dense))
         self.mS, self.mA = n_state, n_aux
         self.t = np.zeros(self.mN + self.mS)                # the targets: national first, then the state targets in order of pos
         self.t[:self.mN] = self.t_N
         for g in self.groups:
-            self.t[self.mN + g['pos'][g['mask']]] = g['t'][g['mask']]
+            self.t[self.mN + g['p0']:self.mN + g['p1']] = g['t'][g['mask']]
         self.nu = np.zeros_like(self.t)                      # each target's nu, in the same order
         for g in self.groups:
-            self.nu[self.mN + g['pos'][g['mask']]] = g['nu'][g['mask']]
-        self.steps, self.calls = 0, 0
+            self.nu[self.mN + g['p0']:self.mN + g['p1']] = g['nu'][g['mask']]
+        self.steps, self.calls, self.refactors = 0, 0, 0
+        self.F = None
+        self._need_refactor = True
+        self._factor_capped = 0
+        self.last_step = {}
         self.timing = {}
 
     # --- The national targets' standard errors. A target that is an average has its standard error on the average, so
@@ -203,6 +225,7 @@ class Joint:
         n = self.nat
         self.nu_N = self.tau * s ** 2 / n['rho'] * n['free_target']
         self.nu[:self.mN] = self.nu_N
+        self._need_refactor = True
 
     # --- The vector of multipliers holds the national multipliers first, then the state multipliers in order of pos. ---
     def split(self, lam):
@@ -211,7 +234,7 @@ class Joint:
         out = []
         for g in self.groups:
             L = np.zeros_like(g['t'])
-            L[g['mask']] = lam[self.mN + g['pos'][g['mask']]]
+            L[g['mask']] = lam[self.mN + g['p0']:self.mN + g['p1']]
             out.append(L)
         return lam[:self.mN], out
 
@@ -239,12 +262,21 @@ class Joint:
                 zN = g['X'] @ lN[g['cols']]
                 E = g['P'] * np.exp(zN[:, None] + g['Z'] @ self.exponents(g, L).T)
                 Asum = E.sum(1)
-                zt = np.maximum(np.log(Asum / g['p']), -700.0)
-                if not np.isfinite(zt).all():
+                if not np.isfinite(Asum).all():
                     return np.inf, None
-                e = SV._soft_weights(zt, g['p'], g['c'], g['U'])
-                val += SV._soft_value(zt, e, g['p'], g['c'], g['U'])
-                E *= (e / np.where(Asum > 0, Asum, 1.0))[:, None]
+                e = Asum
+                over = (g['p'] > 0) & (e > g['U'])
+                if over.any():
+                    Ao = e[over]
+                    po, co, Uo = g['p'][over], g['c'][over], g['U'][over]
+                    zt = np.log(Ao / po)
+                    eo = SV._soft_weights(zt, po, co, Uo)
+                    e[over] = eo
+                    E[over] *= (eo / Ao)[:, None]
+                    # Above the cap, keep the unsimplified form eo * log(Ao / eo) - (co / 2) * (eo - Uo)^2 so small
+                    # rounding errors in eo do not get multiplied by co * Uo during the line search.
+                    val += float((eo * np.log(Ao / eo) - 0.5 * co * (eo - Uo) ** 2).sum())
+                val += float((e - g['p']).sum())
                 if not np.isfinite(val):
                     return np.inf, None
                 fields.append((E, e))
@@ -254,12 +286,11 @@ class Joint:
     def gradient(self, lam, fields):
         """For each target: where it lands under the weights in fields, less its value, plus nu x its multiplier. A
         share condition lands at the area's amount less the share times the national amount."""
-        lN, ls = self.split(lam)
         out = np.zeros(self.mN + self.mS)
         for g, (E, e) in zip(self.groups, fields):
-            np.add.at(out, g['cols'], g['X'].T @ e)
+            out[g['cols']] += g['X'].T @ e
             R = (g['Z'].T @ E).T                            # [areas, items]: the free records' amounts by area
-            out[self.mN + g['pos'][g['mask']]] = self.by_condition(g, R) - g['t'][g['mask']]
+            out[self.mN + g['p0']:self.mN + g['p1']] = self.by_condition(g, R) - g['t'][g['mask']]
         out[:self.mN] -= self.t_N
         return out + self.nu * lam
 
@@ -271,12 +302,20 @@ class Joint:
         """The Cholesky factor of M, a lower triangular matrix L with L L' = M. Where M is not quite positive definite
         (rounding can cause this), a small amount is added to its diagonal (the "jitter") and the factor is tried
         again."""
+        diag = M.diagonal().copy()
+        idx = np.diag_indices(len(M))
         jitter = 0.0
         for attempt in range(attempts):
+            if jitter > 0.0:
+                M[idx] = diag + jitter
             try:
-                return sl.cholesky(M + jitter * np.eye(len(M)), lower=True, check_finite=False), jitter
+                L = sl.cholesky(M, lower=True, check_finite=False)
+                if jitter > 0.0:
+                    M[idx] = diag
+                return L, jitter
             except sl.LinAlgError:
                 jitter = max(first, jitter * grow)
+        M[idx] = diag
         raise RuntimeError(what)
 
     def capped(self, g, e):
@@ -286,46 +325,45 @@ class Joint:
         ce = g['c'][idx] * e[idx]
         return idx, e[idx] * ce / (1.0 + ce)
 
-    def factor(self, fields):
-        """Factor the Hessian for one Newton step, in five steps.
+    def count_capped(self, fields):
+        """Total number of records currently above their soft cap across all groups."""
+        return sum(int((e > g['U']).sum()) for g, (_, e) in zip(self.groups, fields))
 
-        1. Assemble the Hessian without the soft cap's terms, with each group's 2K extra unknowns written out. The
-           unknowns of the system are the national multipliers, then every group's extra unknowns (together the dense
-           head, H), then the state multipliers. For a group with area blocks M_a (the curvature of the group's records
-           in area a, items by items) and national amounts M_e = sum over the areas of M_a, the rows are:
+    def factor(self, fields):
+        """Factor the Hessian, in five steps, without storing a full border matrix across every group.
+
+        1. Assemble the dense head (national multipliers plus each group's 2K extra unknowns) and each area's small
+           state block, without the soft cap's terms. For a group with area blocks M_a (the curvature of the group's
+           records in area a, items by items) and national amounts M_e = sum over the areas of M_a, the rows are:
            - a state multiplier of area a, item k: its block M_a plus nu on the diagonal (the state blocks); minus
              M_a's row k against the group's y unknowns; minus the cell's share against the group's z unknown of item k;
-             and the border against the national multipliers, B;
+             and the border against the national multipliers;
            - the group's y unknowns (the change in mu_g): M_e against themselves; the identity against the z unknowns;
              minus the national-by-item curvature against the national multipliers;
            - the group's z unknowns (the change in the national amounts): zero against themselves.
            Eliminating y and z from this system gives back the Hessian of the multipliers.
         2. Scale every row and column so that the diagonal is 1 (a y unknown by the square root of M_e's diagonal, a z
            unknown by the inverse of that).
-        3. Factor each state block and subtract its part from the dense head; this eliminates the state multipliers.
+        3. For each group, build its own border, scale it, factor each state block into L, solve L C = border',
+           subtract C' C from the dense head, and drop the border.
         4. Factor what remains of the dense head by LU decomposition; it is symmetric but not positive definite.
         5. Add the soft cap's terms (woodbury)."""
         t0 = time.time()
         mN, mS, mA = self.mN, self.mS, self.mA
         nD = mN + mA
         H = np.zeros((nD, nD))
-        B = np.zeros((nD, mS))
         dS, dA = np.zeros(mS), np.zeros(mA)
-        blocks = []
+        group_blocks = []
+        group_R = []
+        # First pass over groups: dense head H, extra-unknown scales dA, and state area blocks D (filling dS).
         for g, (E, e) in zip(self.groups, fields):
-            X, Z, cols, mask, pos, nu, share = g['X'], g['Z'], g['cols'], g['mask'], g['pos'], g['nu'], g['share']
+            X, Z, cols, nu = g['X'], g['Z'], g['cols'], g['nu']
             yr, zr = mN + g['yrows'], mN + g['zrows']
-            # The national part of the Hessian, X' diag(e) X, computed as Y'Y as in solver.py.
+            # The national part of the Hessian, X' diag(e) X, computed as Y'Y.
             Y = X * np.sqrt(e)[:, None]
             H[np.ix_(cols, cols)] += Y.T @ Y
+            del Y
             K = Z.shape[1]
-            # the border between national and state multipliers, built a few items at a time to bound memory
-            for k0 in range(0, K, BORDER_ITEMS):
-                k1 = min(k0 + BORDER_ITEMS, K)
-                m = mask[:, k0:k1].T
-                if m.any():
-                    R = (Z[:, k0:k1, None] * E[:, None, :]).reshape(len(E), -1)
-                    B[np.ix_(cols, pos[:, k0:k1].T[m])] = (X.T @ R)[:, m.ravel()]
             # The group's extra unknowns: the national-by-item curvature on the national weights, M_e, and the
             # identity between the y and z unknowns.
             eZ = Z * e[:, None]
@@ -339,65 +377,114 @@ class Joint:
             dA[g['yrows']] = np.sqrt(np.diag(Me)) + 1e-300
             dA[g['zrows']] = 1.0 / dA[g['yrows']]
             R = g['Z2'].T @ E
+            group_R.append(R)
             full = np.zeros((K, K))
-            for s in range(self.A):
-                ks = np.flatnonzero(mask[s])
-                if not len(ks):
-                    continue
+            g_blocks = []
+            for s, ks, q0, q1, gp0, gp1 in g['areas']:
                 full[g['iu'], g['ju']] = R[:, s]
                 full[g['ju'], g['iu']] = R[:, s]
                 D = full[np.ix_(ks, ks)].copy()
                 D[np.diag_indices(len(ks))] += nu[s, ks]
-                p = pos[s, ks]
-                blocks.append(dict(g=g, s=s, ks=ks, p=p, D=D))
-                dS[p] = np.diag(D)
-                B[np.ix_(yr, p)] = -full[:, ks]
-                B[zr[ks], p] = -share[s, ks]
-        t1 = time.time()
+                dS[gp0:gp1] = np.diag(D)
+                g_blocks.append(dict(s=s, ks=ks, q0=q0, q1=q1, gp0=gp0, gp1=gp1, D=D))
+            group_blocks.append(g_blocks)
         dN = np.sqrt(np.diag(H)[:mN] + self.nu_N) + 1e-300
         dD = np.concatenate([dN, dA])
         dS = np.sqrt(dS) + 1e-300
-        H = H / dD[:, None] / dD[None, :]
+        H /= dD[:, None]
+        H /= dD[None, :]
         H[np.diag_indices(mN)] += self.nu_N / dN ** 2 + 1e-12
-        B = B / dD[:, None] / dS[None, :]
-        by_group = {}
-        for b in blocks:
-            D = b['D'] / dS[b['p'], None] / dS[b['p']][None, :]
-            D[np.diag_indices(len(b['p']))] += 1e-12
-            b['L'] = sl.cholesky(D, lower=True, check_finite=False)
-            del b['D']
-            rows = b['g']['dense']
-            C = sl.solve_triangular(b['L'], B[np.ix_(rows, b['p'])].T, lower=True, check_finite=False)
-            by_group.setdefault(id(b['g']), (rows, []))[1].append(C)
-        for rows, Cs in by_group.values():
-            C = np.vstack(Cs)
-            H[np.ix_(rows, rows)] -= C.T @ C
+        t_asm = time.time() - t0
+        t_elim = 0.0
+        # Second pass over groups: build each group's border, eliminate its state blocks into H via C_g, and drop the border.
+        group_C = []
+        for g, (E, e), R, g_blocks in zip(self.groups, fields, group_R, group_blocks):
+            tb0 = time.time()
+            cols, mask, pos_loc, share = g['cols'], g['mask'], g['pos_loc'], g['share']
+            dense = g['dense']
+            n_cols = len(cols)
+            K = g['Z'].shape[1]
+            n_state_g = g['n_state']
+            p0, p1 = g['p0'], g['p1']
+            if n_state_g == 0:
+                group_C.append(np.zeros((0, len(dense))))
+                continue
+            B_g = np.zeros((len(dense), n_state_g))
+            X, Z = g['X'], g['Z']
+            for k0 in range(0, K, BORDER_ITEMS):
+                k1 = min(k0 + BORDER_ITEMS, K)
+                m = mask[:, k0:k1].T
+                if m.any():
+                    R64 = (Z[:, k0:k1, None] * E[:, None, :]).reshape(len(E), -1)
+                    if m.all():
+                        B_g[:n_cols, pos_loc[:, k0:k1].T[m]] = X.T @ R64
+                    else:
+                        B_g[:n_cols, pos_loc[:, k0:k1].T[m]] = X.T @ R64[:, m.ravel()]
+            full = np.zeros((K, K))
+            for b in g_blocks:
+                s, ks, q0, q1 = b['s'], b['ks'], b['q0'], b['q1']
+                full[g['iu'], g['ju']] = R[:, s]
+                full[g['ju'], g['iu']] = R[:, s]
+                B_g[n_cols:n_cols + K, q0:q1] = -full[:, ks]
+                B_g[n_cols + K + ks, np.arange(q0, q1)] = -share[s, ks]
+            B_g /= dD[dense, None]
+            B_g /= dS[p0:p1][None, :]
+            tb1 = time.time()
+            t_asm += tb1 - tb0
+            C_g = np.empty((n_state_g, len(dense)))
+            for b in g_blocks:
+                q0, q1, gp0, gp1 = b['q0'], b['q1'], b['gp0'], b['gp1']
+                ds_b = dS[gp0:gp1]
+                D = b['D']
+                D /= ds_b[:, None]
+                D /= ds_b[None, :]
+                D[np.diag_indices(len(ds_b))] += 1e-12
+                b['L'] = sl.cholesky(D, lower=True, check_finite=False)
+                del b['D']
+                C_g[q0:q1] = sl.solve_triangular(b['L'], B_g[:, q0:q1].T, lower=True, check_finite=False)
+            del B_g
+            H[np.ix_(dense, dense)] -= C_g.T @ C_g
+            group_C.append(C_g)
+            t_elim += time.time() - tb1
+        t_lu0 = time.time()
         lu = sl.lu_factor(H, check_finite=False)
         assert np.isfinite(lu[0]).all() and (np.abs(np.diag(lu[0])) > 0).all(), 'the dense part of the Newton system is singular'
-        t2 = time.time()
-        self.F = dict(B=B, blocks=blocks, lu=lu, dN=dN, dA=dA, dS=dS)
+        t_elim += time.time() - t_lu0
+        t_w0 = time.time()
+        self.F = dict(group_blocks=group_blocks, group_C=group_C, lu=lu, dN=dN, dA=dA, dS=dS, d=np.concatenate([dN, dS]))
         self.F['wood'] = self.woodbury(fields)
-        self.timing = {'assemble': t1 - t0, 'eliminate': t2 - t1, 'woodbury': time.time() - t2}
-
-    def block_solve(self, r):
-        """The state blocks' inverse times r, block by block."""
-        out = np.zeros_like(r)
-        for b in self.F['blocks']:
-            out[b['p']] = sl.cho_solve((b['L'], True), r[b['p']], check_finite=False)
-        return out
+        self._factor_capped = self.F['wood']['r_all']
+        self._need_refactor = False
+        self.refactors += 1
+        self.timing = {'assemble': t_asm, 'eliminate': t_elim, 'woodbury': time.time() - t_w0}
 
     def arrow(self, r):
         """The inverse of the scaled Hessian without the soft cap's terms, times a vector r [national and state
-        multipliers]. The system with the extra unknowns has the shape of an arrow: the dense head, the border, and
-        the state blocks along the diagonal. The extra unknowns' right-hand sides are zero. Solve for the dense head
-        first, then for the state part, and return the national and state parts of the answer."""
+        multipliers]. Uses C_b = L_b^{-1} B_b^T directly, needing only one forward and one backward triangular solve
+        per state block."""
         F, mN, nD = self.F, self.mN, self.mN + self.mA
         rN, rS = r[:mN], r[mN:]
-        v = self.block_solve(rS)
         rD = np.zeros(nD)
         rD[:mN] = rN
-        xD = sl.lu_solve(F['lu'], rD - F['B'] @ v, check_finite=False)
-        xS = self.block_solve(rS - F['B'].T @ xD)
+        ws = []
+        for g, g_blocks, C_g in zip(self.groups, F['group_blocks'], F['group_C']):
+            n_state_g = g['n_state']
+            if n_state_g == 0:
+                ws.append(None)
+                continue
+            w_g = np.empty(n_state_g)
+            for b in g_blocks:
+                w_g[b['q0']:b['q1']] = sl.solve_triangular(b['L'], rS[b['gp0']:b['gp1']], lower=True, check_finite=False)
+            rD[g['dense']] -= C_g.T @ w_g
+            ws.append(w_g)
+        xD = sl.lu_solve(F['lu'], rD, check_finite=False)
+        xS = np.empty(self.mS)
+        for g, g_blocks, C_g, w_g in zip(self.groups, F['group_blocks'], F['group_C'], ws):
+            if w_g is None:
+                continue
+            rhs_g = w_g - C_g @ xD[g['dense']]
+            for b in g_blocks:
+                xS[b['gp0']:b['gp1']] = sl.solve_triangular(b['L'], rhs_g[b['q0']:b['q1']], lower=True, trans='T', check_finite=False)
         return np.concatenate([xD[:mN], xS])
 
     def woodbury(self, fields):
@@ -408,7 +495,7 @@ class Joint:
         capped records' directions. A capped record's direction for the state multiplier of area s and item k is its
         item amount times (its share in area s less the cell's share): the record's area shares as the share conditions
         see them."""
-        F, mN, nD = self.F, self.mN, self.mN + self.mA
+        F, nD = self.F, self.mN + self.mA
         recs = []
         for gi, (g, (E, e)) in enumerate(zip(self.groups, fields)):
             idx, kappa = self.capped(g, e)
@@ -425,9 +512,6 @@ class Joint:
         at, parts = 0, []
         CY = np.zeros((nD, r))
         Gd = []
-        blocks_of = {}
-        for b in F['blocks']:
-            blocks_of.setdefault(id(b['g']), []).append(b)
         for gi in sorted(by):
             g = self.groups[gi]
             E, e = fields[gi]
@@ -435,34 +519,40 @@ class Joint:
             sk = np.sqrt(np.array([k for _, k in by[gi]]))
             q = E[idx] / e[idx, None]
             Zc, Xc = g['Z'][idx], g['X'][idx]
-            rows = np.arange(at, at + len(idx))
-            CY[np.ix_(g['cols'], rows)] = (Xc / F['dN'][g['cols']][None, :] * sk[:, None]).T
-            GG = np.zeros((len(idx), len(idx)))
-            for b in blocks_of.get(id(g), []):
-                y = (q[:, b['s'], None] - g['share'][b['s'], b['ks']][None, :]) * Zc[:, b['ks']] / F['dS'][b['p']][None, :] * sk[:, None]    # [r_g, k]
-                V = sl.cho_solve((b['L'], True), y.T, check_finite=False)                                                                # [k, r_g]
-                GG += y @ V
-                CY[np.ix_(g['dense'], rows)] -= F['B'][np.ix_(g['dense'], b['p'])] @ V
+            r_g = len(idx)
+            rows = slice(at, at + r_g)
+            CY[g['cols'], rows] = (Xc / F['dN'][g['cols']][None, :] * sk[:, None]).T
+            n_state_g = g['n_state']
+            if n_state_g > 0:
+                U_g = np.empty((n_state_g, r_g))
+                for b in F['group_blocks'][gi]:
+                    y = (q[:, b['s'], None] - g['share'][b['s'], b['ks']][None, :]) * Zc[:, b['ks']] / F['dS'][b['gp0']:b['gp1']][None, :] * sk[:, None]
+                    U_g[b['q0']:b['q1']] = sl.solve_triangular(b['L'], y.T, lower=True, check_finite=False)
+                GG = U_g.T @ U_g
+                CY[g['dense'], rows] -= F['group_C'][gi].T @ U_g
+                del U_g
+            else:
+                GG = np.zeros((r_g, r_g))
             Gd.append((rows, GG))
             parts.append(dict(gi=gi, idx=idx, sk=sk, q=q, rows=rows))
-            at += len(idx)
+            at += r_g
         W = -(CY.T @ sl.lu_solve(F['lu'], CY, check_finite=False))
         del CY
         W = 0.5 * (W + W.T)
         for rows, GG in Gd:
-            W[np.ix_(rows, rows)] -= GG
+            W[rows, rows] -= GG
         W[np.diag_indices(r)] += 1.0
         LW, jitter = self.cholesky(W, 8, 1e-10, 10, 'the soft cap\'s system is not positive definite')
         return dict(r=r, r_all=r_all, parts=parts, LW=LW, jitter=jitter)
 
     def inverse(self, r):
         """The inverse of the scaled Hessian, with the soft cap's terms, times a scaled vector r (the Woodbury identity
-        applied to arrow)."""
+        applied to arrow). Kept across steps and used as an approximate inverse in conjugate gradients."""
         F, wood = self.F, self.F['wood']
         v = self.arrow(r)
         if wood['r'] == 0:
             return v
-        d = np.concatenate([F['dN'], F['dS']])
+        d = F['d']
         lN, ls = self.split(v / d)
         a = np.zeros(wood['r'])
         for part in wood['parts']:
@@ -474,13 +564,13 @@ class Joint:
         for part in wood['parts']:
             g, idx = self.groups[part['gi']], part['idx']
             c = part['sk'] * u[part['rows']]
-            np.add.at(back, g['cols'], g['X'][idx].T @ c)
+            back[g['cols']] += g['X'][idx].T @ c
             R = (g['Z'][idx].T @ (c[:, None] * part['q'])).T
-            back[self.mN + g['pos'][g['mask']]] = self.by_condition(g, R)
+            back[self.mN + g['p0']:self.mN + g['p1']] = self.by_condition(g, R)
         return v + self.arrow(back / d)
 
     def hess_vec(self, v, fields):
-        """The full Hessian, unscaled and with every term, times a vector v. Used to check a Newton step."""
+        """The full Hessian, unscaled and with every term, times a vector v."""
         lN, ls = self.split(v)
         out = np.zeros(self.mN + self.mS)
         for g, L, (E, e) in zip(self.groups, ls, fields):
@@ -490,29 +580,110 @@ class Joint:
             if len(idx):
                 q = E[idx] / e[idx, None]
                 de[idx] -= (kappa * (q * dz[idx]).sum(1))[:, None] * q
-            np.add.at(out, g['cols'], g['X'].T @ de.sum(1))
+            out[g['cols']] += g['X'].T @ de.sum(1)
             R = (g['Z'].T @ de).T
-            out[self.mN + g['pos'][g['mask']]] = self.by_condition(g, R)
+            out[self.mN + g['p0']:self.mN + g['p1']] = self.by_condition(g, R)
         return out + self.nu * v
 
-    def newton_step(self, g_vec, fields):
-        """The Newton step for the gradient g_vec, and the size of the remaining error in solving for it."""
-        self.factor(fields)
-        d = np.concatenate([self.F['dN'], self.F['dS']])
-        r0 = -g_vec / d
-        x = self.inverse(r0)
-        # Eliminating the state blocks subtracts nearly equal numbers, because a national total is the sum of its
-        # areas' amounts. A few refinement steps correct the step: each solves again for the part of the system the
-        # step still misses.
-        res_size = np.inf
-        for _ in range(3):
-            res = r0 - self.hess_vec(x / d, fields) / d
-            size = float(np.abs(res).max())
-            if size <= 1e-8 * float(np.abs(r0).max()) or size >= res_size:
+    @staticmethod
+    def _forcing_tol(size_g):
+        """How accurately to solve the step's linear system: looser (up to 5%) while the gradient is large, tightening
+        with the square root of the gradient down to 1e-8 once the gradient falls to 1e-5."""
+        if size_g <= 1e-5:
+            return 1e-8
+        return min(0.05, 0.5 * float(np.sqrt(size_g)))
+
+    def _cg_solve(self, g_vec, fields, eta, max_iter):
+        """Solve the current Hessian's linear system using conjugate gradients, with the stored factorization
+        (self.inverse) as an approximate inverse on the scaling self.F['d']. Returns the step, its relative true
+        residual, iteration count, slope along the gradient, and whether it met the tolerance eta."""
+        d = self.F['d']
+        b = -g_vec / d
+        b_inf = float(np.abs(b).max())
+        b_2 = float(np.linalg.norm(b))
+        if b_inf == 0.0:
+            return np.zeros_like(g_vec), 0.0, 0, 0.0, True
+        y = np.zeros_like(b)
+        r = b.copy()
+        z = self.inverse(r)
+        zr = float(z @ r)
+        if not np.isfinite(zr) or zr <= 0.0:
+            return np.zeros_like(g_vec), np.inf, 0, 0.0, False
+        p = z.copy()
+        best_y, best_res = None, np.inf
+        converged = False
+        it = 0
+        for it in range(1, max_iter + 1):
+            pr = float(p @ r)
+            if pr <= 0.0:
+                p = z.copy()
+                pr = zr
+            Ap = self.hess_vec(p / d, fields) / d
+            pAp = float(p @ Ap)
+            if not np.isfinite(pAp) or pAp <= 0.0:
                 break
-            res_size = size
-            x = x + self.inverse(res)
-        return x / d, size / max(float(np.abs(r0).max()), 1e-300)
+            alpha = pr / pAp
+            y = y + alpha * p
+            r_old = r
+            r = r - alpha * Ap
+            res_inf = float(np.abs(r).max())
+            res_2 = float(np.linalg.norm(r))
+            if res_inf < best_res:
+                best_y, best_res = y.copy(), res_inf
+            if res_inf <= eta * b_inf and res_2 <= eta * b_2:
+                converged = True
+                break
+            if it < max_iter:
+                z_new = self.inverse(r)
+                zr_new = float(z_new @ r)
+                if not np.isfinite(zr_new) or zr_new <= 0.0:
+                    break
+                beta = max(0.0, float(z_new @ (r - r_old)) / zr)
+                p = z_new + beta * p
+                z, zr = z_new, zr_new
+        if best_y is not None and best_res < float(np.abs(r).max()):
+            y = best_y
+            recompute_true = True
+        else:
+            recompute_true = it > 1 or not converged
+        step = y / d
+        if recompute_true:
+            r_true = b - self.hess_vec(step, fields) / d
+            true_res_inf = float(np.abs(r_true).max())
+        else:
+            true_res_inf = float(np.abs(r).max())
+        gs = float(g_vec @ step)
+        return step, true_res_inf / max(b_inf, 1e-300), it, gs, converged
+
+    def newton_step(self, g_vec, fields, size_g=None, force_refactor=False):
+        """The Newton step for the gradient g_vec, and the relative true residual. Reuses the previous factorization
+        as an approximate inverse in conjugate gradients while it stays close enough to the current Hessian, and
+        rebuilds it when the solve is slow, inaccurate, or the number of capped records changes significantly."""
+        if size_g is None:
+            size_g = float(np.abs(g_vec).max())
+        eta = self._forcing_tol(size_g)
+        n_capped = self.count_capped(fields)
+        need = (force_refactor or self.F is None or self._need_refactor
+                or abs(n_capped - self._factor_capped) > max(200, 0.25 * self._factor_capped))
+        if need:
+            self.factor(fields)
+            refactored = True
+        else:
+            refactored = False
+        step, residual, iters, gs, conv = self._cg_solve(g_vec, fields, eta, max_iter=20 if refactored else 10)
+        if not refactored:
+            accept_tol = max(10.0 * eta, 1e-6) if size_g <= 1e-5 else max(0.2, 2.0 * eta)
+            ok = np.isfinite(residual) and np.isfinite(gs) and gs < 0.0 and (conv or residual <= accept_tol)
+            if not ok:
+                self.factor(fields)
+                refactored = True
+                step, residual, iters, gs, conv = self._cg_solve(g_vec, fields, eta, max_iter=20)
+            elif iters > 6 or not conv:
+                self._need_refactor = True
+        if not np.isfinite(gs) or gs >= 0.0:
+            raise RuntimeError(f'Newton step does not point downhill after factoring (slope {gs:.3e}, residual {residual:.3e})')
+        self.last_step = dict(refactored=refactored, fcg_iters=iters, n_capped=n_capped, eta=eta)
+        return step, residual
 
     # --- Newton's method, with solver._newton's stopping rule and line search. ---
     def newton(self, lam, budget):
@@ -534,10 +705,11 @@ class Joint:
                 return lam, fields, 'converged'
             t0 = time.time()
             self.steps += 1
-            step, residual = self.newton_step(g, fields)
+            step, residual = self.newton_step(g, fields, size_g=size_g)
             t1 = time.time()
             a = 1.0
             gs = float(g @ step)
+            assert np.isfinite(gs) and gs < 0.0, f'Newton step must point downhill (slope {gs:.3e})'
             while True:
                 D_new, f_new = self.evaluate(lam + a * step)
                 if np.isfinite(D_new) and D_new <= D + 1e-4 * a * gs:
@@ -547,13 +719,27 @@ class Joint:
                     break
                 a /= 2
                 if a < 1e-12:
+                    if not self.last_step.get('refactored', True):
+                        # The reused factor's step stalled in the line search: rebuild the factor and retry once.
+                        step, residual = self.newton_step(g, fields, size_g=size_g, force_refactor=True)
+                        t1 = time.time()
+                        a = 1.0
+                        gs = float(g @ step)
+                        assert np.isfinite(gs) and gs < 0.0, f'Newton step must point downhill (slope {gs:.3e})'
+                        continue
                     return lam, fields, 'converged' if size_g < 100 * self.tol else 'stalled'
             lam, D, fields = lam + a * step, D_new, f_new
             w = self.F['wood']
+            ls_info = self.last_step
             gN = float(np.abs(g[:self.mN]).max())
-            say(f'step {self.steps}: largest gradient {size_g:.3e} (national {gN:.3e}), step size {a:.3g}, residual {residual:.1e}, above the cap {w["r_all"]}, '
-                f'cap jitter {w.get("jitter", 0.0):.0e}, {t1 - t0:.1f} s for the step ({self.timing["assemble"]:.1f} assemble, '
-                f'{self.timing["eliminate"]:.1f} eliminate, {self.timing["woodbury"]:.1f} cap), {time.time() - t1:.1f} s for the line search')
+            if ls_info['refactored']:
+                fac_str = (f'factored ({self.timing["assemble"]:.1f} assemble, '
+                           f'{self.timing["eliminate"]:.1f} eliminate, {self.timing["woodbury"]:.1f} cap)')
+            else:
+                fac_str = 'reused factor'
+            say(f'step {self.steps}: largest gradient {size_g:.3e} (national {gN:.3e}), step size {a:.3g}, residual {residual:.1e}, '
+                f'fcg {ls_info["fcg_iters"]}, above the cap {ls_info["n_capped"]}, cap jitter {w.get("jitter", 0.0):.0e}, '
+                f'{t1 - t0:.1f} s for the step ({fac_str}), {time.time() - t1:.1f} s for the line search')
         g = self.gradient(lam, fields)
         return lam, fields, 'converged' if np.abs(g).max() < self.tol else 'out of steps'
 
