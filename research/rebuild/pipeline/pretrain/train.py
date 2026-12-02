@@ -137,19 +137,20 @@ def train_batches(model, opt, sched, tr, plan, gen, per_record, device):
     """One pass over the training records. For each batch: hide some known values, have the network predict them,
     compute the loss, and update the network. The survey items with a reporting form hold the pass's draws. Returns
     the average loss."""
-    tot, seen = 0.0, 0
+    tot = torch.zeros((), dtype=torch.float64, device=device)
+    seen = 0
     for slots, idx in plan:
         values, weight = tr['values'][idx][:, M.slot_tensor(slots, device)], tr['weight'][idx]
         values, hidden = M.gate_shares(values, show_label(M.draw_hidden(values, gen), slots), slots)
-        with torch.autocast('cuda', dtype=torch.bfloat16):
+        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device == 'cuda'):
             loss = M.masked_loss(model, values, weight, hidden, slots, len(idx) * per_record)
         opt.zero_grad()
         loss.backward()
         opt.step()
         sched.step()
-        tot += loss.item() * len(idx)
+        tot += loss.detach().double() * len(idx)
         seen += len(idx)
-    return tot / seen
+    return float(tot) / seen
 
 
 @torch.no_grad()
@@ -194,21 +195,34 @@ def log_variables(model, te, logged, var_log, epoch, device):
     for src, names in logged.items():
         hb = te[src].nonzero().squeeze(1)
         slots = M.SOURCE_SLOTS[src]
+        pred = M.predicted_of(slots)
         hb_vals, hb_w = te['values'][hb][:, M.slot_tensor(slots, device)], te['pop_weight'][hb].double()
         present = hb_vals[:, C:] >= 0
         ch = M.safe_chunk(len(slots))
-        for v in names:
-            j = M.predicted_of(slots).index(P.index(v))
+        target_js = [P.index(v) for v in names]
+        all_p0 = {j: [] for j in target_js}
+        for i in range(0, len(hb_vals), ch):
+            h_all = model.last_layer(hb_vals[i:i + ch], present[i:i + ch], slots)
+            lps = model.head_log_probs(h_all, slots, target_js)
+            for j in target_js:
+                all_p0[j].append(lps[j][:, 0].exp())
+        all_p0 = {j: torch.cat(x) for j, x in all_p0.items()}
+        for v, pj in zip(names, target_js):
+            j = pred.index(pj)
             ok = present[:, j]
             only = torch.zeros_like(present)
             only[:, j] = True
-            row = {'pass': epoch, 'variable': v,
-                   'holders, actual (%)': 100 * float((hb_w * (ok & (hb_vals[:, C + j] != 0))).sum() / (hb_w * ok).sum())}
-            for lab, hid in [('only this hidden', only & present), ('all hidden', present)]:
-                p0 = torch.cat([model(hb_vals[i:i + ch], hid[i:i + ch], slots)[:, j, 0].exp()
-                                for i in range(0, len(hb_vals), ch)])
-                row[f'holders, {lab} (%)'] = 100 * float((hb_w * ok * (1 - p0.double())).sum() / (hb_w * ok).sum())
-            var_log.append(row)
+            hid_only = only & present
+            p0_only = torch.cat([model.head_log_probs(model.last_layer(hb_vals[i:i + ch], hid_only[i:i + ch], slots),
+                                                      slots, [pj])[pj][:, 0].exp()
+                                 for i in range(0, len(hb_vals), ch)])
+            den = (hb_w * ok).sum()
+            var_log.append({
+                'pass': epoch, 'variable': v,
+                'holders, actual (%)': 100 * float((hb_w * (ok & (hb_vals[:, C + j] != 0))).sum() / den),
+                'holders, only this hidden (%)': 100 * float((hb_w * ok * (1 - p0_only.double())).sum() / den),
+                'holders, all hidden (%)': 100 * float((hb_w * ok * (1 - all_p0[pj].double())).sum() / den),
+            })
     pd.DataFrame(var_log).to_csv(os.path.join(common.MODEL, 'var_log.csv'), index=False)
     model.train()
 
@@ -232,7 +246,8 @@ def main():
     model = M.new_model(device)
     tax_model = M.new_model(device).eval().requires_grad_(False)   # the averaged copy that gives the tax side
     forms = fillin.ReportingForms(model, tr, train_rows, gen, tax_model)
-    opt = torch.optim.AdamW(model.parameters(), lr=T['peak_learning_rate'], weight_decay=T['weight_decay'])
+    opt = torch.optim.AdamW(model.parameters(), lr=T['peak_learning_rate'], weight_decay=T['weight_decay'],
+                            fused=(device == 'cuda'))
     bs = T['batch']
     src_rows = {src: tr[src].nonzero().squeeze(1) for src in M.SOURCES}
     batches_per_pass = sum(math.ceil(len(r) / bs) for r in src_rows.values())
