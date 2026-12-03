@@ -207,18 +207,30 @@ assert len(COLUMNS) == len(set(COLUMNS)), 'a column twice in CONTRACT'
 NO_AGE_COLUMNS = ['age1', 'age2', 'dep_age1', 'dep_age2', 'dep_age3']   # -1 (no such person) becomes missing
 
 
-def convert(f):
-    """The year file f as the calculator's input table, with the columns in CONTRACT order, and a list of notes that
-    count what the conversion found. Every column of f that it reads must be present and have no missing value."""
+_READS_BASE = (
+    {s.split(' ')[0].rstrip(';') for n, st, s, _ in CONTRACT if st in (SAME, RENAMED)}
+    | set(NO_AGE_COLUMNS)
+    | {'filer', 'age_range', 'filing_status', 'n_dep', 'spouse_se_share', 'married', 'sole_prop', 'farm', 'part_se', 'se2',
+       'sex_primary', 'nontxbl_pens_dist', 'gross_ss', 'other_agi_remainder', 'farm_rent', 'sche_other', 'kg_lt',
+       'kg_dist', 'value.other_home', 'value.re_fund', 'w_kg_other_re', 'value.equities', 'w_kg_other', 'value.pass_throughs',
+       'w_kg_pass_throughs', 'value.primary_home', 'w_kg_primary_home', 'weight', 'ot', 'ot1', 'ot2'}
+)
+
+
+def needed_columns(available):
+    """The columns of file_<year>.parquet that convert() reads, intersected with available."""
+    avail = set(available)
+    zero_present = {n for n, st, _, _ in CONTRACT if st == ZERO and n in avail}
+    return (_READS_BASE | {'dep_filer_age', 'dep_filer_sex', 'gross_pens_dist'} | zero_present) & avail
+
+
+def convert_dict(f, unread_nulls=None, col_order=None):
+    """The core of convert(): returns the converted columns as a dict of arrays and the notes, without first building a
+    frame that a caller would immediately take apart."""
     notes = []
     x = lambda c: f[c].to_numpy(float)
     # 1. The columns of f that the conversion reads.
-    reads = {s.split(' ')[0].rstrip(';') for n, st, s, _ in CONTRACT if st in (SAME, RENAMED)} | set(NO_AGE_COLUMNS) \
-        | {'filer', 'age_range', 'filing_status', 'n_dep', 'spouse_se_share', 'married', 'sole_prop', 'farm', 'part_se', 'se2',
-           'sex_primary', 'nontxbl_pens_dist', 'gross_ss', 'other_agi_remainder', 'farm_rent', 'sche_other', 'kg_lt',
-           'kg_dist', 'value.other_home', 'value.re_fund', 'w_kg_other_re', 'value.equities', 'w_kg_other', 'value.pass_throughs',
-           'w_kg_pass_throughs', 'value.primary_home', 'w_kg_primary_home', 'weight', 'ot', 'ot1', 'ot2'} \
-        | {n for n, st, _, _ in CONTRACT if st == ZERO and n in f.columns}
+    reads = _READS_BASE | {n for n, st, _, _ in CONTRACT if st == ZERO and n in f.columns}
     # 2. dep_ssn1 to dep_ssn3 are missing where the record has no k-th dependent, and on a few records whose number of
     #    dependents and dependent ages disagree. They are set to 0 and counted. No other column the conversion reads
     #    may be missing.
@@ -234,6 +246,10 @@ def convert(f):
     gone = [c for c in f.columns if c in reads and f[c].isna().any()]
     assert not gone, f'missing values in the file: {gone}'
     other = {c: int(f[c].isna().sum()) for c in f.columns if c not in reads and f[c].isna().any()}
+    if unread_nulls:
+        other.update({c: n for c, n in unread_nulls.items() if c not in reads and n > 0})
+        if col_order is not None:
+            other = {c: other[c] for c in col_order if c in other}
     notes.append('missing values in columns the converter does not read (records): '
                  + (', '.join(f'{c} {n:,}' for c, n in other.items()) or 'none'))
     # 3. The columns taken as they are or renamed, and the ages, with -1 (no such person) as missing.
@@ -326,7 +342,13 @@ def convert(f):
     for k in (1, 2):
         base = out[f'wages{k}'] - out[f'tips{k}'] - out[f'ot{k}']
         notes.append(f'earner {k}: wages less tips less overtime below zero on {(base < -1e-6).sum():,} records')
-    frame = pd.DataFrame({c: out[c] for c in COLUMNS})
-    assert frame['id'].is_unique, 'record_id is not unique'
-    assert frame['filing_status'].isin([1, 2, 3, 4]).all(), 'a filing status outside 1-4'
-    return frame, notes
+    assert pd.Index(out['id']).is_unique, 'record_id is not unique'
+    assert np.isin(out['filing_status'], [1, 2, 3, 4]).all(), 'a filing status outside 1-4'
+    return out, notes
+
+
+def convert(f):
+    """The year file f as the calculator's input table, with the columns in CONTRACT order, and a list of notes that
+    count what the conversion found. Every column of f that it reads must be present and have no missing value."""
+    out, notes = convert_dict(f)
+    return pd.DataFrame({c: out[c] for c in COLUMNS}), notes

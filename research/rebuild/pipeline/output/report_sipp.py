@@ -35,7 +35,8 @@ def table(src, rows):
 def main():
     # 1. Read the file (adults only) and the SIPP tax units of the year mix, with the SIPP's tips and wages under the
     #    file's names. Give both sides their wage groups.
-    f = pd.read_parquet(f'{common.TILT}/file_{Y}.parquet')
+    cols = ['age_range', 'weight', 'married', 'wages', 'tips', 'tips1', 'tips2', 'tips_lh1', 'tips_lh2']
+    f = pd.read_parquet(f'{common.TILT}/file_{Y}.parquet', columns=cols)
     f = f[f['age_range'] < common.ADULT_RANGES].copy()
     f['w'] = f['weight']
     s = survey_mix.mixed_units('sipp')

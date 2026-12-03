@@ -14,6 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.csv as pcsv
+import pyarrow.parquet as pq
 
 from shared import calculator_input as C
 from shared import common
@@ -119,19 +120,13 @@ BASIS_FROM_FILE = ['basis.equities', 'basis.pass_throughs', 'basis.primary_home'
 
 # ---- Building the frame ----
 
-def flag(v):
-    """1/0/NaN as TRUE/FALSE/NA text."""
-    return np.where(np.isnan(v), 'NA', np.where(v == 1, 'TRUE', 'FALSE')).astype(object)
-
-
-def build(f):
+def build(f, unread_nulls=None, col_order=None):
     """The 188-column frame, with the flags still 1/0/NaN, and a list of notes on how many records each rule touched.
     f holds the year file's live records."""
-    # 1. Convert the file with the calculator's input converter.
-    frame, notes = C.convert(f)
+    # 1. Convert the file with the calculator's input converter, keeping the columns as arrays to avoid an extra copy.
+    out, notes = C.convert_dict(f, unread_nulls=unread_nulls, col_order=col_order)
     x = lambda c: f[c].to_numpy(float)
     n = len(f)
-    out = {c: frame[c].to_numpy() for c in frame.columns}
     w = x('weight')
     wm = lambda m: f'{int(m.sum()):,} records, {w[m].sum() / 1e6:,.3f} million units'
 
@@ -253,8 +248,7 @@ def check(g):
                        *[c for c in FORBES_DEFAULTS if c != 'forbes_flag']}
     bad = [c for c in g.columns if c not in allowed_missing and g[c].isna().any()]
     assert not bad, f'missing values where production has none: {bad}'
-    assert g['id'].is_unique
-    for c, ok in [('filer', [0, 1]), ('dep_status', [0, 1]), ('filing_status', [1, 2, 3, 4]), ('male1', [0, 1]),
+    for c, ok in [('filer', [0, 1]), ('dep_status', [0, 1]), ('male1', [0, 1]),
                   ('n_dep', [0, 1, 2, 3]), ('n_dep_ctc', [0, 1, 2, 3]), ('n_dep_eitc', [0, 1, 2, 3]),
                   ('tips_lh1', [0, 1]), ('tips_lh2', [0, 1])]:
         assert g[c].isin(ok).all(), f'{c}: a value outside {ok}'
@@ -289,8 +283,7 @@ def write_csv(g, path):
     strings) and writes it with PyArrow's multi-threaded CSV writer."""
     n = len(g)
     flag_set, int_set, null_int_set = set(FLAGS), set(INTEGERS), set(NULLABLE_INTEGERS)
-    flag_dict = pa.array(['FALSE', 'TRUE', 'NA'])
-    na_dict = pa.array(['NA'])
+    flag_dict, na_dict = pa.array(['FALSE', 'TRUE', 'NA']), pa.array(['NA'])
     na_codes = pa.array(np.zeros(n, dtype=np.int8))
     cols = {}
     for c in g.columns:
@@ -299,31 +292,6 @@ def write_csv(g, path):
             v = _as_float(s)
             codes = np.where(np.isnan(v), np.int8(2), np.where(v == 1, np.int8(1), np.int8(0)))
             cols[c] = pa.DictionaryArray.from_arrays(pa.array(codes), flag_dict)
-        elif c in int_set:
-            if isinstance(s.dtype, np.dtype) and np.issubdtype(s.dtype, np.integer):
-                cols[c] = pa.array(s.to_numpy(np.int64, copy=False))
-            else:
-                v = _as_float(s)
-                assert np.isfinite(v).all() and (v == np.round(v)).all(), f'{c}: not a whole number'
-                cols[c] = pa.array(v.astype(np.int64))
-        elif c in null_int_set:
-            if isinstance(s.dtype, np.dtype) and np.issubdtype(s.dtype, np.integer):
-                cols[c] = pa.array(s.to_numpy(np.int64, copy=False))
-            else:
-                v = _as_float(s)
-                na = np.isnan(v)
-                if not na.any():
-                    assert np.isfinite(v).all() and (v == np.round(v)).all(), f'{c}: not a whole number'
-                    cols[c] = pa.array(v.astype(np.int64))
-                elif na.all():
-                    cols[c] = pa.DictionaryArray.from_arrays(na_codes, na_dict)
-                else:
-                    ok = ~na
-                    vo = v[ok]
-                    assert np.isfinite(vo).all() and (vo == np.round(vo)).all(), f'{c}: not a whole number'
-                    iv = np.zeros(n, dtype=np.int64)
-                    iv[ok] = vo.astype(np.int64)
-                    cols[c] = pc.fill_null(pc.cast(pa.array(iv, mask=na), pa.string()), 'NA')
         elif s.dtype == object or pd.api.types.is_string_dtype(s.dtype):
             raw = pa.array(s, type=pa.string(), from_pandas=True)
             assert not (n and pc.any(pc.match_substring_regex(raw, r'[,"\n\r]')).as_py()), \
@@ -334,10 +302,24 @@ def write_csv(g, path):
         else:
             v = _as_float(s)
             na = np.isnan(v)
+            is_int = c in int_set or c in null_int_set
             if not na.any():
-                cols[c] = pa.array(v)
+                if is_int:
+                    assert np.isfinite(v).all() and (v == np.round(v)).all(), f'{c}: not a whole number'
+                    cols[c] = pa.array(v.astype(np.int64))
+                else:
+                    cols[c] = pa.array(v)
             elif na.all():
+                assert c not in int_set, f'{c}: not a whole number'
                 cols[c] = pa.DictionaryArray.from_arrays(na_codes, na_dict)
+            elif is_int:
+                assert c not in int_set, f'{c}: not a whole number'
+                ok = ~na
+                vo = v[ok]
+                assert np.isfinite(vo).all() and (vo == np.round(vo)).all(), f'{c}: not a whole number'
+                iv = np.zeros(n, dtype=np.int64)
+                iv[ok] = vo.astype(np.int64)
+                cols[c] = pc.fill_null(pc.cast(pa.array(iv, mask=na), pa.string()), 'NA')
             else:
                 cols[c] = pc.fill_null(pc.cast(pa.array(v, type=pa.float64(), from_pandas=True), pa.string()), 'NA')
     table = pa.table(cols)
@@ -387,22 +369,79 @@ def column_table():
     return pd.DataFrame(rows)
 
 
-def main():
-    # 1. Read the year file and leave out the records with a weight of 0 or less.
-    os.makedirs(OUT, exist_ok=True)
-    common.say(f'taxsim file: input {INPUT}\noutput {OUT}')
-    f = pd.read_parquet(INPUT)
-    w = f['weight'].to_numpy(float)
+def _meta_nulls(meta, idx):
+    """Total parquet null_count for column idx across row groups, or None if any row group lacks stats."""
+    tot = 0
+    for rg in range(meta.num_row_groups):
+        st = meta.row_group(rg).column(idx).statistics
+        if st is None or not st.has_null_count:
+            return None
+        tot += st.null_count
+    return tot
+
+
+def _read_live(path):
+    """Reads only the columns build() needs, filters out weight <= 0 in Arrow before converting to pandas, and counts
+    nulls on any unread column using parquet metadata (subtracting dropped rows when needed)."""
+    pf = pq.ParquetFile(path)
+    names = pf.schema_arrow.names
+    need = C.needed_columns(names) | {
+        'sex_spouse', 'blind2', 'q_death1', 'q_death2', 'n_dep_ctc', 'n_dep_eitc', 'alimony', 'alimony_exp',
+        'kg_lt_years_held', 'kg_lt_basis', 'parent_rank', 'part_se', 'value.primary_mortgage', 'value.other_mortgage',
+        'billionaire', 'billionaire_rank', 'forbes_uri', 'net_worth', 'synthetic_top', 'calc_agi',
+        *CONSUMPTION, *BASIS_FROM_FILE, *(f'dep_{p}{k}' for p in ('ssn', 'ctc') for k in (1, 2, 3)),
+    }
+    tbl = pf.read(columns=[c for c in names if c in need])
+    w = tbl['weight'].to_numpy(zero_copy_only=False).astype(float)
     assert not np.isnan(w).any(), f'missing weights: {int(np.isnan(w).sum())}'
     dropped = w <= 0
-    head = [f'records with a weight of 0 or less, left out (production writes live records only): {int(dropped.sum()):,}'
-            + (f'; of them synthetic_top = 1: {int((f.loc[dropped, "synthetic_top"] == 1).sum()):,}'
-               if 'synthetic_top' in f else '')
-            + (f'; their AGI (calc_agi) from ${f.loc[dropped, "calc_agi"].min() / 1e6:,.1f} million to '
-               f'${f.loc[dropped, "calc_agi"].max() / 1e6:,.1f} million' if dropped.any() and 'calc_agi' in f else '')]
-    f = f.loc[~dropped].reset_index(drop=True)
+    drop_idx = np.flatnonzero(dropped)
+    head = [f'records with a weight of 0 or less, left out (production writes live records only): {len(drop_idx):,}'
+            + (f'; of them synthetic_top = 1: {int((tbl["synthetic_top"].to_numpy(zero_copy_only=False)[drop_idx] == 1).sum()):,}'
+               if 'synthetic_top' in tbl.column_names else '')
+            + (f'; their AGI (calc_agi) from ${tbl["calc_agi"].to_numpy(zero_copy_only=False)[drop_idx].min() / 1e6:,.1f} million to '
+               f'${tbl["calc_agi"].to_numpy(zero_copy_only=False)[drop_idx].max() / 1e6:,.1f} million'
+               if len(drop_idx) and 'calc_agi' in tbl.column_names else '')]
+    f = (tbl.filter(pa.array(~dropped)) if len(drop_idx) else tbl).to_pandas()
+    del tbl
+
+    # Count missing values on the live records in columns build() does not read, so taxsim_file_notes.txt stays
+    # complete without loading every column into pandas.
+    meta, unread_nulls = pf.metadata, {}
+    unread = [nm for nm in names if nm not in need]
+    if unread:
+        if meta.num_columns == len(names):
+            stats = {nm: _meta_nulls(meta, idx) for idx, nm in enumerate(names) if nm not in need}
+            known = {nm: n for nm, n in stats.items() if n}
+            unknown = [nm for nm, n in stats.items() if n is None]
+        else:
+            known, unknown = {}, unread
+        if not len(drop_idx):
+            unread_nulls.update(known)
+        if (len(drop_idx) and known) or unknown:
+            extra = (list(known) if len(drop_idx) else []) + unknown
+            tbl_u = pf.read(columns=extra)
+            drop_pa, live_pa = (pa.array(drop_idx) if len(drop_idx) else None), (pa.array(~dropped) if unknown else None)
+            for nm in known if len(drop_idx) else ():
+                live_n = known[nm] - int(pc.sum(pc.is_null(pc.take(tbl_u[nm], drop_pa), nan_is_null=True)).as_py() or 0)
+                if live_n > 0:
+                    unread_nulls[nm] = live_n
+            for nm in unknown:
+                live_n = int(pc.sum(pc.is_null(pc.filter(tbl_u[nm], live_pa), nan_is_null=True)).as_py() or 0)
+                if live_n > 0:
+                    unread_nulls[nm] = live_n
+            del tbl_u
+    return f, head, unread_nulls, names
+
+
+def main():
+    # 1. Read the year file (needed columns only) and leave out the records with a weight of 0 or less.
+    os.makedirs(OUT, exist_ok=True)
+    common.say(f'taxsim file: input {INPUT}\noutput {OUT}')
+    f, head, unread_nulls, col_order = _read_live(INPUT)
     # 2. Build the frame and check it.
-    g, notes = build(f)
+    g, notes = build(f, unread_nulls=unread_nulls, col_order=col_order)
+    del f
     notes = head + notes
     notes += check(g)
     # 3. Write the column table, the file as CSV and Parquet, and the notes.

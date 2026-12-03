@@ -156,8 +156,8 @@ def grow_dollars(df, s, t, mode='per_return_growth'):
 
     # 4. Grow the SCF items. The SCF of year y is the wave of income year y - 1. The growth per tax unit comes from the
     #    SCF rows of the training table.
-    scf = pd.read_parquet(common.TABLE, columns=['source', 'year', 'weight'] + BT.SCF_AMOUNTS)
-    scf = scf[scf.source == 'scf']
+    scf = pd.read_parquet(common.TABLE, columns=['source', 'year', 'weight'] + BT.SCF_AMOUNTS,
+                          filters=[('source', '==', 'scf')])
     grown_scf = [v for v in scf_cols if v not in BT.SCF_RATIOS]
     cache = {}
     for v in scf_cols:
@@ -237,16 +237,16 @@ def start_nonfilers():
     """The number of non-filers to which the start's non-filer weights are scaled: the CPS's expected number of
     non-filers in the year. A year between two CPS years takes the geometric mean of the nearest CPS years on either
     side. That value only scales the start; it is not a target. Returns the count and a note for summary.md."""
-    have = TLS.cps_years()
-    n = TLS.nonfiler_count(Y)
-    if Y in have:
+    res = TLS.cps_interpolate(Y, TLS.nonfiler_count_exact)
+    n = res.value
+    if res.mode == 'exact':
         return n, ''
-    if Y > max(have):   # after the last CPS year: the last year's count grown with the population
-        return n, f'past the last CPS year ({max(have)}): its expected non-filers grown with the Social Security area population'
-    lo, hi = TLS.cps_neighbours(Y)
-    note = (f'no CPS units for {Y}: the geometric mean of the CPS\'s expected non-filers in {lo} '
-            f'({TLS.nonfiler_count(lo) / 1e6:.2f} million) and {hi} ({TLS.nonfiler_count(hi) / 1e6:.2f} million), a '
-            f'placeholder for scaling the start only')
+    if res.mode == 'after':
+        return n, f'past the last CPS year ({res.info}): its expected non-filers grown with the Social Security area population'
+    lo, hi = res.info
+    note = (f"no CPS units for {Y}: the geometric mean of the CPS's expected non-filers in {lo} "
+            f"({res.extra[0] / 1e6:.2f} million) and {hi} ({res.extra[1] / 1e6:.2f} million), a "
+            f"placeholder for scaling the start only")
     common.say(note)
     return n, note
 

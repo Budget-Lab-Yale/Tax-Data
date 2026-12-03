@@ -256,12 +256,6 @@ def thin_page(th):
            f"(warning: fewer than {THIN['warning'][0]} effective records or a weight factor above "
            f"{THIN['warning'][1]}; stop: fewer than {THIN['stop'][0]} or above {THIN['stop'][1]}).", '']
     if len(th):
-        flagged = th[th['flag'] != '']
-        why = flagged['why'].fillna('').astype(str)
-        only = flagged[~why.str.contains('effective')] if why.ne('').all() else flagged.iloc[:0]
-        if len(only):
-            out += [f"{len(only)} of the {len(flagged)} flags are tripped by the weight factor alone, in cells resting "
-                    f"on {only['effective_records'].min():,.0f} or more effective records.", '']
         s = th.head(TOP)
         out += ['The thinnest cells:', '', table(pd.DataFrame({
             'target': s['what'], 'cell': s['cell'],
@@ -398,42 +392,93 @@ def table_16_cells(year):
     return rows
 
 
+def _agi_bins(a, cells):
+    """Sorted finite AGI cutoffs from cells and each record's AGI class index. Records with missing AGI are placed in
+    an extra slot past the top class so no bracket includes them."""
+    edges = np.array(sorted({e for c in cells for e in (c['lo'], c['hi']) if np.isfinite(e)}), float)
+    n_bins = len(edges) + 1
+    bins = np.where(np.isnan(a), n_bins, np.searchsorted(edges, a, side='right'))
+    return edges, bins, n_bins
+
+
+def _span(edges, n_bins, lo, hi):
+    """The slice of AGI classes covered by [lo, hi)."""
+    return (0 if not np.isfinite(lo) else int(np.searchsorted(edges, lo, side='left')) + 1,
+            n_bins if not np.isfinite(hi) else int(np.searchsorted(edges, hi, side='left')) + 1)
+
+
 def file_values(cells, df, weights):
     """The file's value of each published cell, under each set of weights, and the records it rests on."""
+    if not cells:
+        return cells
     filer = df['filer'].to_numpy() == 1
     dep = filer & (df['age_range'].to_numpy() >= common.ADULT_RANGES)
-    a = df['agi'].to_numpy(float)
-    rng, mars = df['age_range'].to_numpy(), df['filing_status'].to_numpy()
-    fn_cache, bracket = {}, {}
-    t16 = pd.DataFrame([c for c in cells if c['table'] == '1.6'])
-    for c in cells:
-        key = (c['lo'], c['hi'])
-        if key not in bracket:
-            bracket[key] = (a >= c['lo']) & (a < c['hi'])
-        inside = bracket[key] & (filer if c['_pop'] == 'filers' else dep)
-        if c['table'] == '1.6':
-            status = c['_mars']
-            inside = inside & (True if status is None else mars == status)
-            k = T16_AGE[c['row']]
-            # Dependent filers under 26 count in the under-26 row. Those 26 and over are spread over the five older
-            # rows in proportion to this table's counts in the same filing status and AGI column. A cell SOI left blank
-            # gets no share; its neighbours carry its returns, and merge_combined joins them.
-            if k == 0:
-                x = np.isin(rng, [0, common.DEPENDENT_RANGES[0], common.DEPENDENT_RANGES[1]]).astype(float)
-            else:
-                col = t16[(t16['panel'] == c['panel']) & (t16['lo'] == c['lo']) & (t16['hi'] == c['hi'])]
-                older = col[col['row'] != 'Under 26']['published'].fillna(0.0)
-                share = c['published'] / older.sum() if older.sum() > 0 and np.isfinite(c['published']) else 0.0
-                x = (rng == k) + share * (rng == common.DEPENDENT_RANGES[-1])
-        else:
-            if id(c['_fn']) not in fn_cache:
-                fn_cache[id(c['_fn'])] = c['_fn'](df)
-            v = fn_cache[id(c['_fn'])]
-            x = v if c['statistic'] == 'amount' else (v != 0).astype(float)
-        xs = x * inside
-        for name, w in weights.items():
-            c[name] = float(xs @ w)
-        c['records'] = int((xs != 0).sum())
+    a, rng, mars = df['agi'].to_numpy(float), df['age_range'].to_numpy(), df['filing_status'].to_numpy()
+    t16 = [c for c in cells if c['table'] == '1.6']
+    other = [c for c in cells if c['table'] != '1.6']
+
+    # Tables 1.4 and 1.7: assign each record to its AGI class once per population and sum each unique line by class.
+    fn_cache = {}
+    for pop_name, pmask in (('filers', filer), ('dependent filers', dep)):
+        pcells = [c for c in other if c['_pop'] == pop_name]
+        if not pcells:
+            continue
+        edges, bins, n_bins = _agi_bins(a[pmask], pcells)
+        n_slots = n_bins + 1   # last slot holds records with missing AGI, excluded from every bracket
+        w_p = {nm: w[pmask] for nm, w in weights.items()}
+        by_fn = {}
+        for c in pcells:
+            by_fn.setdefault(id(c['_fn']), []).append(c)
+        for fid, fcells in by_fn.items():
+            if fid not in fn_cache:
+                fn_cache[fid] = fcells[0]['_fn'](df)
+            v = fn_cache[fid][pmask]
+            nz = v != 0
+            bnz = bins[nz]
+            rec_b = np.bincount(bnz, minlength=n_slots)
+            stats = {c['statistic'] for c in fcells}
+            amt = {nm: np.bincount(bins, weights=v * w_p[nm], minlength=n_slots) for nm in weights} if 'amount' in stats else None
+            cnt = {nm: np.bincount(bnz, weights=w_p[nm][nz], minlength=n_slots) for nm in weights} if 'count' in stats else None
+            for c in fcells:
+                b0, b1 = _span(edges, n_bins, c['lo'], c['hi'])
+                tbl = amt if c['statistic'] == 'amount' else cnt
+                for nm in weights:
+                    c[nm] = float(tbl[nm][b0:b1].sum())
+                c['records'] = int(rec_b[b0:b1].sum())
+
+    # Table 1.6: sum all filers once by filing status, age group and AGI class.
+    # Dependent filers under 26 count in the under-26 row. Those 26 and over are spread over the five older
+    # rows in proportion to this table's counts in the same filing status and AGI column. A cell SOI left blank
+    # gets no share; its neighbours carry its returns, and merge_combined joins them.
+    if t16:
+        edges, bins, n_bins = _agi_bins(a[filer], t16)
+        n_slots = n_bins + 1
+        mars_f = mars[filer].astype(int)
+        cell_mars = [int(c['_mars']) for c in t16 if c['_mars'] is not None]
+        n_mars = max([int(mars_f.max()) if len(mars_f) else 0] + cell_mars) + 1
+        dep_older = max(T16_AGE.values()) + 1
+        n_age = dep_older + 1
+        age_map = np.arange(common.N_RANGES, dtype=int)
+        age_map[common.DEPENDENT_RANGES[0]] = T16_AGE['Under 26']
+        age_map[common.DEPENDENT_RANGES[1]] = T16_AGE['Under 26']
+        age_map[common.DEPENDENT_RANGES[-1]] = dep_older
+        flat = (mars_f * n_age + age_map[rng[filer].astype(int)]) * n_slots + bins
+        tot_b = n_mars * n_age * n_slots
+        cnt = np.bincount(flat, minlength=tot_b).reshape(n_mars, n_age, n_slots)
+        wt = {nm: np.bincount(flat, weights=w[filer], minlength=tot_b).reshape(n_mars, n_age, n_slots) for nm, w in weights.items()}
+        older_sum = {}
+        for c in t16:
+            if c['row'] != 'Under 26' and np.isfinite(c['published']):
+                k_ = (c['panel'], c['lo'], c['hi'])
+                older_sum[k_] = older_sum.get(k_, 0.0) + c['published']
+        for c in t16:
+            b0, b1 = _span(edges, n_bins, c['lo'], c['hi'])
+            ms, k = (slice(None) if c['_mars'] is None else int(c['_mars'])), T16_AGE[c['row']]
+            os_ = older_sum.get((c['panel'], c['lo'], c['hi']), 0.0) if k else 0.0
+            sh = c['published'] / os_ if k and os_ > 0 and np.isfinite(c['published']) else 0.0
+            for nm in weights:
+                c[nm] = float(wt[nm][ms, k, b0:b1].sum() + (sh * wt[nm][ms, dep_older, b0:b1].sum() if k else 0.0))
+            c['records'] = int(cnt[ms, k, b0:b1].sum() + (cnt[ms, dep_older, b0:b1].sum() if sh != 0.0 else 0))
     return cells
 
 
@@ -680,14 +725,6 @@ def _cell_list(df, items):
     return cells
 
 
-def _dollar_matrices(df):
-    """Dollar items list and dense (records, items) matrices of amounts X and nonzero indicators NZ."""
-    items = dollar_items(df)
-    X = df[items].to_numpy(float)
-    NZ = (X != 0).astype(float)
-    return items, X, NZ
-
-
 def targeted_variables(tl):
     """The file's variables that some target constrains: the target list's variable column (rows with none, such as
     counts of returns, name no variable)."""
@@ -723,87 +760,100 @@ def moves_page(m):
             'Full table: report_moves.csv (moves on targeted variables after the others).']
 
 
-def moves_and_models(df, w0, w1, tv, notes):
-    """Sections 4 and 5 together: builds the dollar and nonzero tables once, computes before/after totals per cell,
-    and when the file comes from multiple networks evaluates each network on its own rows alone (counting each
-    network's nonzero records directly for both holders and totals). Returns (moves_df, models_df_or_None)."""
-    items, X, NZ = _dollar_matrices(df)
-    labels = [label(v) for v in items]
-    W_ba = np.vstack([w0, w1])
+def _chunked_stats(col_arrays, cell_masks, w0, w1, ks, model, w_scaled, chunk=16384):
+    """Accumulates weighted totals, gross totals (sum of absolute values), weighted holder counts and unweighted
+    record counts across every cell and model, reading the dollar columns in slices of `chunk` records at a time so
+    the full file is never copied."""
+    n_c, n_m, n_cols, n_rec = len(cell_masks), len(ks), len(col_arrays), len(w0)
+    # Rows of the stacked weight block W_buf (for each slice of records):
+    #   [0, 2*n_c)             : starting weight (2*ci) and final weight (2*ci + 1) on cell ci
+    #   [2*n_c, n_wt)          : each model's scaled weight on cell ci (2*n_c + ci*n_m + ki)
+    #   [n_wt, n_wt + n_c)     : unweighted 0/1 membership in cell ci (for total nonzero records)
+    #   [n_wt + n_c, n_nz)     : unweighted 0/1 membership in cell ci and model ki (for per-model records)
+    n_wt, n_nz = (2 + n_m) * n_c, (3 + 2 * n_m) * n_c
+    tot_acc, gross_acc, nz_acc = np.zeros((n_wt, n_cols)), np.zeros((2 * n_c, n_cols)), np.zeros((n_nz, n_cols))
+    X_buf, N_buf, W_buf = np.empty((chunk, n_cols)), np.empty((chunk, n_cols)), np.empty((n_nz, chunk))
+    for s in range(0, n_rec, chunk):
+        e = min(s + chunk, n_rec)
+        B = e - s
+        Xb, Nb, Wb = X_buf[:B], N_buf[:B], W_buf[:, :B]
+        for j, arr in enumerate(col_arrays):
+            Xb[:, j] = arr[s:e]
+        w0b, w1b = w0[s:e], w1[s:e]
+        mod_b, ws_b = (model[s:e], w_scaled[s:e]) if n_m else (None, None)
+        ones = np.ones(B, bool)
+        for ci, m in enumerate(cell_masks):
+            mc = ones if m is None else m[s:e]
+            mcf = mc.astype(float)
+            Wb[2 * ci], Wb[2 * ci + 1], Wb[n_wt + ci] = w0b * mcf, w1b * mcf, mcf
+            for ki, k in enumerate(ks):
+                mk = (mc & (mod_b == k)).astype(float)
+                Wb[2 * n_c + ci * n_m + ki], Wb[n_wt + n_c + ci * n_m + ki] = ws_b * mk, mk
+        tot_acc += Wb[:n_wt] @ Xb
+        np.not_equal(Xb, 0.0, out=Nb)
+        np.abs(Xb, out=Xb)
+        gross_acc += Wb[:2 * n_c] @ Xb
+        nz_acc += Wb @ Nb
+    return tot_acc, gross_acc, nz_acc
 
-    has_models = False
-    ks = []
+
+def moves_and_models(df, w0, w1, tv, notes):
+    """Sections 4 and 5 together: computes before/after totals per cell, and when the file comes from multiple
+    networks evaluates each network on its own rows alone (counting each network's nonzero records directly for both
+    holders and totals). Works through the records in slices so it does not hold a full copy of the dollar columns.
+    Returns (moves_df, models_df_or_None)."""
+    items = dollar_items(df)
+    labels = [label(v) for v in items]
+    col_arrays = [df[v].to_numpy(float, copy=False) for v in items]
+
+    ks, model, w_scaled = [], None, None
     if 'model' not in df:
         notes.append('The file has no model column: it comes from one trained model, so there is nothing to compare.')
     else:
         model = df['model'].to_numpy()
-        ks = sorted(pd.unique(model))
-        if len(ks) < 2:
-            notes.append(f'Every record comes from one model ({ks[0]}): nothing to compare.')
+        found = sorted(pd.unique(model))
+        if len(found) < 2:
+            notes.append(f'Every record comes from one model ({found[0]}): nothing to compare.')
         else:
-            has_models = True
-            W_tot = w1.sum()
-            w_scaled = np.zeros(len(df), dtype=float)
+            ks = found
+            W_tot, w_scaled = w1.sum(), np.zeros(len(df), float)
             for k in ks:
                 mk = model == k
                 w_scaled[mk] = w1[mk] * (W_tot / w1[mk].sum())
 
-    mv_rows, mt_rows = [], []
-    m_cols = [f'model {k}' for k in ks]
-    for cell, m, cols in _cell_list(df, items):
-        Xm = X if m is None else X[m]
-        Nm = NZ if m is None else NZ[m]
-        if cols is not None:
-            Xm, Nm = Xm[:, cols], Nm[:, cols]
-        Wm = W_ba if m is None else W_ba[:, m]
-        hold = Wm @ Nm
-        tot = Wm @ Xm
-        gross = Wm @ np.abs(Xm)
-        rec = Nm.sum(0)
-        c_idx = range(len(items)) if cols is None else cols
-
-        if has_models:
-            model_m = model if m is None else model[m]
-            ws_m = w_scaled if m is None else w_scaled[m]
-            n_c = len(c_idx)
-            m_hold = np.empty((len(ks), n_c), dtype=float)
-            m_tot = np.empty((len(ks), n_c), dtype=float)
-            m_rec = np.empty((len(ks), n_c), dtype=float)
-            for ki, k in enumerate(ks):
-                sel = model_m == k
-                Nm_k = Nm[sel]
-                wk = ws_m[sel]
-                m_hold[ki] = wk @ Nm_k
-                m_tot[ki] = wk @ Xm[sel]
-                m_rec[ki] = Nm_k.sum(0)
-            min_rec = m_rec.min(0)
-
-        for j, c in enumerate(c_idx):
-            lab, var, rj = labels[c], items[c], int(rec[j])
-            mv_rows.append({'statistic': 'holders', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
-                            'before': hold[0, j], 'after': hold[1, j],
-                            'before gross': hold[0, j], 'after gross': hold[1, j]})
-            mv_rows.append({'statistic': 'total', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
-                            'before': tot[0, j], 'after': tot[1, j],
-                            'before gross': gross[0, j], 'after gross': gross[1, j]})
-            if has_models:
-                mrj = int(min_rec[j])
-                r0 = {'statistic': 'holders', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
-                      'pooled': hold[1, j]}
-                r1 = {'statistic': 'total', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
-                      'pooled': tot[1, j]}
-                for ki, mc in enumerate(m_cols):
-                    r0[mc] = m_hold[ki, j]
-                    r1[mc] = m_tot[ki, j]
-                r0['pooled gross'] = hold[1, j]
-                r1['pooled gross'] = gross[1, j]
-                r0['fewest records in a model'] = mrj
-                r1['fewest records in a model'] = mrj
-                mt_rows.append(r0)
-                mt_rows.append(r1)
+    all_cells = _cell_list(df, items)
+    mv_rows, mt_rows, m_cols = [], [], [f'model {k}' for k in ks]
+    n_m = len(ks)
+    # Group cells that share the same set of dollar columns (all items vs the two-column wage cells) and sum each group
+    # in one pass over the file.
+    by_cols = {}
+    for cell, m, cols in all_cells:
+        by_cols.setdefault(None if cols is None else tuple(cols), []).append((cell, m))
+    for ckey, group in by_cols.items():
+        c_idx = list(range(len(items))) if ckey is None else list(ckey)
+        tot_acc, gross_acc, nz_acc = _chunked_stats(
+            [col_arrays[c] for c in c_idx], [m for _, m in group], w0, w1, ks, model, w_scaled)
+        n_c, n_wt = len(group), (2 + n_m) * len(group)
+        for ci, (cell, _) in enumerate(group):
+            hold, tot, gross, rec = nz_acc[2 * ci:2 * ci + 2], tot_acc[2 * ci:2 * ci + 2], gross_acc[2 * ci:2 * ci + 2], nz_acc[n_wt + ci]
+            a_m, b_m = 2 * n_c + ci * n_m, 2 * n_c + (ci + 1) * n_m
+            min_rec = nz_acc[n_wt + n_c + ci * n_m:n_wt + n_c + (ci + 1) * n_m].min(0) if n_m else None
+            for j, c in enumerate(c_idx):
+                lab, var, rj = labels[c], items[c], int(round(rec[j]))
+                mv_rows.append({'statistic': 'holders', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                                'before': hold[0, j], 'after': hold[1, j], 'before gross': hold[0, j], 'after gross': hold[1, j]})
+                mv_rows.append({'statistic': 'total', 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                                'before': tot[0, j], 'after': tot[1, j], 'before gross': gross[0, j], 'after gross': gross[1, j]})
+                if n_m:
+                    mrj = int(round(min_rec[j]))
+                    for st_n, pooled, arr, pg in (('holders', hold[1, j], nz_acc[a_m:b_m, j], hold[1, j]),
+                                                  ('total', tot[1, j], tot_acc[a_m:b_m, j], gross[1, j])):
+                        mt_rows.append({'statistic': st_n, 'item': lab, 'variable': var, 'cell': cell, 'records': rj,
+                                        'pooled': pooled, **dict(zip(m_cols, arr)),
+                                        'pooled gross': pg, 'fewest records in a model': mrj})
 
     mv = moves(pd.DataFrame(mv_rows), tv)
-    if not has_models:
+    if not n_m:
         return mv, None
 
     st = pd.DataFrame(mt_rows)

@@ -18,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+from collections import namedtuple
 from functools import lru_cache
 
 import numpy as np
@@ -429,12 +430,30 @@ def published_14(soi, year, cells, v, stats, table='1.4'):
 
 
 @lru_cache(maxsize=None)
+def _soi_csv(path):
+    """A published SOI CSV table as strings, read once and cached; callers must not modify the returned table."""
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def _soi_rows(path, year, table=None, panel=None, row_label=None):
+    """Rows of a published SOI CSV matching year and any optional filters."""
+    t = _soi_csv(path)
+    m = t['tax_year'] == str(year)
+    if table is not None:
+        m &= t['table'] == str(table)
+    if panel is not None:
+        m &= t['panel'] == panel
+    if row_label is not None:
+        m &= t['row_label'] == row_label
+    return t[m]
+
+
+@lru_cache(maxsize=None)
 def table_17(year):
     """Table 1.7 (dependent filers) of a year from the SOI mirror, all returns, by AGI bracket. One row per published
     cell, with lo and hi (the bracket: -inf and inf at the ends, NaN for the all-AGI row), label, item, value (as
     published, amounts in thousands) and flag."""
-    t = pd.read_csv(os.path.join(TG.MIRROR, CAT['sources']['soi 1.7']['file']), dtype=str, keep_default_na=False)
-    t = t[(t['tax_year'] == str(year)) & (t['table'] == '1.7') & (t['panel'] == 'All returns')]
+    t = _soi_rows(os.path.join(TG.MIRROR, CAT['sources']['soi 1.7']['file']), year, table='1.7', panel='All returns')
     assert len(t), f'Table 1.7 {year}: not in the SOI mirror'
     edge = lambda a, inf: np.nan if a == '' else inf if a in ('-Inf', 'Inf') else float(a)
     return pd.DataFrame({'lo': [edge(a, -np.inf) for a in t['row_agi_lo']],
@@ -453,13 +472,6 @@ def table_17_item(v, st):
     return items[st]
 
 
-@lru_cache(maxsize=None)
-def _table_14a(year):
-    t = pd.read_csv(os.path.join(TG.MIRROR, CAT['sources']['soi 1.4A']['file']), dtype=str, keep_default_na=False)
-    return t[(t['tax_year'] == str(year)) & (t['table'] == '1.4A') & (t['panel'] == 'All returns')
-             & (t['row_label'] == 'All returns, total')]
-
-
 def published_14a(year, cells, v, stats):
     """Target rows from Table 1.4A, sales of capital assets on Schedule D, read from the SOI mirror: the all-AGI total
     of the count and amount items that the variable names under "soi 1.4A" in the catalog. Amounts are published in
@@ -467,7 +479,8 @@ def published_14a(year, cells, v, stats):
     (c,) = cells
     assert c['agi'] is None and not c['parts'], f'Table 1.4A: all-AGI totals only, not {c["label"]}'
     items = variable_def(v).get('soi 1.4A')
-    t = _table_14a(year)
+    t = _soi_rows(os.path.join(TG.MIRROR, CAT['sources']['soi 1.4A']['file']), year, table='1.4A',
+                  panel='All returns', row_label='All returns, total')
     out = []
     for st in stats:
         assert items and st in items, f'Table 1.4A: no item for {v} {st} in the catalog'
@@ -528,12 +541,6 @@ def published_17(soi, year, cells, v, stats):
     return out
 
 
-@lru_cache(maxsize=None)
-def _table_25(year):
-    t = pd.read_csv(os.path.join(TG.MIRROR, 'bysize_eitc.csv'), dtype=str, keep_default_na=False)
-    return t[(t.tax_year == str(year)) & (t.row_label == 'Total')]
-
-
 def published_25(year, cells, v, stats):
     """Target rows from SOI Table 2.5: returns with the earned income credit by the number of qualifying children,
     all AGI (the mirror's bysize_eitc.csv, row Total). For each group of children (grouping eitc_children, on
@@ -541,7 +548,7 @@ def published_25(year, cells, v, stats):
     Table 1.4's nearest cells (errors.borrow_cv), as for the other tables' counts and amounts."""
     lab = {'none': 'no qualifying children', 'one': 'one qualifying child', 'two': 'two qualifying children',
            'three or more': 'three or more qualifying children'}
-    t = _table_25(year)
+    t = _soi_rows(os.path.join(TG.MIRROR, 'bysize_eitc.csv'), year, row_label='Total')
     assert len(t), f'Table 2.5 {year}: no Total row in bysize_eitc.csv'
     donors, _ = errors.soi_cells(year)
     rows = []
@@ -672,8 +679,8 @@ def table_16_by_agi(year):
     """Table 1.6's All returns panel for a year, as a dict of age row label: (all-AGI total, [(lo, hi, value, flag),
     ...]), with the AGI columns lowest first. Values are numbers of returns. Rows under 26 are left out, because the
     targets start at 26."""
-    t = pd.read_csv(common.SETTINGS['ages']['table_1_6'], dtype=str, keep_default_na=False)
-    t = t[(t.tax_year == str(year)) & (t.panel == 'All returns') & t.row_label.isin(TG.T16_ROWS[1:])]
+    t = _soi_rows(common.SETTINGS['ages']['table_1_6'], year, panel='All returns')
+    t = t[t.row_label.isin(TG.T16_ROWS[1:])]
     assert len(t), f'Table 1.6 {year}: no All returns panel'
     out = {}
     for row, g in t.groupby('row_label'):
@@ -773,9 +780,11 @@ def published_16_agi(year, cells, stats):
 def cps_table():
     """The CPS tax units of the training table, filers and non-filers: year, record_id, weight, filer_p (the
     probability of filing), age_range, and the ages as the table holds them (0 for none, a + 1 for age a)."""
-    t = pd.read_parquet(common.TABLE, columns=['source', 'year', 'record_id', 'weight', 'filer_p', 'age_range']
-                                              + list(AGE_COLUMNS.values()))
-    return t[t.source == 'cps'].drop(columns='source')
+    t = pd.read_parquet(common.TABLE,
+                        columns=['source', 'year', 'record_id', 'weight', 'filer_p', 'age_range']
+                        + list(AGE_COLUMNS.values()),
+                        filters=[('source', '==', 'cps')])
+    return t.drop(columns='source')
 
 
 def cps_years():
@@ -793,20 +802,51 @@ def cps_neighbours(year):
     return lo, hi
 
 
-def nonfiler_count(year):
-    """The CPS's expected number of non-filers in the year: the sum over its units of weight x (1 - filer_p). The
-    generated non-filers are scaled to this count. A year between CPS years takes the geometric mean of the nearest CPS
-    years on either side. A year after the last CPS year takes the last count, grown with the population."""
+CpsInterp = namedtuple('CpsInterp', ['value', 'mode', 'info', 'extra'])
+
+
+def _geom_mean(a, b):
+    """Geometric mean of a and b, falling back to the arithmetic mean for non-positive scalars."""
+    if np.isscalar(a):
+        return float(np.sqrt(a * b)) if a > 0 and b > 0 else (a + b) / 2
+    if isinstance(a, dict):
+        return {k: _geom_mean(a[k], b[k]) for k in a}
+    return np.sqrt(a * b)
+
+
+def cps_interpolate(year, fn, has=None, allow_after=True):
+    """Evaluates fn on CPS data for year, returning a CpsInterp(value, mode, info, extra):
+    - mode='exact' (info=year, extra=None) when year has CPS data (or has(year) is true);
+    - mode='after' (info=last, extra=pop_factor) after the last CPS year, grown with the Social Security area
+      population (when allow_after is true);
+    - mode='between' (info=(lo, hi), extra=(val_lo, val_hi)) between CPS years, taking their geometric mean."""
     have = cps_years()
-    if year > max(have):   # after the last CPS year: grown with the population
-        return nonfiler_count(max(have)) * GR.population(year) / GR.population(max(have))
-    if year not in have:
-        lo, hi = cps_neighbours(year)
-        return float(np.sqrt(nonfiler_count(lo) * nonfiler_count(hi)))
+    if has(year) if has is not None else year in have:
+        return CpsInterp(fn(year), 'exact', year, None)
+    last = max(have)
+    if allow_after and year > last:
+        f = GR.population(year) / GR.population(last)
+        v = fn(last)
+        val = {k: x * f for k, x in v.items()} if isinstance(v, dict) else v * f
+        return CpsInterp(val, 'after', last, f)
+    lo, hi = cps_neighbours(year)
+    a, b = fn(lo), fn(hi)
+    return CpsInterp(_geom_mean(a, b), 'between', (lo, hi), (a, b))
+
+
+def nonfiler_count_exact(year):
+    """The CPS's expected number of non-filers in a year with CPS units in the training table."""
     t = cps_table()
     t = t[t.year == year]
     assert len(t), f'no CPS units for {year}'
     return float((t['weight'] * (1 - t['filer_p'])).sum())
+
+
+def nonfiler_count(year):
+    """The CPS's expected number of non-filers in the year: the sum over its units of weight x (1 - filer_p). The
+    generated non-filers are scaled to this count. A year between CPS years takes the geometric mean of the nearest CPS
+    years on either side. A year after the last CPS year takes the last count, grown with the population."""
+    return cps_interpolate(year, nonfiler_count_exact).value
 
 
 @lru_cache(maxsize=None)
@@ -847,13 +887,13 @@ def taxdata_nonfiler_rows(year, cells, v, stats):
     probability of not filing, with amounts in PUF terms before the training's fill-in. A year with no tax data file
     takes the geometric mean of the CPS years on either side, as the non-filer count does. Cells all only."""
     assert cells == group_cells('all'), 'tax data non-filers: cells all only'
-    if os.path.exists(f'{common.DATA}/tax_data_{year}.parquet'):
-        vals, how = _taxdata_nonfiler_totals(year, v), f'tax data {year}'
-    else:
-        lo, hi = cps_neighbours(year)
-        a, b = _taxdata_nonfiler_totals(lo, v), _taxdata_nonfiler_totals(hi, v)
-        vals = {k: float(np.sqrt(a[k] * b[k])) if a[k] > 0 and b[k] > 0 else (a[k] + b[k]) / 2 for k in a}
-        how = f'geometric mean of the tax data of {lo} and {hi}'
+    res = cps_interpolate(
+        year, lambda y: _taxdata_nonfiler_totals(y, v),
+        has=lambda y: os.path.exists(f'{common.DATA}/tax_data_{y}.parquet'),
+        allow_after=False)
+    assert res.mode != 'after', f'{year}: no CPS year on both sides'
+    vals = res.value
+    how = f'tax data {year}' if res.mode == 'exact' else f'geometric mean of the tax data of {res.info[0]} and {res.info[1]}'
     return [{'cell': 'all', 'statistic': st, 'value': vals[st],
              'source': f'{how}: non-filers (CPS units weighted by their chance of not filing), {v}, {st}, before the fill-in'}
             for st in stats]
@@ -864,39 +904,25 @@ def pipeline_rows(year, cells, v, stats):
     (a catalog "people" variable). A year between CPS years takes the geometric mean of the years on either side. A
     year after the last CPS year takes the last year's value, grown with the population."""
     assert cells == group_cells('all') and stats in (['units'], ['amount'])
-    have = cps_years()
-    if v is None:
-        value = nonfiler_count(year)
-        if year > max(have):
-            last = max(have)
-            f = GR.population(year) / GR.population(last)
-            source = (f'past the last CPS year: the filing stage\'s expected non-filers in {last} times the '
-                      f'growth of the Social Security area population, {f:.4f}')
-        elif year not in have:
-            lo, hi = cps_neighbours(year)
-            source = (f'no CPS units for {year}: the geometric mean of the filing stage\'s expected non-filers '
-                      f'in {lo} ({nonfiler_count(lo):,.0f}) and {hi} ({nonfiler_count(hi):,.0f})')
-        else:
-            source = f'filing stage {year}: CPS units of the training table, sum of weight x (1 - filer_p)'
-    elif year > max(have):   # after the last CPS year: the last year's value grown with the population
-        last = max(have)
-        f = GR.population(year) / GR.population(last)
-        value = cps_nonfiler_people(last, v) * f
-        source = (f'past the last CPS year: the filing stage\'s people among the expected non-filers in {last}, '
-                  f'counted as the file counts them, times the growth of the Social Security area population, '
-                  f'{f:.4f}')
-    elif year not in have:   # an even year: the geometric mean of the CPS years on either side
-        lo, hi = cps_neighbours(year)
-        a, b = cps_nonfiler_people(lo, v), cps_nonfiler_people(hi, v)
-        value = float(np.sqrt(a * b)) if a > 0 and b > 0 else (a + b) / 2
-        source = (f'no CPS units for {year}: the geometric mean of the filing stage\'s people among the '
-                  f'expected non-filers in {lo} ({a:,.0f}) and {hi} ({b:,.0f}), counted as the file counts them')
+    fn = nonfiler_count_exact if v is None else (lambda y: cps_nonfiler_people(y, v))
+    res = cps_interpolate(year, fn)
+    value = res.value
+    what = 'expected non-filers' if v is None else 'people among the expected non-filers'
+    tail = '' if v is None else ', counted as the file counts them'
+    if res.mode == 'after':
+        after_tail = '' if v is None else ', counted as the file counts them,'
+        source = (f"past the last CPS year: the filing stage's {what} in {res.info}{after_tail} times the "
+                  f"growth of the Social Security area population, {res.extra:.4f}")
+    elif res.mode == 'between':
+        source = (f"no CPS units for {year}: the geometric mean of the filing stage's {what} "
+                  f"in {res.info[0]} ({res.extra[0]:,.0f}) and {res.info[1]} ({res.extra[1]:,.0f}){tail}")
+    elif v is None:
+        source = f'filing stage {year}: CPS units of the training table, sum of weight x (1 - filer_p)'
     else:
         path = f'{common.DATA}/filing/checks/{year}_nonfilers_vs_targets.csv'   # the filing stage's checks
         t = pd.read_csv(path).set_index('band')['target_heads_spouses']
         band = variable_def(v)['filing_band']
         assert isinstance(band, str), f'{v}: filing_band {band!r} is not text (quote it in catalog.yaml)'
-        value = cps_nonfiler_people(year, v)
         source = (f'filing stage {year}: CPS units of the training table, sum of weight x (1 - filer_p) x the '
                   f'people counted as the file counts them (record_value); the calibration\'s own number, by the '
                   f'head\'s band and every child, {1e6 * t[band]:,.0f} ({os.path.relpath(path, common.OUT)}, band '
@@ -1075,11 +1101,24 @@ def survey_rows(source, year, cells, v, stats, population):
 
 # ---- Income rank groups (the grid of income by net worth) ----
 
-def rank_dollar_lines(x, w, lo, hi):
+def sorted_cdf(x, w):
+    """Sorted values and cumulative weight shares, for repeated weighted quantile lookups."""
+    o = np.argsort(x, kind='stable')
+    return x[o], np.cumsum(w[o]) / w.sum()
+
+
+def quantile_from_cdf(xs, F, p):
+    """Weighted quantile at probability p from a precomputed sorted_cdf."""
+    return float(xs[min(int(np.searchsorted(F, p - 1e-12, side='left')), len(xs) - 1)])
+
+
+def rank_dollar_lines(x, w, lo, hi, cdf=None):
     """The dollar values of the lo-th and hi-th weighted percentiles of x (common.wquantile: the smallest x whose
     cumulative share of the weight reaches the percentile). Percentiles 0 and 100 give no line (-inf and inf)."""
-    a = -np.inf if lo <= 0 else float(common.wquantile(x, w, [lo / 100])[0])
-    b = np.inf if hi >= 100 else float(common.wquantile(x, w, [hi / 100])[0])
+    if cdf is None and (lo > 0 or hi < 100):
+        cdf = sorted_cdf(x, w)
+    a = -np.inf if lo <= 0 else quantile_from_cdf(*cdf, lo / 100)
+    b = np.inf if hi >= 100 else quantile_from_cdf(*cdf, hi / 100)
     return a, b
 
 
@@ -1250,12 +1289,6 @@ def _grid_value(selected, c, spec, source, measure, item=None):
     return float(x.sum())
 
 
-@lru_cache(maxsize=None)
-def _grid_table(filename, year, table):
-    t = pd.read_csv(os.path.join(common.RAW['soi_tables'], filename), keep_default_na=False, dtype=str)
-    return t[(t.tax_year == str(year)) & (t.table == str(table))]
-
-
 def published_grid(source, year, cells, v, stats, e):
     """Target rows from a published table in tidy form, selected by the catalog's item, measure and group labels.
 
@@ -1269,7 +1302,7 @@ def published_grid(source, year, cells, v, stats, e):
       errors.FULL_SAMPLE_SE instead.
     """
     definition = CAT['sources'][source]
-    t = _grid_table(definition['file'], year, definition['table'])
+    t = _soi_rows(os.path.join(common.RAW['soi_tables'], definition['file']), year, table=definition['table'])
     donors, donor_year = errors.soi_cells(year)
     spec = definition['units'] if v is None else variable_def(v)['published'][source]
     out = []
@@ -1398,29 +1431,34 @@ def w2_dependent_share(source, year):
     (survey_mix.py): the sum over years of share x the year's share, for people and for dollars of tips. Pooling shares
     this way is valid because a share does not depend on a year's population. Returns (share of people, share of tips,
     description)."""
-    parts = [(y, s, w2_dependent_share_one(source, y)) for y, s in survey_mix.mix('sipp', year)]
+    parts = [(y, s, _sipp_dependent_share(source, y, 'tips', 'tips_primary_reported', 'tips'))
+             for y, s in survey_mix.mix('sipp', year)]
     return (sum(s * r[0] for _, s, r in parts), sum(s * r[1] for _, s, r in parts),
-            'pooled over the SIPP year mix, sum of share x the year\'s share; ' + '; '.join(
+            "pooled over the SIPP year mix, sum of share x the year's share; " + '; '.join(
                 f'{100 * s:.2f}% x [{r[2]}]' for _, s, r in parts))
 
 
-def w2_dependent_share_one(source, year):
-    """One SIPP year's share of dependents among the non-joint people with tips, as (share of people, share of tips,
-    description). Dependents are the people the shared tax-unit rules made dependents (the persons file's dep_type).
-    The other non-joint people with tips are the primary filers with tips in the SIPP's units that are not joint."""
+def _sipp_dependent_share(source, sy, p_col, u_col, label, positive_weight=False, missing_note=''):
+    """One SIPP year's share of dependents among the non-joint people with an item, as (share of people, share of
+    dollars, description). Dependents are the people the shared tax-unit rules made dependents (the persons file's
+    dep_type). The other non-joint people with the item are the primary filers with it in the SIPP's units that are not
+    joint."""
     d = CAT['sources'][source]['dependent_share']
-    p = pd.read_parquet(f"{common.OUT}/{d['persons'].format(year=year)}", columns=['weight', 'tips', 'dep_type'])
-    u = pd.read_parquet(f"{common.OUT}/{d['units'].format(year=year)}",
-                        columns=['weight', 'married', 'tips_primary_reported'])
-    for name, x in [('persons', p[['weight', 'tips']]), ('units', u)]:
-        assert x.notna().all().all(), f'{source}: SIPP {name} {year} with missing values'
-    dep = p['dep_type'].fillna('').ne('').to_numpy() & (p['tips'] > 0).to_numpy()
-    nj = (u['married'] == 0).to_numpy() & (u['tips_primary_reported'] > 0).to_numpy()
-    n_dep, t_dep = float(p['weight'][dep].sum()), float((p['weight'] * p['tips'])[dep].sum())
-    n_nj, t_nj = float(u['weight'][nj].sum()), float((u['weight'] * u['tips_primary_reported'])[nj].sum())
-    why = (f'SIPP {year}: dependents with tips {n_dep / 1e6:.3f} million people ({int(dep.sum())} records), '
-           f'${t_dep / 1e9:.2f} billion; other non-joint people with tips {n_nj / 1e6:.3f} million ({int(nj.sum())} '
-           f'records), ${t_nj / 1e9:.2f} billion')
+    p = pd.read_parquet(f"{common.OUT}/{d['persons'].format(year=sy)}", columns=['weight', p_col, 'dep_type'])
+    u_path = f"{common.OUT}/{d['units'].format(year=sy)}"
+    u_cols = ['weight', 'married', u_col]
+    u = pd.read_parquet(u_path, columns=u_cols) if u_path.endswith('.parquet') else pd.read_csv(u_path, usecols=u_cols)
+    for name, x in [('persons', p[['weight', p_col]]), ('units', u)]:
+        assert x.notna().all().all(), f'{source}: SIPP {name} {sy} with missing values{missing_note}'
+    dep = p['dep_type'].fillna('').ne('').to_numpy() & (p[p_col] > 0).to_numpy()
+    nj = (u['married'] == 0).to_numpy() & (u[u_col] > 0).to_numpy()
+    if positive_weight:
+        nj &= (u['weight'] > 0).to_numpy()
+    n_dep, t_dep = float(p['weight'][dep].sum()), float((p['weight'] * p[p_col])[dep].sum())
+    n_nj, t_nj = float(u['weight'][nj].sum()), float((u['weight'] * u[u_col])[nj].sum())
+    why = (f'SIPP {sy}: dependents with {label} {n_dep / 1e6:.3f} million people ({int(dep.sum())} records), '
+           f'${t_dep / 1e9:.2f} billion; other non-joint people with {label} {n_nj / 1e6:.3f} million '
+           f'({int(nj.sum())} records), ${t_nj / 1e9:.2f} billion')
     return n_dep / (n_dep + n_nj), t_dep / (t_dep + t_nj), why
 
 
@@ -1502,20 +1540,9 @@ def w2_deferral_dependent_share(source, year):
     dependents (the persons file's dep_type). The other non-joint people with deferrals are the primary filers with
     deferrals (elective1) in the SIPP's units that are not joint. Deferrals are held to the legal limit and to the
     person's own wages (roster_sipp.py)."""
-    d = CAT['sources'][source]['dependent_share']
-    sy = min(d['years'], key=lambda c: (abs(c - year), c))
-    p = pd.read_parquet(f"{common.OUT}/{d['persons'].format(year=sy)}", columns=['weight', 'elective', 'dep_type'])
-    u = pd.read_csv(f"{common.OUT}/{d['units'].format(year=sy)}", usecols=['weight', 'married', 'elective1'])
-    for name, x in [('persons', p[['weight', 'elective']]), ('units', u)]:
-        assert x.notna().all().all(), f'{source}: SIPP {name} {sy} with missing values (deferrals not asked?)'
-    dep = p['dep_type'].fillna('').ne('').to_numpy() & (p['elective'] > 0).to_numpy()
-    nj = (u['married'] == 0).to_numpy() & (u['elective1'] > 0).to_numpy() & (u['weight'] > 0).to_numpy()
-    n_dep, t_dep = float(p['weight'][dep].sum()), float((p['weight'] * p['elective'])[dep].sum())
-    n_nj, t_nj = float(u['weight'][nj].sum()), float((u['weight'] * u['elective1'])[nj].sum())
-    why = (f'SIPP {sy}: dependents with deferrals {n_dep / 1e6:.3f} million people ({int(dep.sum())} records), '
-           f'${t_dep / 1e9:.2f} billion; other non-joint people with deferrals {n_nj / 1e6:.3f} million '
-           f'({int(nj.sum())} records), ${t_nj / 1e9:.2f} billion')
-    return n_dep / (n_dep + n_nj), t_dep / (t_dep + t_nj), why
+    sy = min(CAT['sources'][source]['dependent_share']['years'], key=lambda c: (abs(c - year), c))
+    return _sipp_dependent_share(source, sy, 'elective', 'elective1', 'deferrals', positive_weight=True,
+                                 missing_note=' (deferrals not asked?)')
 
 
 def published_w2_agi(source, year, cells, v, stats, e):
@@ -1730,8 +1757,7 @@ def expand(year, start, which):
     must = {(e['id'], str(c)) for e in cfg['targets'] for c in e.get('must_reach', [])}
     is_must = np.array([(en, str(g)) in must for en, g in zip(rows['entry'], rows['group'])], bool)
     if len(rows):   # a year with no calculator entries has no rows to check
-        F, _, _ = conditions(start, rows, None, check=False)
-        reach = sparse_table.reached(F) | rows['statistic'].isin(['average', 'share', 'worker share']).to_numpy()
+        reach = conditions(start, rows, None, check=False, reach_only=True)
         excluded = pd.concat([excluded, rows[~reach].assign(why='no record can reach it')], ignore_index=True)
         dead = rows[~reach & is_must]
         assert dead.empty, f'targets that must be kept (must_reach) and no record can reach:\n{dead[["kind", "group", "target"]]}'
@@ -1787,7 +1813,18 @@ def _put_average(F, T, averages, j, member, v, m):
     averages[j] = (member, v, m)
 
 
-def conditions(df, rows, w_start, check=True):
+class _ReachSink:
+    """Records only whether each target column has any non-zero entry, used when expand() checks which targets the file
+    can reach."""
+    def __init__(self, m):
+        self.hit = np.zeros(m, bool)
+    def put(self, j, v):
+        self.hit[j] = bool(np.any(v))
+    def add(self, j, v):
+        self.hit[j] |= bool(np.any(v))
+
+
+def conditions(df, rows, w_start, check=True, reach_only=False):
     """Writes each target as a linear condition on the weights of the file df. Returns F (records by targets), T and
     averages. The target in row j is met when F[:, j] @ w == T[j]. F is a sparse matrix: it stores only the entries
     that are not zero (sparse_table.py).
@@ -1795,7 +1832,8 @@ def conditions(df, rows, w_start, check=True):
     For an average or a share, averages[j] = (member, v, m), meaning "the average of v over the records in member is
     m", and the condition is written as: the sum over member of w (v / m - 1) equals 0. A share is the average of a
     0/1 indicator. For other targets averages[j] is None. With check, a target that no record with a positive
-    starting weight can reach stops the run."""
+    starting weight can reach stops the run. With reach_only, skips building F and returns only a boolean array of
+    which targets at least one record can reach."""
     # 1. What every condition needs: each record's AGI, age range, marital status, populations and starting weight.
     rows = rows.assign(line_hi=rows['line_hi'].astype(float))
     years = rows['year'].unique()
@@ -1803,21 +1841,22 @@ def conditions(df, rows, w_start, check=True):
     # Imported here, not at the top: dollars reads band_edges.json when imported, and build_table needs this module
     # before it writes that file.
     from shared import dollars as D
-    a = D.agi(df)
-    rng = df['age_range'].to_numpy()
+    a, rng, married = D.agi(df), df['age_range'].to_numpy(), df['married'].to_numpy()
     assert ((rng >= 0) & (rng < common.N_RANGES)).all(), 'a record with no age range'
-    married = df['married'].to_numpy()
     pops = {p: population(df, p) for p in rows['population'].unique()}
     # The starting weights. For expand's check of which cells records can reach, the frame's weight column.
     ws = np.asarray(w_start, float) if w_start is not None else \
         df['weight'].to_numpy(float) if 'weight' in df else np.ones(len(df))
-    values = {}
-    F = sparse_table.Columns(len(df), len(rows))
-    T = rows['value'].to_numpy(float).copy()
-    averages = [None] * len(rows)
+    values, rank_cdfs = {}, {}
+    F = _ReachSink(len(rows)) if reach_only else sparse_table.Columns(len(df), len(rows))
+    T = None if reach_only else rows['value'].to_numpy(float).copy()
+    averages = None if reach_only else [None] * len(rows)
 
     # 2. For each target, find the records in its cell, then write its column of F by its statistic.
     for j, r in enumerate(rows.itertuples(index=False)):
+        if reach_only and r.statistic in ('average', 'share', 'worker share'):
+            F.hit[j] = True
+            continue
         cell = pops[r.population].copy()
         extra = getattr(r, 'filters', '')
         if isinstance(extra, str) and extra:
@@ -1842,20 +1881,24 @@ def conditions(df, rows, w_start, check=True):
             # on the starting weights. The percentiles are fixed as dollar lines. The group therefore holds the same
             # records throughout the reweighting.
             xr, pop = _cached_value(values, df, r.rank_variable), pops[r.population]
-            lo_line, hi_line = rank_dollar_lines(xr[pop], ws[pop], r.rank_lo, r.rank_hi)
-            FILE_RANK_LINES[(r.rank_variable, r.population, r.rank_lo)] = lo_line
-            FILE_RANK_LINES[(r.rank_variable, r.population, r.rank_hi)] = hi_line
+            rk = (r.rank_variable, r.population)
+            if rk not in rank_cdfs:
+                rank_cdfs[rk] = sorted_cdf(xr[pop], ws[pop])
+            lo_line, hi_line = rank_dollar_lines(xr[pop], ws[pop], r.rank_lo, r.rank_hi, cdf=rank_cdfs[rk])
+            if not reach_only:
+                FILE_RANK_LINES[(r.rank_variable, r.population, r.rank_lo)] = lo_line
+                FILE_RANK_LINES[(r.rank_variable, r.population, r.rank_hi)] = hi_line
             cell &= (xr >= lo_line) & (xr < hi_line)
         x = _cached_value(values, df, r.variable) if r.variable else None
         # A line is on its own variable. For example, a target for stocks among units with net worth above the SCF's
         # 99th percentile.
         assert (np.isnan(r.line) and np.isnan(r.line_hi)) or r.line_variable, f'{r.group} {r.target}: a line with no variable'
         if np.isnan(r.line_hi):
-            line = None if np.isnan(r.line) else (_cached_value(values, df, r.line_variable) > r.line).astype(float)
+            line = None if np.isnan(r.line) else (_cached_value(values, df, r.line_variable) > r.line)
         else:
             # A band: above the lower line (if any) and at or below the upper one.
             xl = _cached_value(values, df, r.line_variable)
-            line = ((xl <= r.line_hi) & ((xl > r.line) if not np.isnan(r.line) else True)).astype(float)
+            line = (xl <= r.line_hi) & ((xl > r.line) if not np.isnan(r.line) else True)
         if r.statistic == 'units':
             F.put(j, cell)
             if r.dependent_filers:
@@ -1870,19 +1913,25 @@ def conditions(df, rows, w_start, check=True):
                 if not np.isnan(r.agi_lo):
                     same &= (rows['agi_lo'] == r.agi_lo) & (rows['agi_hi'] == r.agi_hi)
                     dep_26 &= (a >= r.agi_lo) & (a < r.agi_hi)
-                F.add(j, dep_26 * r.value / rows.loc[same, 'value'].sum())
+                F.add(j, dep_26 if (reach_only and r.value != 0) else dep_26 * r.value / rows.loc[same, 'value'].sum())
         elif r.statistic == 'count':
             count_var = variable_def(r.variable).get('count_variable')
             xc = _cached_value(values, df, count_var) if count_var else x
             # SOI Table 2.1 counts returns claiming a positive category amount.
             pos = r.variable in ('itemized_medical', 'itemized_taxes', 'itemized_interest', 'itemized_charity',
-                                     'itemized_charity_cash', 'itemized_charity_noncash')
-            F.put(j, cell * ((xc > 0) if pos else (xc != 0)) * (1.0 if line is None else line))
+                                 'itemized_charity_cash', 'itemized_charity_noncash')
+            m = cell & ((xc > 0) if pos else (xc != 0))
+            F.put(j, m if line is None else (m & line))
         elif r.statistic == 'amount':
-            F.put(j, cell * x * (1.0 if line is None else line))
+            m = cell if line is None else (cell & line)
+            F.put(j, (m & (x != 0)) if reach_only else (m * x))
         elif r.statistic == 'workers':
             # A count of workers: the people (primary filer and spouse) with a positive value of the variable.
-            F.put(j, cell * (person_values(df, r.variable) > 0).sum(1))
+            pkey = ('person', r.variable)
+            if pkey not in values:
+                values[pkey] = person_values(df, r.variable)
+            px = values[pkey]
+            F.put(j, (cell & (px > 0).any(1)) if reach_only else (cell * (px > 0).sum(1)))
         elif r.statistic == 'worker share':
             # The share of workers (people with a positive value) whose value is above the dollar line r.line. Let n be
             # a record's number of workers and a the number above the line. The share s is met when
@@ -1890,19 +1939,24 @@ def conditions(df, rows, w_start, check=True):
             # workers and v = s + (a - s n) W_member / W_workers, where W is a total of starting weights. The average of
             # v over member then equals the share on the starting weights, and it moves with the miss on the share.
             assert not np.isnan(r.line), f'{r.group} {r.target}: a worker share needs a line'
-            px = person_values(df, r.variable)
+            pkey = ('person', r.variable)
+            if pkey not in values:
+                values[pkey] = person_values(df, r.variable)
+            px = values[pkey]
             n_w, n_above = (px > 0).sum(1).astype(float), (px > r.line).sum(1).astype(float)
             member = cell & (n_w > 0)
             assert member.any(), f'{r.group} {r.target}: no workers'
             k = ws[member].sum() / (ws * n_w * cell).sum()
             _put_average(F, T, averages, j, member, r.value + (n_above - r.value * n_w) * k, r.value)
         elif r.statistic in ('average', 'share'):
-            v = line if r.statistic == 'share' else x
+            v = line.astype(float) if r.statistic == 'share' else x
             assert v is not None, f'{r.group} {r.target}: a share needs a line'
             _put_average(F, T, averages, j, cell, v, r.value)
         else:
             raise NotImplementedError(r.statistic)
     # 3. Check that every target can be reached by a record with a positive starting weight.
+    if reach_only:
+        return F.hit
     del values, pops
     F = F.table()
     if check:

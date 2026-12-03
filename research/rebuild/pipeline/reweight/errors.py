@@ -196,6 +196,9 @@ def soi_errors(rows, year):
     cells, cv_year = soi_cells(year)
     yr = '' if cv_year == year else f' (the {cv_year} CVs: no CV workbook for {year})'
     out = []
+    def borrowed(r, table, stat, cv, how, what):
+        out.append((r.Index, r.value * cv / 100, 'soi_borrowed',
+                    f'Table {table} {stat}, CV {cv:.2f}%: median of the {BORROW_K} Table 1.4 {stat} cells {how}{yr}: {what}'))
     for r in rows.itertuples():
         if str(r.source).startswith('soi 1.4A '):
             # Table 1.4A publishes no CVs. A count borrows from the Table 1.4 count cells closest in returns; an amount
@@ -205,43 +208,33 @@ def soi_errors(rows, year):
                 cv, what = borrow_cv(cells, amount=r.value, returns=n)
             else:
                 cv, what = borrow_cv(cells, count=r.value)
-            out.append((r.Index, r.value * cv / 100, 'soi_borrowed',
-                        f'Table 1.4A {r.statistic}, CV {cv:.2f}%: median of the {BORROW_K} Table 1.4 {r.statistic} cells '
-                        f'closest{" in amount and in returns with the item" if r.statistic == "amount" else " in returns"}{yr}: {what}'))
-            continue
-        if r.kind == 'dependent filers' and r.statistic == 'amount':
+            how = 'closest in amount and in returns with the item' if r.statistic == 'amount' else 'closest in returns'
+            borrowed(r, '1.4A', r.statistic, cv, how, what)
+        elif r.kind == 'dependent filers' and r.statistic == 'amount':
             # A Table 1.7 amount borrows from the Table 1.4 amount cells closest in amount and in the number of returns
             # with the item, which Table 1.7 publishes beside the amount.
             n = dependent_filer_item_returns(year, r.variable, r.agi_lo, r.agi_hi)
             cv, what = borrow_cv(cells, amount=r.value, returns=n)
-            out.append((r.Index, r.value * cv / 100, 'soi_borrowed',
-                        f'Table 1.7 amount, CV {cv:.2f}%: median of the {BORROW_K} Table 1.4 amount cells closest in '
-                        f'amount and in returns with the item ({n:,.0f}){yr}: {what}'))
+            borrowed(r, '1.7', 'amount', cv, f'closest in amount and in returns with the item ({n:,.0f})', what)
         elif r.kind in ('age by AGI', 'status by AGI'):   # Tables 1.6 and 1.2 by AGI
             # Where SOI samples every return in the AGI group, the error is the judgment number FULL_SAMPLE_SE.
             # Elsewhere the CV is borrowed only from Table 1.4's count cells in the same AGI group. SOI's sampling rate
             # rises with income: 3,000 returns at $2-5 million are measured far better than 3,000 returns at $20,000.
             assert not np.isnan(r.agi_lo), f'{r.group}: an age-by-AGI target with no AGI group'
             lo, hi = float(r.agi_lo), float(r.agi_hi)
-            se14, _, _, _ = sum_error(cells, [('returns', 'count', 1)], lo, hi)
-            if se14 == 0:
+            if sum_error(cells, [('returns', 'count', 1)], lo, hi)[0] == 0:
                 out.append((r.Index, FULL_SAMPLE_SE * abs(r.value), 'judgment',
                             f'{100 * FULL_SAMPLE_SE:.1f}% of the value (settings errors.full_sample_se): SOI samples '
                             f'every return in this AGI group (Table 1.4\'s number of returns there has CV 0{yr}), so '
                             'there is no sampling error; the number stands for definition gaps'))
                 continue
-            same = cells[~cells.total_row & (cells.lo >= lo) & (cells.hi <= hi)]
-            cv, what = borrow_cv(same, count=r.value)
+            cv, what = borrow_cv(cells[~cells.total_row & (cells.lo >= lo) & (cells.hi <= hi)], count=r.value)
             assert np.isfinite(cv), f'{r.group}: no Table 1.4 count cell with a CV in its AGI group'
-            out.append((r.Index, r.value * cv / 100, 'soi_borrowed',
-                        f'Table 1.6 count, CV {cv:.2f}%: median of the {BORROW_K} Table 1.4 count cells in the same AGI '
-                        f'group closest in returns{yr}: {what}'))
+            borrowed(r, '1.6', 'count', cv, 'in the same AGI group closest in returns', what)
         elif r.kind == 'IRS' and r.target == 'joint returns' or r.kind in ('age', 'age by status', 'dependent filers'):
             cv, what = borrow_cv(cells, count=r.value)
             table = {'IRS': '1.2', 'age': '1.6', 'age by status': '1.6', 'dependent filers': '1.7'}[r.kind]
-            out.append((r.Index, r.value * cv / 100, 'soi_borrowed',
-                        f'Table {table} count, CV {cv:.2f}%: median of the {BORROW_K} Table 1.4 count cells closest in '
-                        f'returns{yr}: {what}'))
+            borrowed(r, table, 'count', cv, 'closest in returns', what)
         else:
             # The published lines behind the target, in Table 1.4 or, for a calculator column, Table 3.3. They are the
             # catalog's lines, which target_list.expand summed for the value.
@@ -437,10 +430,12 @@ def year_mix_estimates(rows, year, source, units_of, replicates_of, cell_of):
         per = []
         for y, share, u, w, rep in parts:
             mu, v = cell_of(r, u, y)
+            mf = mu.astype(float)
             if v is None:
-                full, reps = w[mu].sum(), rep[mu].sum(0)
+                full, reps = float(w @ mf), rep.T @ mf
             else:
-                full, reps = (w * v)[mu].sum() / w[mu].sum(), (rep[mu] * v[mu, None]).sum(0) / rep[mu].sum(0)
+                vm = np.where(mu, v, 0.0)
+                full, reps = float(w @ vm) / float(w @ mf), (rep.T @ vm) / (rep.T @ mf)
             per.append((y, share, mu, full, reps))
         out.append((r, per))
     return out
@@ -466,21 +461,34 @@ def _consumption_cell(r, u, y):
     return mu, u[r.target.split(',')[0]].to_numpy(float)
 
 
+CPS_SE_PREFIX = (
+    "CPS year mix, the ASEC's 160 person replicate weights (the unit head's), successive difference "
+    "replication (variance = 4/160 x sum of squared deviations) year by year, variance = sum of "
+    "share^2 x the year's; "
+)
+
+
+def _survey_mix_errors(rows, year, source, units_of, replicates_of, cell_of, scale, prefix, fmt_year):
+    """Standard errors from a survey's year mix and replicate weights, pooled as independent samples."""
+    out = []
+    for r, per in year_mix_estimates(rows, year, source, units_of, replicates_of, cell_of):
+        yv = [scale * float(((reps - full) ** 2).sum()) for _, _, _, full, reps in per]
+        var = sum(share ** 2 * v for (_, share, _, _, _), v in zip(per, yv))
+        notes = [fmt_year(y, share, mu, v) for (y, share, mu, _, _), v in zip(per, yv)]
+        out.append((r.Index, float(np.sqrt(var)), 'survey_replicate',
+                    f'{prefix}{"; ".join(notes)}{pooled_note(r, per)}'))
+    return out
+
+
 def consumption_errors(rows, year):
     """The standard errors of the consumption targets: each category's average per tax unit, over all units and by
     age range and marital status, over the year's mix of CEX years. Each year's standard error comes from its 44
     replicate weights, on spending in target-year dollars. The pooled variance is the sum over years of share squared
     times the year's variance, because the years are independent samples."""
-    out = []
-    for r, per in year_mix_estimates(rows, year, 'cex', lambda y: survey_mix.grown_units('cex', y), cex_replicates,
-                                     _consumption_cell):
-        var = sum(share ** 2 * ((reps - full) ** 2).sum() / 44 for _, share, _, full, reps in per)
-        notes = [f'{y} {100 * share:.2f}%: {int(mu.sum())} unit rows' for y, share, mu, _, _ in per]
-        note = pooled_note(r, per)
-        out.append((r.Index, float(np.sqrt(var)), 'survey_replicate',
-                    'CEX year mix, replicate weights (44, BLS formula) year by year, variance = sum of share^2 x the '
-                    f'year\'s; {"; ".join(notes)}{note}'))
-    return out
+    return _survey_mix_errors(
+        rows, year, 'cex', lambda y: survey_mix.grown_units('cex', y), cex_replicates, _consumption_cell,
+        1.0 / 44, "CEX year mix, replicate weights (44, BLS formula) year by year, variance = sum of share^2 x the year's; ",
+        lambda y, share, mu, _: f'{y} {100 * share:.2f}%: {int(mu.sum())} unit rows')
 
 
 def _overtime_cell(r, u, y):
@@ -501,16 +509,10 @@ def overtime_errors(rows, year):
     all units and by the unit's wages, among the units asked the earnings questions, over the year's mix of CPS years.
     Each year's variance follows Census's formula for successive difference replication: 4 / 160 times the sum over
     the replicates of (replicate estimate - main estimate)^2. The years are pooled as independent samples."""
-    out = []
-    for r, per in year_mix_estimates(rows, year, 'cps', TLS.cps_overtime_units, cps_replicates, _overtime_cell):
-        var = sum(share ** 2 * 4 / CPS_REPLICATES * ((reps - full) ** 2).sum() for _, share, _, full, reps in per)
-        notes = [f'{y} {100 * share:.2f}%: {int(mu.sum())} asked units' for y, share, mu, _, _ in per]
-        note = pooled_note(r, per)
-        out.append((r.Index, float(np.sqrt(var)), 'survey_replicate',
-                    'CPS year mix, the ASEC\'s 160 person replicate weights (the unit head\'s), successive difference '
-                    'replication (variance = 4/160 x sum of squared deviations) year by year, variance = sum of '
-                    f'share^2 x the year\'s; {"; ".join(notes)}{note}'))
-    return out
+    return _survey_mix_errors(
+        rows, year, 'cps', TLS.cps_overtime_units, cps_replicates, _overtime_cell,
+        4.0 / CPS_REPLICATES, CPS_SE_PREFIX,
+        lambda y, share, mu, _: f'{y} {100 * share:.2f}%: {int(mu.sum())} asked units')
 
 
 def _older_age_cell(r, u, y):
@@ -523,17 +525,10 @@ def _older_age_cell(r, u, y):
 def cps_age_errors(rows, year):
     """The standard errors of the CPS counts of units by the primary filer's age (kind 'older ages'), computed as in
     overtime_errors."""
-    out = []
-    for r, per in year_mix_estimates(rows, year, 'cps', TLS.cps_age_units, cps_replicates, _older_age_cell):
-        var = sum(share ** 2 * 4 / CPS_REPLICATES * ((reps - full) ** 2).sum() for _, share, _, full, reps in per)
-        notes = [f'{y} {100 * share:.2f}%: {int(mu.sum())} sample units, se {np.sqrt(4 / CPS_REPLICATES * ((reps - full) ** 2).sum()):,.0f}'
-                 for y, share, mu, full, reps in per]
-        note = pooled_note(r, per)
-        out.append((r.Index, float(np.sqrt(var)), 'survey_replicate',
-                    'CPS year mix, the ASEC\'s 160 person replicate weights (the unit head\'s), successive difference '
-                    'replication (variance = 4/160 x sum of squared deviations) year by year, variance = sum of '
-                    f'share^2 x the year\'s; {"; ".join(notes)}{note}'))
-    return out
+    return _survey_mix_errors(
+        rows, year, 'cps', TLS.cps_age_units, cps_replicates, _older_age_cell,
+        4.0 / CPS_REPLICATES, CPS_SE_PREFIX,
+        lambda y, share, mu, v: f'{y} {100 * share:.2f}%: {int(mu.sum())} sample units, se {np.sqrt(v):,.0f}')
 
 
 # ---- Judgment ----
@@ -542,14 +537,10 @@ def _census_adults(y):
     """The filing stage's population by band in year y, in millions, read from its checks. A year with no CPS year of
     its own takes the geometric mean of the CPS years on either side. A year after the last CPS year takes the last
     one, grown with the population."""
-    p = f'{common.DATA}/filing/checks/{y}_nonfilers_vs_targets.csv'
-    if os.path.exists(p):
-        return pd.read_csv(p).set_index('band')['census_adults']
-    have = TLS.cps_years()
-    if y > max(have):
-        return _census_adults(max(have)) * GR.population(y) / GR.population(max(have))
-    lo, hi = TLS.cps_neighbours(y)
-    return np.sqrt(_census_adults(lo) * _census_adults(hi))
+    path = lambda yr: f'{common.DATA}/filing/checks/{yr}_nonfilers_vs_targets.csv'
+    return TLS.cps_interpolate(
+        y, lambda yr: pd.read_csv(path(yr)).set_index('band')['census_adults'],
+        has=lambda yr: os.path.exists(path(yr))).value
 
 
 def nonfiler_errors(rows, year):

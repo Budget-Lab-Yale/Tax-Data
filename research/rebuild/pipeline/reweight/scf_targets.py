@@ -43,8 +43,10 @@ def _table(cols):
     """The training table's SCF rows, with the columns cols (read once for each set of columns)."""
     key = tuple(cols)
     if key not in _TABLE:
-        t = pd.read_parquet(common.TABLE, columns=list(dict.fromkeys(['source', 'year', 'record_id'] + list(cols))))
-        _TABLE[key] = t[t.source == 'scf'].reset_index(drop=True)
+        t = pd.read_parquet(common.TABLE,
+                            columns=list(dict.fromkeys(['source', 'year', 'record_id'] + list(cols))),
+                            filters=[('source', '==', 'scf')])
+        _TABLE[key] = t.reset_index(drop=True)
     return _TABLE[key]
 
 
@@ -223,13 +225,24 @@ def _cell_spec(c):
     return c.get('rank'), None, None, None
 
 
-def _dollar_line(x, w, spec):
-    """A line in dollars: the weighted p-th percentile of x for ('percentile', p), d for ('dollars', d), None for
-    None."""
+def _dollar_line(cdf, spec):
+    """A line in dollars: the weighted p-th percentile from a sorted CDF for ('percentile', p), d for ('dollars', d),
+    None for None."""
     if spec is None:
         return None
+    from reweight import target_list as TLS
     kind, num = spec[0], float(spec[1])
-    return float(common.wquantile(x, w, [num / 100])[0]) if kind == 'percentile' else num
+    return TLS.quantile_from_cdf(*cdf, num / 100) if kind == 'percentile' else num
+
+
+def _cached_cdf(key, x, w):
+    """Sorted values and cumulative weight shares, cached per (kind, wave, year, variable, ceiling). That key suffices
+    because for a given wave, year and ceiling the ranked variable and weights on the below-ceiling units are fixed
+    across all cells."""
+    if key not in _FRAMES:
+        from reweight import target_list as TLS
+        _FRAMES[key] = TLS.sorted_cdf(x, w)
+    return _FRAMES[key]
 
 
 def wave_cell(wave, year, c, v, st, ceiling=None):
@@ -261,32 +274,36 @@ def wave_cell(wave, year, c, v, st, ceiling=None):
     rl = (np.nan, np.nan)
     if rank is not None:
         inc = rank_income(wave, year, TLS.variable_def(rank[0])['survey_parts'])
-        rl = TLS.rank_dollar_lines(inc[m], w[m], rank[1], rank[2])
+        rcdf = _cached_cdf(('rank_cdf', wave, year, rank[0], ceiling), inc[m], w[m])
+        rl = TLS.rank_dollar_lines(inc[m], w[m], rank[1], rank[2], cdf=rcdf)
         m &= (inc >= rl[0]) & (inc < rl[1])
     lo = hi = None
     cell = m
     if line_var:
         xl = TLS.record_value(u, line_var)
-        lo, hi = _dollar_line(xl[below], w[below], lo_spec), _dollar_line(xl[below], w[below], hi_spec)
+        need_cdf = (lo_spec and lo_spec[0] == 'percentile') or (hi_spec and hi_spec[0] == 'percentile')
+        lcdf = _cached_cdf(('line_cdf', wave, year, line_var, ceiling), xl[below], w[below]) if need_cdf else None
+        lo, hi = _dollar_line(lcdf, lo_spec), _dollar_line(lcdf, hi_spec)
         cell = m & ((xl > lo) if lo is not None else True) & ((xl <= hi) if hi is not None else True)
-    # 2. The statistic, as a function of the cell, the group, the variable and the weights. sc is the factor on the
-    #    weights within one implicate: a count or amount within one implicate is a fifth of the whole.
+    # 2. The statistic, as a function of the cell, the group, the variable and the weights. Multiplying the weight
+    #    table directly by each cell vector avoids building a full replicate-by-record array for every target. sc is
+    #    the factor on the weights within one implicate: a count or amount within one implicate is a fifth of the whole.
     y = TLS.record_value(u, v) if v else np.zeros(len(u))
     if st == 'share':
         assert lo is not None or hi is not None, f'SCF cell {c["label"]}: a share needs a line'
-        stat = lambda cc, mm, yy, ww: (ww * cc).sum(-1) / (ww * mm).sum(-1)
+        stat = lambda cc, mm, yy, ww: (ww @ cc.astype(float)) / (ww @ mm.astype(float))
         sc = 1.0
     elif st == 'count':
         assert v, f'SCF cell {c["label"]}: a count needs a variable'
-        stat = lambda cc, mm, yy, ww: (ww * cc * (yy != 0)).sum(-1)
+        stat = lambda cc, mm, yy, ww: ww @ (cc & (yy != 0)).astype(float)
         sc = 5.0
     elif st == 'amount':
-        stat = lambda cc, mm, yy, ww: (ww * cc * yy).sum(-1)
+        stat = lambda cc, mm, yy, ww: ww @ np.where(cc, yy, 0.0)
         sc = 5.0
     elif st == 'average':
         # The variable's average over the cell's units (auto loan interest). A share of units with any is the
         # average of a 0/1 indicator.
-        stat = lambda cc, mm, yy, ww: (ww * cc * yy).sum(-1) / (ww * cc).sum(-1)
+        stat = lambda cc, mm, yy, ww: (ww @ np.where(cc, yy, 0.0)) / (ww @ cc.astype(float))
         sc = 1.0
     else:
         raise NotImplementedError(f'SCF targets: statistic {st}')
