@@ -32,7 +32,12 @@ multipliers and on the group's extra unknowns, and the blocks are again small an
 one at a time, which leaves a dense system the size of the national targets plus the extra unknowns (about 2,300
 rows). That system is symmetric but not positive definite (the rows of the extra unknowns have zeros on the diagonal),
 and it is factored by LU decomposition, not Cholesky. Records above their soft cap tie their areas together in a second
-way; their terms are added afterward by the Woodbury identity. See FEATURES.md, "State weights".
+way. Up to the 256 capped records whose soft cap couples their areas most strongly are handled directly by a small
+low-rank update (the Woodbury identity). Every remaining capped record enters the main system through an approximation
+that keeps its exact national curvature, exact national-to-area border, and exact within-area diagonal curvature (using
+that diagonal curvature in the group's mu_g rows as well, so shifting a group's area multipliers and mu_g together
+stays exact). Conjugate gradients then solves the full Hessian, including all remaining cross-area cap terms, using
+that factorization as an approximate inverse. See FEATURES.md, "State weights".
 
 When every area of a group has a target for an item and the shares sum to one, the item's conditions are not
 independent: their sum is zero whatever the weights. The system stays solvable because each condition's standard
@@ -40,6 +45,7 @@ error adds a positive amount to its diagonal; the common part of the item's mult
 errors alone.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import pickle
@@ -64,13 +70,33 @@ from reweight import state_weights as SW
 # entry is below the stopping size. A year that runs out of Newton steps with its largest gradient within NEAR times the
 # stopping size is used and named in the log. Beyond that, the year's files are written and the job fails.
 NEAR = 10.0
-# At most this many records above their soft cap enter one Newton step's system: those whose cap changes the system
-# most. The line search still checks every step against the full cost.
-MAX_CAPPED = 20000
-# The block that links national and state multipliers is built this many items at a time. This bounds the size of a
-# temporary array of records x items x areas.
-BORDER_ITEMS = 12
+# For groups whose national-to-state border is built with dense matrices, build this many areas at a time.
+BORDER_AREAS = 27
+# Groups where the product of the national and state tables' densities is below this use the sparse border path.
+SPARSE_BORDER_DENSITY = 0.12
+# In the sparse border path, items held by at least this share of a group's records skip slicing the sparse table.
+SPARSE_ITEM_DENSE_FRAC = 0.8
+# Row chunk size for the national Hessian block (keeps the temporary scaled-X buffer to about 86 MB).
+HNN_CHUNK = 8192
+# Minimum row count and per-thread chunk size for parallelizing row-wise work in evaluate().
+PARALLEL_MIN_ROWS = 4096
+PARALLEL_MIN_CHUNK = 2048
+# At most this many capped records whose soft cap couples areas most strongly enter the small low-rank update; all
+# remaining capped records enter the main system through the diagonal-in-area approximation.
+WOODBURY_TOP = 256
+# Linear-system tolerance ceiling right after a fresh factorization, so factored Newton steps stay sharp.
+FRESH_FACTOR_TOL = 1e-3
 say = SW.say
+
+
+def _n_threads():
+    for k in ('REBUILD_THREADS', 'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'SLURM_CPUS_PER_TASK'):
+        v = os.environ.get(k)
+        if v and v.isdigit() and int(v) > 0:
+            return int(v)
+    if hasattr(os, 'sched_getaffinity'):
+        return min(8, len(os.sched_getaffinity(0)))
+    return min(8, os.cpu_count() or 1)
 
 
 # ---- Setting up the problem ----
@@ -193,12 +219,28 @@ class Joint:
             yrows, zrows = n_aux + np.arange(K), n_aux + K + np.arange(K)
             n_aux += 2 * K
             dense = np.concatenate([cols, self.mN + yrows, self.mN + zrows])
-            X = Xg[:, cols].toarray(order='C')
-            self.groups.append(dict(rows=r, X=X, cols=cols, Z=Z, Z2=Z[:, iu] * Z[:, ju], iu=iu, ju=ju,
-                                    P=(w0_free[r, None] / self.W) * P0[r], p=self.p_rec[r], mask=mask, pos=pos,
-                                    pos_loc=pos_loc, p0=p0, p1=p1, n_state=n_state_g, areas=areas_meta,
-                                    t=t, nu=nu, share=share, c=c_all[r], U=U_s[r],
-                                    yrows=yrows, zrows=zrows, dense=dense))
+            Xg_c = Xg[:, cols].tocsr()
+            X = Xg_c.toarray(order='C')
+            x_dens = Xg_c.nnz / max(X.size, 1)
+            z_dens = int(np.count_nonzero(Z)) / max(Z.size, 1)
+            use_sparse_border = (x_dens * z_dens) < SPARSE_BORDER_DENSITY
+            grp = dict(rows=r, X=X, cols=cols, Z=Z, Z2=Z[:, iu] * Z[:, ju], z_norm2=(Z ** 2).sum(1), iu=iu, ju=ju,
+                       P=(w0_free[r, None] / self.W) * P0[r], p=self.p_rec[r], mask=mask, pos=pos,
+                       pos_loc=pos_loc, p0=p0, p1=p1, n_state=n_state_g, areas=areas_meta,
+                       t=t, nu=nu, share=share, c=c_all[r], U=U_s[r],
+                       yrows=yrows, zrows=zrows, dense=dense, use_sparse_border=use_sparse_border)
+            if use_sparse_border:
+                z_acts = [np.flatnonzero(Z[:, k]) for k in range(K)]
+                grp['X_csr'] = Xg_c
+                grp['X_csc_T'] = Xg_c.T
+                grp['z_acts'] = z_acts
+                grp['z_vals'] = [Z[act, k].copy() for k, act in enumerate(z_acts)]
+                grp['order_k'] = sorted(range(K), key=lambda k: len(z_acts[k]), reverse=True)
+                grp['mask_k'] = [(bool(mask[:, k].any()), bool(mask[:, k].all()), mask[:, k], pos_loc[mask[:, k], k])
+                                 for k in range(K)]
+            else:
+                grp['Z_F'] = np.asfortranarray(Z)
+            self.groups.append(grp)
         self.mS, self.mA = n_state, n_aux
         self.t = np.zeros(self.mN + self.mS)                # the targets: national first, then the state targets in order of pos
         self.t[:self.mN] = self.t_N
@@ -213,6 +255,17 @@ class Joint:
         self._factor_capped = 0
         self.last_step = {}
         self.timing = {}
+        self._nt = _n_threads()
+        self._pool = ThreadPoolExecutor(max_workers=self._nt) if self._nt > 1 else None
+        max_ng = max((len(g['rows']) for g in self.groups), default=0)
+        max_nc = max((len(g['cols']) for g in self.groups), default=0)
+        self._hv_buf = np.empty((max_ng, self.A))
+        self._y_buf = np.empty(HNN_CHUNK * max_nc)
+
+    def close(self):
+        if self._pool is not None:
+            self._pool.shutdown(wait=False)
+            self._pool = None
 
     # --- The national targets' standard errors. A target that is an average has its standard error on the average, so
     #     on the solver's scale it depends on the weight of the group the average is over. ---
@@ -251,20 +304,70 @@ class Joint:
         less its share of the sum over every area, at the cells with a target."""
         return (R - g['share'] * R.sum(0)[None, :])[g['mask']]
 
-    def evaluate(self, lam):
+    def _map_rows(self, n_rows, fn):
+        if self._pool is None or n_rows < PARALLEL_MIN_ROWS:
+            fn(0, n_rows)
+            return
+        step = max(PARALLEL_MIN_CHUNK, (n_rows + self._nt - 1) // self._nt)
+        starts = range(0, n_rows, step)
+        list(self._pool.map(lambda r0: fn(r0, min(r0 + step, n_rows)), starts))
+
+    def _build_ls_cache(self, lam, step):
+        lN, ls = self.split(lam)
+        dN, dls = self.split(step)
+        cache = []
+        for g, L, dL in zip(self.groups, ls, dls):
+            n_g = len(g['p'])
+            z0 = np.empty((n_g, self.A))
+            np.matmul(g['Z'], self.exponents(g, L).T, out=z0)
+            zN0 = g['X'] @ lN[g['cols']]
+            dz = np.empty((n_g, self.A))
+            np.matmul(g['Z'], self.exponents(g, dL).T, out=dz)
+            dzN = g['X'] @ dN[g['cols']]
+            def _add(r0, r1, z0=z0, zN0=zN0, dz=dz, dzN=dzN):
+                z0[r0:r1] += zN0[r0:r1, None]
+                dz[r0:r1] += dzN[r0:r1, None]
+            self._map_rows(n_g, _add)
+            cache.append((z0, dz))
+        return cache
+
+    def evaluate(self, lam, ls_cache=None, a=1.0):
         """The dual's value at the multipliers lam, and for each group the area weights E [records, areas] and the
         national weights e [records], on the solver's scale. The soft cap acts on a record's national weight; the
         record's area weights are then scaled to sum to it. Returns infinity if a weight overflows."""
-        lN, ls = self.split(lam)
+        if ls_cache is None:
+            lN, ls = self.split(lam)
         val, fields = 0.0, []
         with np.errstate(over='ignore', invalid='ignore', divide='ignore', under='ignore'):
-            for g, L in zip(self.groups, ls):
-                zN = g['X'] @ lN[g['cols']]
-                E = g['P'] * np.exp(zN[:, None] + g['Z'] @ self.exponents(g, L).T)
-                Asum = E.sum(1)
-                if not np.isfinite(Asum).all():
+            for gi, g in enumerate(self.groups):
+                n_g = len(g['p'])
+                P = g['P']
+                E = np.empty((n_g, self.A))
+                e = np.empty(n_g)
+                if ls_cache is None:
+                    zN = g['X'] @ lN[g['cols']]
+                    np.matmul(g['Z'], self.exponents(g, ls[gi]).T, out=E)
+                    def _fused(r0, r1, E=E, zN=zN, P=P, e=e):
+                        with np.errstate(over='ignore', invalid='ignore', divide='ignore', under='ignore'):
+                            Ec = E[r0:r1]
+                            Ec += zN[r0:r1, None]
+                            np.exp(Ec, out=Ec)
+                            Ec *= P[r0:r1]
+                            e[r0:r1] = Ec.sum(1)
+                    self._map_rows(n_g, _fused)
+                else:
+                    z0, dz = ls_cache[gi]
+                    def _fused_ls(r0, r1, E=E, z0=z0, dz=dz, P=P, e=e, a=a):
+                        with np.errstate(over='ignore', invalid='ignore', divide='ignore', under='ignore'):
+                            Ec = E[r0:r1]
+                            np.multiply(dz[r0:r1], a, out=Ec)
+                            Ec += z0[r0:r1]
+                            np.exp(Ec, out=Ec)
+                            Ec *= P[r0:r1]
+                            e[r0:r1] = Ec.sum(1)
+                    self._map_rows(n_g, _fused_ls)
+                if not np.isfinite(e).all():
                     return np.inf, None
-                e = Asum
                 over = (g['p'] > 0) & (e > g['U'])
                 if over.any():
                     Ao = e[over]
@@ -295,29 +398,12 @@ class Joint:
         return out + self.nu * lam
 
     # --- The Newton step. The Hessian is the matrix of the dual's second derivatives with respect to the multipliers.
-    #     A Newton step solves Hessian x step = -gradient. The Hessian is never formed in full: it is factored in parts
-    #     (factor), and the parts are combined whenever the step needs the Hessian's inverse on a vector (inverse). ---
-    @staticmethod
-    def cholesky(M, attempts, first, grow, what):
-        """The Cholesky factor of M, a lower triangular matrix L with L L' = M. Where M is not quite positive definite
-        (rounding can cause this), a small amount is added to its diagonal (the "jitter") and the factor is tried
-        again."""
-        diag = M.diagonal().copy()
-        idx = np.diag_indices(len(M))
-        jitter = 0.0
-        for attempt in range(attempts):
-            if jitter > 0.0:
-                M[idx] = diag + jitter
-            try:
-                L = sl.cholesky(M, lower=True, check_finite=False)
-                if jitter > 0.0:
-                    M[idx] = diag
-                return L, jitter
-            except sl.LinAlgError:
-                jitter = max(first, jitter * grow)
-        M[idx] = diag
-        raise RuntimeError(what)
-
+    #     A Newton step solves Hessian x step = -gradient using conjugate gradients against the full Hessian
+    #     (hess_vec). The approximate inverse (factor / arrow / inverse) is built in parts: up to WOODBURY_TOP capped
+    #     records are handled directly by a small low-rank update, and every other capped record enters the main system
+    #     with its exact national curvature, exact national-to-area border, and exact within-area diagonal curvature
+    #     (with the mu_g rows built from that diagonal so shifting a group's area multipliers and mu_g together stays
+    #     exact). ---
     def capped(self, g, e):
         """The records of the group whose national weight e is above their soft cap, and for each the amount kappa =
         e x ce / (1 + ce) that the cap takes off the Hessian's curvature in that record's direction."""
@@ -330,53 +416,131 @@ class Joint:
         return sum(int((e > g['U']).sum()) for g, (_, e) in zip(self.groups, fields))
 
     def factor(self, fields):
-        """Factor the Hessian, in five steps, without storing a full border matrix across every group.
+        """Factor the approximate Hessian, in five steps, without storing a full border matrix across every group.
 
-        1. Assemble the dense head (national multipliers plus each group's 2K extra unknowns) and each area's small
-           state block, without the soft cap's terms. For a group with area blocks M_a (the curvature of the group's
-           records in area a, items by items) and national amounts M_e = sum over the areas of M_a, the rows are:
+        1. Choose up to WOODBURY_TOP capped records whose soft cap couples areas most strongly for step 5, and assemble
+           the dense head (national multipliers plus each group's 2K extra unknowns) and each area's small state block.
+           The chosen records enter step 1 at their uncapped weights so step 5 can subtract their exact cap terms. For
+           every other capped record i, with kappa_i = e_i x c_i e_i / (1 + c_i e_i) and area shares q_is = E_is / e_i:
+           - the national block and the national-by-y rows use e_eff_i = e_i / (1 + c_i e_i);
+           - the national-to-area border uses E_eff_is = e_eff_i x q_is;
+           - each area's diagonal block M_a and the mu_g-by-area border use E_diag_is = E_eff_is + kappa_i q_is (1 - q_is);
+           - the group's mu_g-by-mu_g block M_e uses e_y_i = sum over areas of E_diag_is, matching the kept area
+             diagonals so shifting a group's area multipliers and mu_g together stays exact.
+           The rows of the system are then:
            - a state multiplier of area a, item k: its block M_a plus nu on the diagonal (the state blocks); minus
              M_a's row k against the group's y unknowns; minus the cell's share against the group's z unknown of item k;
              and the border against the national multipliers;
            - the group's y unknowns (the change in mu_g): M_e against themselves; the identity against the z unknowns;
              minus the national-by-item curvature against the national multipliers;
            - the group's z unknowns (the change in the national amounts): zero against themselves.
-           Eliminating y and z from this system gives back the Hessian of the multipliers.
         2. Scale every row and column so that the diagonal is 1 (a y unknown by the square root of M_e's diagonal, a z
            unknown by the inverse of that).
-        3. For each group, build its own border, scale it, factor each state block into L, solve L C = border',
-           subtract C' C from the dense head, and drop the border.
+        3. For each group, build its own border using E_eff, scale it, factor each state block into L, precompute the
+           small block inverses L^-1 for arrow(), solve L C = border', subtract C' C from the dense head, and drop the
+           border.
         4. Factor what remains of the dense head by LU decomposition; it is symmetric but not positive definite.
-        5. Add the soft cap's terms (woodbury)."""
+        5. Add the exact soft-cap terms of the up to WOODBURY_TOP chosen records by a small low-rank update."""
         t0 = time.time()
         mN, mS, mA = self.mN, self.mS, self.mA
         nD = mN + mA
+        # Scan capped records across groups and pick up to WOODBURY_TOP whose soft cap couples areas most strongly.
+        cap_info = []
+        wood_cands = []
+        total_capped = 0
+        for gi, (g, (E, e)) in enumerate(zip(self.groups, fields)):
+            idx = np.flatnonzero(e > g['U'])
+            if len(idx):
+                total_capped += len(idx)
+                ei = e[idx]
+                ce = g['c'][idx] * ei
+                inv = 1.0 / (1.0 + ce)
+                e_eff_i = ei * inv
+                kappa = ei * (ce * inv)
+                q = E[idx] / ei[:, None]
+                score = kappa * (1.0 - (q ** 2).sum(1)) * g['z_norm2'][idx]
+                pos_s = np.flatnonzero(score > 0.0)
+                if len(pos_s):
+                    # Keep at most WOODBURY_TOP candidates per group before merging across groups.
+                    if len(pos_s) > WOODBURY_TOP:
+                        top_loc = pos_s[np.argpartition(score[pos_s], -WOODBURY_TOP)[-WOODBURY_TOP:]]
+                    else:
+                        top_loc = pos_s
+                    for loc in top_loc:
+                        wood_cands.append((float(score[loc]), gi, int(loc)))
+                cap_info.append((idx, e_eff_i, kappa, q))
+            else:
+                cap_info.append(None)
+        wood_locs_by_g = {}
+        if wood_cands:
+            if len(wood_cands) > WOODBURY_TOP:
+                wood_cands.sort(reverse=True)
+                wood_cands = wood_cands[:WOODBURY_TOP]
+            for _, gi, loc in wood_cands:
+                wood_locs_by_g.setdefault(gi, []).append(loc)
+
         H = np.zeros((nD, nD))
         dS, dA = np.zeros(mS), np.zeros(mA)
         group_blocks = []
         group_R = []
+        group_eff_patch = []
+        wood_spec = []
         # First pass over groups: dense head H, extra-unknown scales dA, and state area blocks D (filling dS).
-        for g, (E, e) in zip(self.groups, fields):
+        for gi, (g, (E, e), ci) in enumerate(zip(self.groups, fields, cap_info)):
             X, Z, cols, nu = g['X'], g['Z'], g['cols'], g['nu']
             yr, zr = mN + g['yrows'], mN + g['zrows']
-            # The national part of the Hessian, X' diag(e) X, computed as Y'Y.
-            Y = X * np.sqrt(e)[:, None]
-            H[np.ix_(cols, cols)] += Y.T @ Y
-            del Y
+            if ci is not None:
+                idx, e_eff_i, kappa, q = ci
+                wlocs = wood_locs_by_g.get(gi)
+                if wlocs:
+                    wloc_arr = np.array(sorted(wlocs), dtype=np.int64)
+                    wood_spec.append((gi, idx[wloc_arr], np.sqrt(kappa[wloc_arr]), q[wloc_arr]))
+                    keep = np.ones(len(idx), dtype=bool)
+                    keep[wloc_arr] = False
+                    idx_d, e_eff_d, kap_d, q_d = idx[keep], e_eff_i[keep], kappa[keep], q[keep]
+                else:
+                    idx_d, e_eff_d, kap_d, q_d = idx, e_eff_i, kappa, q
+                if len(idx_d):
+                    E_eff_d = e_eff_d[:, None] * q_d
+                    E_diag_d = E_eff_d + (kap_d[:, None] * q_d) * (1.0 - q_d)
+                    e_eff = e.copy()
+                    e_eff[idx_d] = e_eff_d
+                    e_y = e.copy()
+                    e_y[idx_d] = E_diag_d.sum(1)
+                    E_diag = E.copy()
+                    E_diag[idx_d] = E_diag_d
+                    group_eff_patch.append((idx_d, E_eff_d))
+                else:
+                    e_eff, e_y, E_diag = e, e, E
+                    group_eff_patch.append(None)
+            else:
+                e_eff, e_y, E_diag = e, e, E
+                group_eff_patch.append(None)
+            # The national part of the Hessian, X' diag(e_eff) X, built in row chunks to bound memory.
+            n_g, nc = X.shape
+            sqe = np.sqrt(e_eff)
+            H_g = np.zeros((nc, nc), order='F')
+            for r0 in range(0, n_g, HNN_CHUNK):
+                r1 = min(r0 + HNN_CHUNK, n_g)
+                nr = r1 - r0
+                yb = self._y_buf[:nr * nc].reshape(nr, nc)
+                np.multiply(X[r0:r1], sqe[r0:r1, None], out=yb)
+                H_g = sl.blas.dsyrk(1.0, yb.T, beta=1.0, c=H_g, trans=0, lower=1, overwrite_c=1)
+            iu_nc = np.triu_indices(nc, 1)
+            H_g[iu_nc] = H_g[(iu_nc[1], iu_nc[0])]
+            H[np.ix_(cols, cols)] += H_g
             K = Z.shape[1]
-            # The group's extra unknowns: the national-by-item curvature on the national weights, M_e, and the
-            # identity between the y and z unknowns.
-            eZ = Z * e[:, None]
-            XeZ = X.T @ eZ
+            # The group's extra unknowns: national-by-item uses e_eff; M_e uses e_y = sum over areas of E_diag.
+            XeZ = X.T @ (Z * e_eff[:, None])
             H[np.ix_(cols, yr)] -= XeZ
             H[np.ix_(yr, cols)] -= XeZ.T
-            Me = Z.T @ eZ
+            Me = Z.T @ (Z * e_y[:, None])
             H[np.ix_(yr, yr)] += Me
             H[yr, zr] = 1.0
             H[zr, yr] = 1.0
             dA[g['yrows']] = np.sqrt(np.diag(Me)) + 1e-300
             dA[g['zrows']] = 1.0 / dA[g['yrows']]
-            R = g['Z2'].T @ E
+            R = g['Z2'].T @ E_diag
             group_R.append(R)
             full = np.zeros((K, K))
             g_blocks = []
@@ -396,11 +560,13 @@ class Joint:
         H[np.diag_indices(mN)] += self.nu_N / dN ** 2 + 1e-12
         t_asm = time.time() - t0
         t_elim = 0.0
-        # Second pass over groups: build each group's border, eliminate its state blocks into H via C_g, and drop the border.
+        # Second pass over groups: build each group's border using E_eff, eliminate its state blocks into H, and store
+        # the small block inverses for arrow().
         group_C = []
-        for g, (E, e), R, g_blocks in zip(self.groups, fields, group_R, group_blocks):
+        group_Linv = []
+        for g, (E, e), R, g_blocks, eff_patch in zip(self.groups, fields, group_R, group_blocks, group_eff_patch):
             tb0 = time.time()
-            cols, mask, pos_loc, share = g['cols'], g['mask'], g['pos_loc'], g['share']
+            cols, share = g['cols'], g['share']
             dense = g['dense']
             n_cols = len(cols)
             K = g['Z'].shape[1]
@@ -408,18 +574,58 @@ class Joint:
             p0, p1 = g['p0'], g['p1']
             if n_state_g == 0:
                 group_C.append(np.zeros((0, len(dense))))
+                group_Linv.append(None)
                 continue
+            if eff_patch is not None:
+                E_eff = E.copy()
+                E_eff[eff_patch[0]] = eff_patch[1]
+            else:
+                E_eff = E
             B_g = np.zeros((len(dense), n_state_g))
             X, Z = g['X'], g['Z']
-            for k0 in range(0, K, BORDER_ITEMS):
-                k1 = min(k0 + BORDER_ITEMS, K)
-                m = mask[:, k0:k1].T
-                if m.any():
-                    R64 = (Z[:, k0:k1, None] * E[:, None, :]).reshape(len(E), -1)
-                    if m.all():
-                        B_g[:n_cols, pos_loc[:, k0:k1].T[m]] = X.T @ R64
+            n_g = len(E)
+            if g['use_sparse_border']:
+                Xc, XcT = g['X_csr'], g['X_csc_T']
+                z_acts, z_vals, mask_k = g['z_acts'], g['z_vals'], g['mask_k']
+                dense_thresh = int(SPARSE_ITEM_DENSE_FRAC * n_g)
+                def _do_k(k):
+                    any_m, all_m, ms, pk = mask_k[k]
+                    act = z_acts[k]
+                    if not any_m or len(act) == 0:
+                        return
+                    if len(act) >= dense_thresh:
+                        Ek = (E_eff if all_m else E_eff[:, ms]) * Z[:, k:k + 1]
+                        Bk = XcT @ Ek
                     else:
-                        B_g[:n_cols, pos_loc[:, k0:k1].T[m]] = X.T @ R64[:, m.ravel()]
+                        Ea = E_eff[act]
+                        Ek = (Ea if all_m else Ea[:, ms]) * z_vals[k][:, None]
+                        Bk = Xc[act].T @ Ek
+                    B_g[:n_cols, pk] = Bk
+                if self._pool is not None:
+                    list(self._pool.map(_do_k, g['order_k']))
+                else:
+                    for k in g['order_k']:
+                        _do_k(k)
+            else:
+                ZF = g['Z_F']
+                EF = np.asfortranarray(E_eff)
+                areas_g = g['areas']
+                for a0 in range(0, len(areas_g), BORDER_AREAS):
+                    batch = areas_g[a0:a0 + BORDER_AREAS]
+                    q0, q1 = batch[0][2], batch[-1][3]
+                    R64 = np.empty((n_g, q1 - q0), order='F')
+                    def _fill_area(item, q0=q0, R64=R64, EF=EF, ZF=ZF):
+                        s, ks, bq0, bq1, _, _ = item
+                        es = EF[:, s]
+                        c0 = bq0 - q0
+                        for j, k in enumerate(ks):
+                            np.multiply(ZF[:, k], es, out=R64[:, c0 + j])
+                    if self._pool is not None:
+                        list(self._pool.map(_fill_area, batch))
+                    else:
+                        for item in batch:
+                            _fill_area(item)
+                    B_g[:n_cols, q0:q1] = X.T @ R64
             full = np.zeros((K, K))
             for b in g_blocks:
                 s, ks, q0, q1 = b['s'], b['ks'], b['q0'], b['q1']
@@ -432,127 +638,125 @@ class Joint:
             tb1 = time.time()
             t_asm += tb1 - tb0
             C_g = np.empty((n_state_g, len(dense)))
-            for b in g_blocks:
+            nb = len(g_blocks)
+            mmax = max(b['q1'] - b['q0'] for b in g_blocks)
+            Linv = np.zeros((nb, mmax, mmax))
+            pad_parts = []
+            for bi, b in enumerate(g_blocks):
                 q0, q1, gp0, gp1 = b['q0'], b['q1'], b['gp0'], b['gp1']
+                sz = q1 - q0
                 ds_b = dS[gp0:gp1]
                 D = b['D']
                 D /= ds_b[:, None]
                 D /= ds_b[None, :]
-                D[np.diag_indices(len(ds_b))] += 1e-12
-                b['L'] = sl.cholesky(D, lower=True, check_finite=False)
+                D[np.diag_indices(sz)] += 1e-12
+                L = sl.cholesky(D, lower=True, check_finite=False)
                 del b['D']
-                C_g[q0:q1] = sl.solve_triangular(b['L'], B_g[:, q0:q1].T, lower=True, check_finite=False)
+                C_g[q0:q1] = sl.solve_triangular(L, B_g[:, q0:q1].T, lower=True, check_finite=False)
+                Linv[bi, :sz, :sz] = sl.solve_triangular(L, np.eye(sz), lower=True, check_finite=False)
+                pad_parts.append(bi * mmax + np.arange(sz))
             del B_g
-            H[np.ix_(dense, dense)] -= C_g.T @ C_g
+            S_g = sl.blas.dsyrk(1.0, C_g.T, trans=0, lower=1)
+            iu_d = np.triu_indices(len(dense), 1)
+            S_g[iu_d] = S_g[(iu_d[1], iu_d[0])]
+            H[np.ix_(dense, dense)] -= S_g
             group_C.append(C_g)
+            group_Linv.append((nb, mmax, Linv, np.concatenate(pad_parts)))
             t_elim += time.time() - tb1
         t_lu0 = time.time()
         lu = sl.lu_factor(H, check_finite=False)
         assert np.isfinite(lu[0]).all() and (np.abs(np.diag(lu[0])) > 0).all(), 'the dense part of the Newton system is singular'
+        self.F = dict(group_Linv=group_Linv, group_C=group_C, lu=lu, dN=dN, dA=dA, dS=dS, d=np.concatenate([dN, dS]))
+        self.F['wood'] = self._cap_woodbury(wood_spec)
         t_elim += time.time() - t_lu0
-        t_w0 = time.time()
-        self.F = dict(group_blocks=group_blocks, group_C=group_C, lu=lu, dN=dN, dA=dA, dS=dS, d=np.concatenate([dN, dS]))
-        self.F['wood'] = self.woodbury(fields)
-        self._factor_capped = self.F['wood']['r_all']
+        self._factor_capped = total_capped
         self._need_refactor = False
         self.refactors += 1
-        self.timing = {'assemble': t_asm, 'eliminate': t_elim, 'woodbury': time.time() - t_w0}
+        self.timing = {'assemble': t_asm, 'eliminate': t_elim}
+
+    def _cap_woodbury(self, wood_spec):
+        """Small low-rank update (at most WOODBURY_TOP records) adding the exact soft-cap terms of the capped records
+        whose cap couples areas most strongly. Uses the Woodbury identity on top of the factored main system."""
+        r = sum(len(idx) for _, idx, _, _ in wood_spec)
+        if r == 0:
+            return None
+        F, nD = self.F, self.mN + self.mA
+        CY = np.zeros((nD, r))
+        W = np.zeros((r, r))
+        at, parts = 0, []
+        for gi, idx, sk, q in wood_spec:
+            g = self.groups[gi]
+            Zc, Xc = g['Z'][idx], g['X'][idx]
+            r_g = len(idx)
+            rows = slice(at, at + r_g)
+            CY[g['cols'], rows] = (Xc / F['dN'][g['cols']][None, :] * sk[:, None]).T
+            linv = F['group_Linv'][gi]
+            if linv is not None:
+                nb, mmax, Linv, pad_idx = linv
+                Y_s = np.empty((g['n_state'], r_g))
+                for s, ks, q0, q1, gp0, gp1 in g['areas']:
+                    Y_s[q0:q1] = ((q[:, s, None] - g['share'][s, ks][None, :]) * Zc[:, ks]
+                                  / F['dS'][gp0:gp1][None, :] * sk[:, None]).T
+                buf = np.zeros((nb * mmax, r_g))
+                buf[pad_idx] = Y_s
+                U_g = np.matmul(Linv, buf.reshape(nb, mmax, r_g)).reshape(nb * mmax, r_g)[pad_idx]
+                W[rows, rows] -= U_g.T @ U_g
+                CY[g['dense'], rows] -= F['group_C'][gi].T @ U_g
+            parts.append(dict(gi=gi, idx=idx, sk=sk, q=q, rows=rows))
+            at += r_g
+        W -= CY.T @ sl.lu_solve(F['lu'], CY, check_finite=False)
+        W = 0.5 * (W + W.T)
+        diag = W.diagonal() + 1.0
+        didx = np.diag_indices(r)
+        jitter = 0.0
+        for _ in range(8):
+            W[didx] = diag + jitter
+            try:
+                LW = sl.cholesky(W, lower=True, check_finite=False)
+                return dict(r=r, parts=parts, LW=LW, jitter=jitter)
+            except sl.LinAlgError:
+                jitter = max(1e-10, jitter * 10.0)
+        say(f'WARNING: low-rank cap update ({r} records) stayed non-positive-definite after jitter {jitter:.0e}; '
+            f'falling back to the main approximate inverse')
+        return None
 
     def arrow(self, r):
-        """The inverse of the scaled Hessian without the soft cap's terms, times a vector r [national and state
-        multipliers]. Uses C_b = L_b^{-1} B_b^T directly, needing only one forward and one backward triangular solve
-        per state block."""
+        """The inverse of the scaled main system (without the small low-rank cap update) times a vector r [national and
+        state multipliers]. Applies each group's precomputed state-block inverses in one batched matrix product."""
         F, mN, nD = self.F, self.mN, self.mN + self.mA
         rN, rS = r[:mN], r[mN:]
         rD = np.zeros(nD)
         rD[:mN] = rN
         ws = []
-        for g, g_blocks, C_g in zip(self.groups, F['group_blocks'], F['group_C']):
-            n_state_g = g['n_state']
-            if n_state_g == 0:
+        for g, linv, C_g in zip(self.groups, F['group_Linv'], F['group_C']):
+            if linv is None:
                 ws.append(None)
                 continue
-            w_g = np.empty(n_state_g)
-            for b in g_blocks:
-                w_g[b['q0']:b['q1']] = sl.solve_triangular(b['L'], rS[b['gp0']:b['gp1']], lower=True, check_finite=False)
+            nb, mmax, Linv, pad_idx = linv
+            buf = np.zeros(nb * mmax)
+            buf[pad_idx] = rS[g['p0']:g['p1']]
+            w_g = np.matmul(Linv, buf.reshape(nb, mmax, 1)).ravel()[pad_idx]
             rD[g['dense']] -= C_g.T @ w_g
             ws.append(w_g)
         xD = sl.lu_solve(F['lu'], rD, check_finite=False)
         xS = np.empty(self.mS)
-        for g, g_blocks, C_g, w_g in zip(self.groups, F['group_blocks'], F['group_C'], ws):
+        for g, linv, C_g, w_g in zip(self.groups, F['group_Linv'], F['group_C'], ws):
             if w_g is None:
                 continue
-            rhs_g = w_g - C_g @ xD[g['dense']]
-            for b in g_blocks:
-                xS[b['gp0']:b['gp1']] = sl.solve_triangular(b['L'], rhs_g[b['q0']:b['q1']], lower=True, trans='T', check_finite=False)
+            nb, mmax, Linv, pad_idx = linv
+            buf = np.zeros(nb * mmax)
+            buf[pad_idx] = w_g - C_g @ xD[g['dense']]
+            xS[g['p0']:g['p1']] = np.matmul(Linv.transpose(0, 2, 1), buf.reshape(nb, mmax, 1)).ravel()[pad_idx]
         return np.concatenate([xD[:mN], xS])
 
-    def woodbury(self, fields):
-        """The soft cap's terms. A record above its cap ties its areas together: its term in the Hessian is not within
-        one state block. These terms are few (one per capped record), so they are added by the Woodbury identity, a
-        formula for the inverse of a matrix plus a correction of low rank. Returns the factor of
-        I - sqrt(kappa) Y H^-1 Y' sqrt(kappa), where H is the scaled Hessian without the cap's terms and Y holds the
-        capped records' directions. A capped record's direction for the state multiplier of area s and item k is its
-        item amount times (its share in area s less the cell's share): the record's area shares as the share conditions
-        see them."""
-        F, nD = self.F, self.mN + self.mA
-        recs = []
-        for gi, (g, (E, e)) in enumerate(zip(self.groups, fields)):
-            idx, kappa = self.capped(g, e)
-            recs += [(float(kk), gi, int(i)) for kk, i in zip(kappa, idx)]
-        r_all = len(recs)
-        if r_all > MAX_CAPPED:
-            recs = sorted(recs, reverse=True)[:MAX_CAPPED]
-        by = {}
-        for kk, gi, i in recs:
-            by.setdefault(gi, []).append((i, kk))
-        r = len(recs)
-        if r == 0:
-            return dict(r=0, r_all=r_all)
-        at, parts = 0, []
-        CY = np.zeros((nD, r))
-        Gd = []
-        for gi in sorted(by):
-            g = self.groups[gi]
-            E, e = fields[gi]
-            idx = np.array([i for i, _ in by[gi]], dtype=np.int64)
-            sk = np.sqrt(np.array([k for _, k in by[gi]]))
-            q = E[idx] / e[idx, None]
-            Zc, Xc = g['Z'][idx], g['X'][idx]
-            r_g = len(idx)
-            rows = slice(at, at + r_g)
-            CY[g['cols'], rows] = (Xc / F['dN'][g['cols']][None, :] * sk[:, None]).T
-            n_state_g = g['n_state']
-            if n_state_g > 0:
-                U_g = np.empty((n_state_g, r_g))
-                for b in F['group_blocks'][gi]:
-                    y = (q[:, b['s'], None] - g['share'][b['s'], b['ks']][None, :]) * Zc[:, b['ks']] / F['dS'][b['gp0']:b['gp1']][None, :] * sk[:, None]
-                    U_g[b['q0']:b['q1']] = sl.solve_triangular(b['L'], y.T, lower=True, check_finite=False)
-                GG = U_g.T @ U_g
-                CY[g['dense'], rows] -= F['group_C'][gi].T @ U_g
-                del U_g
-            else:
-                GG = np.zeros((r_g, r_g))
-            Gd.append((rows, GG))
-            parts.append(dict(gi=gi, idx=idx, sk=sk, q=q, rows=rows))
-            at += r_g
-        W = -(CY.T @ sl.lu_solve(F['lu'], CY, check_finite=False))
-        del CY
-        W = 0.5 * (W + W.T)
-        for rows, GG in Gd:
-            W[rows, rows] -= GG
-        W[np.diag_indices(r)] += 1.0
-        LW, jitter = self.cholesky(W, 8, 1e-10, 10, 'the soft cap\'s system is not positive definite')
-        return dict(r=r, r_all=r_all, parts=parts, LW=LW, jitter=jitter)
-
     def inverse(self, r):
-        """The inverse of the scaled Hessian, with the soft cap's terms, times a scaled vector r (the Woodbury identity
-        applied to arrow). Kept across steps and used as an approximate inverse in conjugate gradients."""
-        F, wood = self.F, self.F['wood']
+        """The approximate inverse of the scaled Hessian times a scaled vector r: arrow() plus the small low-rank cap
+        update when present. Kept across steps and used in conjugate gradients."""
         v = self.arrow(r)
-        if wood['r'] == 0:
+        wood = self.F['wood']
+        if wood is None:
             return v
-        d = F['d']
+        d = self.F['d']
         lN, ls = self.split(v / d)
         a = np.zeros(wood['r'])
         for part in wood['parts']:
@@ -569,29 +773,35 @@ class Joint:
             back[self.mN + g['p0']:self.mN + g['p1']] = self.by_condition(g, R)
         return v + self.arrow(back / d)
 
-    def hess_vec(self, v, fields):
+    def hess_vec(self, v, fields, cap_cache):
         """The full Hessian, unscaled and with every term, times a vector v."""
         lN, ls = self.split(v)
         out = np.zeros(self.mN + self.mS)
-        for g, L, (E, e) in zip(self.groups, ls, fields):
-            dz = (g['X'] @ lN[g['cols']])[:, None] + g['Z'] @ self.exponents(g, L).T
-            de = E * dz
-            idx, kappa = self.capped(g, e)
+        for gi, (g, L, (E, e)) in enumerate(zip(self.groups, ls, fields)):
+            n_g = len(e)
+            buf = self._hv_buf[:n_g]
+            np.matmul(g['Z'], self.exponents(g, L).T, out=buf)
+            zN = g['X'] @ lN[g['cols']]
+            idx, kappa, q = cap_cache[gi]
             if len(idx):
-                q = E[idx] / e[idx, None]
-                de[idx] -= (kappa * (q * dz[idx]).sum(1))[:, None] * q
-            out[g['cols']] += g['X'].T @ de.sum(1)
-            R = (g['Z'].T @ de).T
+                dz_idx = buf[idx] + zN[idx, None]
+                corr = (kappa * (q * dz_idx).sum(1))[:, None] * q
+            buf += zN[:, None]
+            buf *= E
+            if len(idx):
+                buf[idx] -= corr
+            out[g['cols']] += g['X'].T @ buf.sum(1)
+            R = (g['Z'].T @ buf).T
             out[self.mN + g['p0']:self.mN + g['p1']] = self.by_condition(g, R)
         return out + self.nu * v
 
     @staticmethod
     def _forcing_tol(size_g):
-        """How accurately to solve the step's linear system: looser (up to 5%) while the gradient is large, tightening
-        with the square root of the gradient down to 1e-8 once the gradient falls to 1e-5."""
-        if size_g <= 1e-5:
-            return 1e-8
-        return min(0.05, 0.5 * float(np.sqrt(size_g)))
+        """How accurately to solve the step's linear system: capped at 5% while the gradient is large, then tightening
+        in proportion to the gradient down to 1e-10 once the gradient falls to 1e-4."""
+        if size_g <= 1e-4:
+            return 1e-10
+        return min(0.05, float(size_g))
 
     def _cg_solve(self, g_vec, fields, eta, max_iter):
         """Solve the current Hessian's linear system using conjugate gradients, with the stored factorization
@@ -603,6 +813,11 @@ class Joint:
         b_2 = float(np.linalg.norm(b))
         if b_inf == 0.0:
             return np.zeros_like(g_vec), 0.0, 0, 0.0, True
+        cap_cache = []
+        for g, (E, e) in zip(self.groups, fields):
+            idx, kappa = self.capped(g, e)
+            q = E[idx] / e[idx, None] if len(idx) else None
+            cap_cache.append((idx, kappa, q))
         y = np.zeros_like(b)
         r = b.copy()
         z = self.inverse(r)
@@ -618,7 +833,7 @@ class Joint:
             if pr <= 0.0:
                 p = z.copy()
                 pr = zr
-            Ap = self.hess_vec(p / d, fields) / d
+            Ap = self.hess_vec(p / d, fields, cap_cache=cap_cache) / d
             pAp = float(p @ Ap)
             if not np.isfinite(pAp) or pAp <= 0.0:
                 break
@@ -648,7 +863,7 @@ class Joint:
             recompute_true = it > 1 or not converged
         step = y / d
         if recompute_true:
-            r_true = b - self.hess_vec(step, fields) / d
+            r_true = b - self.hess_vec(step, fields, cap_cache=cap_cache) / d
             true_res_inf = float(np.abs(r_true).max())
         else:
             true_res_inf = float(np.abs(r).max())
@@ -670,14 +885,18 @@ class Joint:
             refactored = True
         else:
             refactored = False
-        step, residual, iters, gs, conv = self._cg_solve(g_vec, fields, eta, max_iter=20 if refactored else 10)
+        ref_max = 30 if size_g <= 1e-4 else 20
+        eta_fresh = min(eta, FRESH_FACTOR_TOL)
+        step, residual, iters, gs, conv = self._cg_solve(
+            g_vec, fields, eta_fresh if refactored else eta, max_iter=ref_max if refactored else 10
+        )
         if not refactored:
-            accept_tol = max(10.0 * eta, 1e-6) if size_g <= 1e-5 else max(0.2, 2.0 * eta)
+            accept_tol = max(10.0 * eta, 1e-8) if size_g <= 1e-4 else max(0.2, 2.0 * eta)
             ok = np.isfinite(residual) and np.isfinite(gs) and gs < 0.0 and (conv or residual <= accept_tol)
             if not ok:
                 self.factor(fields)
                 refactored = True
-                step, residual, iters, gs, conv = self._cg_solve(g_vec, fields, eta, max_iter=20)
+                step, residual, iters, gs, conv = self._cg_solve(g_vec, fields, eta_fresh, max_iter=ref_max)
             elif iters > 6 or not conv:
                 self._need_refactor = True
         if not np.isfinite(gs) or gs >= 0.0:
@@ -710,8 +929,11 @@ class Joint:
             a = 1.0
             gs = float(g @ step)
             assert np.isfinite(gs) and gs < 0.0, f'Newton step must point downhill (slope {gs:.3e})'
+            ls_cache = None
             while True:
-                D_new, f_new = self.evaluate(lam + a * step)
+                if a <= 0.25 and ls_cache is None:
+                    ls_cache = self._build_ls_cache(lam, step)
+                D_new, f_new = self.evaluate(lam + a * step, ls_cache=ls_cache, a=a)
                 if np.isfinite(D_new) and D_new <= D + 1e-4 * a * gs:
                     break
                 if np.isfinite(D_new) and D_new <= D + 1e-13 * max(1.0, abs(D)) and \
@@ -724,21 +946,23 @@ class Joint:
                         step, residual = self.newton_step(g, fields, size_g=size_g, force_refactor=True)
                         t1 = time.time()
                         a = 1.0
+                        ls_cache = None
                         gs = float(g @ step)
                         assert np.isfinite(gs) and gs < 0.0, f'Newton step must point downhill (slope {gs:.3e})'
                         continue
                     return lam, fields, 'converged' if size_g < 100 * self.tol else 'stalled'
+            ls_cache = None
             lam, D, fields = lam + a * step, D_new, f_new
-            w = self.F['wood']
             ls_info = self.last_step
+            w = self.F['wood']
+            cap_jitter = w['jitter'] if w is not None else 0.0
             gN = float(np.abs(g[:self.mN]).max())
             if ls_info['refactored']:
-                fac_str = (f'factored ({self.timing["assemble"]:.1f} assemble, '
-                           f'{self.timing["eliminate"]:.1f} eliminate, {self.timing["woodbury"]:.1f} cap)')
+                fac_str = f'factored ({self.timing["assemble"]:.1f} assemble, {self.timing["eliminate"]:.1f} eliminate)'
             else:
                 fac_str = 'reused factor'
             say(f'step {self.steps}: largest gradient {size_g:.3e} (national {gN:.3e}), step size {a:.3g}, residual {residual:.1e}, '
-                f'fcg {ls_info["fcg_iters"]}, above the cap {ls_info["n_capped"]}, cap jitter {w.get("jitter", 0.0):.0e}, '
+                f'fcg {ls_info["fcg_iters"]}, above the cap {ls_info["n_capped"]}, cap jitter {cap_jitter:.0e}, '
                 f'{t1 - t0:.1f} s for the step ({fac_str}), {time.time() - t1:.1f} s for the line search')
         g = self.gradient(lam, fields)
         return lam, fields, 'converged' if np.abs(g).max() < self.tol else 'out of steps'
@@ -1068,15 +1292,16 @@ def main():
     nat['X'] = None
     common.release_memory()
 
-    # 4. Solve.
-    lam, fields, info, within_near = run_solve(J, c, cfg, year)
-
-    # 5. The weights: each record's area weights, national weight and shares across the areas.
-    wis, w1, Q, sum_err = area_weights(J, fields, w0, P0, free, fixed, year)
+    # 4. Solve, and compute each record's area weights, national weight and shares across the areas.
+    try:
+        lam, fields, info, within_near = run_solve(J, c, cfg, year)
+        wis, w1, Q, sum_err = area_weights(J, fields, w0, P0, free, fixed, year)
+    finally:
+        J.close()
     # The solve's own arrays are not needed again: the weights by group, the factored Newton system and each group's
     # record amounts.
     del fields
-    J.F, J.groups = None, None
+    J.F, J.groups, J._hv_buf, J._y_buf = None, None, None, None
     common.release_memory()
 
     # 6. The national fit (solver.py's table, written to fit.csv) and how far the weights moved.
