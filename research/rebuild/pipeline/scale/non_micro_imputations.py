@@ -15,6 +15,7 @@ resources/non_micro/. FEATURES.md, "4. Scaling to the target year", "The non-mic
 item.
 """
 import os
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -36,8 +37,9 @@ assert sorted(RANGE_AGES) == common.DEPENDENT_RANGES
 
 # ---- Functions every item uses ----
 
+@lru_cache(maxsize=None)
 def table(name):
-    """A table of resources/non_micro/."""
+    """A table of resources/non_micro/, read once and cached; callers must not modify the returned table."""
     return pd.read_csv(os.path.join(RES, name))
 
 
@@ -49,6 +51,13 @@ def year_used(years, year):
         return year
     before = [y for y in years if y < year]
     return before[-1] if before else years[0]
+
+
+def table_for_year(name, year):
+    """The rows of a table for year_used(table.year, year), and that year."""
+    t = table(name)
+    y = year_used(t['year'], year)
+    return t[t['year'] == y], y
 
 
 def uniform(df, item, person):
@@ -128,11 +137,11 @@ def dependent_filer_age_sex(df, year, w, ctx):
     dep = np.isin(rng, common.DEPENDENT_RANGES)
     age, sex = np.full(len(df), -1, int), np.zeros(len(df), int)
     u = uniform(df, 'dependent_filer_age_sex', 1)
-    thr = table('dependent_filing_threshold.csv').set_index('year')['earned_income_threshold']
     pools = []
     for y in sorted(np.unique(cy[dep])):
         p = cps_dependents(int(y))
-        ty = year_used(thr.index, int(y))
+        thr_row, ty = table_for_year('dependent_filing_threshold.csv', int(y))
+        thr_val = float(thr_row['earned_income_threshold'].iloc[0])
         for r, (lo, hi) in RANGE_AGES.items():
             pool = (p['age'] >= lo) & (p['age'] < hi) & (p['p_own_return'] == 1)
             assert pool.sum() > 0, f'no CPS dependents to draw from: CPS year {y}, range {common.AGE_LABELS[r]}'
@@ -143,7 +152,7 @@ def dependent_filer_age_sex(df, year, w, ctx):
             k = np.minimum(np.searchsorted(cdf, u[m], side='right'), len(cells) - 1)
             age[m], sex[m] = cells['age'].to_numpy()[k], cells['sex'].to_numpy()[k]
             pools.append({'CPS year': int(y), 'range': common.AGE_LABELS[r], 'threshold year': ty,
-                          'earnings threshold': float(thr[ty]),
+                          'earnings threshold': thr_val,
                           'sample people in the first pool': int(pool.sum()), 'pool used': POOL,
                           'sample people in the pool': int(pool.sum()),
                           'pool (millions, CPS weights)': p.loc[pool, 'weight'].sum() / 1e6,
@@ -163,9 +172,8 @@ def child_credit(df, year, w, ctx):
     A dependent under 17 in slot j (1 to 3) is flagged when the PUF's count of child-credit children (n_dep_ctc) is
     at least j. A dependent aged 17, or older but under the law's age limit, is flagged by chance. That chance is one
     minus the share of units with children under 17 that have more of them than n_dep_ctc."""
-    lim = table('ctc_age_limit.csv').set_index('year')['under_age']
-    ly = year_used(lim.index, year)
-    law = int(lim[ly])
+    lim_row, ly = table_for_year('ctc_age_limit.csv', year)
+    law = int(lim_row['under_age'].iloc[0])
     ages = df[DEP_AGES].to_numpy(float)
     n = df['n_dep_ctc'].to_numpy(float)
     exists = ages >= 0
@@ -186,31 +194,43 @@ def child_credit(df, year, w, ctx):
 # ---- 3. Death probabilities ----
 
 def life_table_q(year, top):
-    """The SSA life table's probability of death q, as a dict of (sex, age): q, and the table year used. Age top means
-    top and over: the average of q over ages top to 119, weighted by L (the table's person-years lived at each age)."""
-    lt = table('ssa_period_life_table.csv')
-    ly = year_used(lt['year'], year)
-    t = lt[lt.year == ly]
-    q = {(int(s), int(a)): float(v) for s, a, v in zip(t.sex, t.age, t.q) if a < top}
+    """The SSA life table's probability of death q, as a (3, top + 1) array indexed by [sex, age], and the table year
+    used. Age top means top and over: the average of q over ages top to 119, weighted by L (the table's person-years
+    lived at each age)."""
+    t, ly = table_for_year('ssa_period_life_table.csv', year)
+    q = np.full((3, top + 1), np.nan)
+    under = t[t.age < top]
+    q[under.sex.to_numpy(int), under.age.to_numpy(int)] = under.q.to_numpy(float)
     for s in (1, 2):
         old = t[(t.sex == s) & (t.age >= top)]
-        q[(s, top)] = float((old.q * old.L).sum() / old.L.sum())
+        q[s, top] = float((old.q * old.L).sum() / old.L.sum())
     return q, ly
 
 
-def chetty_bin(age):
-    """The age group of Chetty et al.'s mortality ratios."""
-    return np.select([age < 50, age < 60, age < 70], ['<50', '50-59', '60-69'], '70+')
+@lru_cache(maxsize=None)
+def _chetty_ratios():
+    """Chetty et al.'s mortality ratios as a cached (3, 4, 101) array indexed by [sex, age_bin, pctile]; callers must
+    not modify the returned array."""
+    t = table('chetty_mortality_ratio.csv')
+    arr = np.full((3, 4, 101), np.nan)
+    b = t['age_bin'].map({'<50': 0, '50-59': 1, '60-69': 2, '70+': 3}).to_numpy(int)
+    arr[t['sex'].to_numpy(int), b, t['pctile'].to_numpy(int)] = t['ratio'].to_numpy(float)
+    return arr
 
 
 def within_cell_percentile(sex, age, income, ids, w):
     """Each person's weighted percentile (1-100) of income among people of the same sex and single year of age, as in
     production's build_chetty_pctile. Ties are broken by record id."""
-    d = pd.DataFrame({'sex': sex, 'age': age, 'income': income, 'id': ids, 'w': w, 'i': np.arange(len(sex))})
-    d = d.sort_values(['sex', 'age', 'income', 'id'], kind='mergesort')
-    cum = d.groupby(['sex', 'age'])['w'].cumsum() / d.groupby(['sex', 'age'])['w'].transform('sum')
+    cell = sex * (int(age.max()) + 1) + age
+    o = np.lexsort((ids, income, cell))
+    cs, ws = cell[o], w[o]
+    starts = np.flatnonzero(np.r_[True, cs[1:] != cs[:-1]])
+    cum = np.empty(len(ws), float)
+    for s, e in zip(starts, np.r_[starts[1:], len(cs)]):
+        c = np.cumsum(ws[s:e])
+        cum[s:e] = c / c[-1]
     out = np.empty(len(sex), int)
-    out[d['i'].to_numpy()] = np.clip(np.ceil(100 * cum.to_numpy() - 1e-9), 1, 100).astype(int)
+    out[o] = np.clip(np.ceil(100 * cum - 1e-9), 1, 100).astype(int)
     return out
 
 
@@ -219,51 +239,42 @@ def death_probabilities(df, year, w, ctx):
     al.'s ratio for their income percentile, times Johnson's factor for their marital status. The marital factors are
     divided by their mean among the file's men in each age band. They then leave the men's average unchanged. q_death2 is -1 where
     there is no spouse."""
-    it = ITEMS['death_probabilities']
-    top = int(it['top_age'])
+    top = int(ITEMS['death_probabilities']['top_age'])
     q, ly = life_table_q(year, top)
     a1, s1 = primary_age_sex(df)
-    a1 = np.minimum(a1, top)
-    sp = has_spouse(df)
-    a2 = np.minimum(df['age2'].to_numpy().astype(int), top)
-    s2 = df['sex_spouse'].to_numpy().astype(int)
-    married = df['married'].to_numpy() == 1
-    inc, ids = broad_income(df), df['record_id'].to_numpy()
-    # One row per person: every primary filer, and every spouse.
-    P = pd.DataFrame({'rec': np.r_[np.arange(len(df)), np.flatnonzero(sp)], 'person': np.r_[np.ones(len(df), int),
-                      np.full(sp.sum(), 2)], 'age': np.r_[a1, a2[sp]], 'sex': np.r_[s1, s2[sp]],
-                      'married': np.r_[married, np.ones(sp.sum(), bool)]})
-    P['w'], P['income'], P['id'] = w[P.rec], inc[P.rec], ids[P.rec]
-    P['pctile'] = within_cell_percentile(P.sex.to_numpy(), P.age.to_numpy(), P.income.to_numpy(), P.id.to_numpy(),
-                                         P.w.to_numpy())
+    a1, sp = np.minimum(a1, top), has_spouse(df)
+    a2, s2 = np.minimum(df['age2'].to_numpy(int), top), df['sex_spouse'].to_numpy(int)
+    married, inc, ids = df['married'].to_numpy() == 1, broad_income(df), df['record_id'].to_numpy()
+    # One entry per person: every primary filer, and every spouse.
+    n_sp = int(sp.sum())
+    rec = np.r_[np.arange(len(df)), np.flatnonzero(sp)]
+    person = np.r_[np.ones(len(df), int), np.full(n_sp, 2)]
+    age, sex, mar, pw = np.r_[a1, a2[sp]], np.r_[s1, s2[sp]], np.r_[married, np.ones(n_sp, bool)], w[rec]
+    pctile = within_cell_percentile(sex, age, inc[rec], ids[rec], pw)
     # The Forbes list's people are placed at income percentile 100, primary filer and spouse alike, as in production.
     n_bil = 0
     if 'billionaire' in df:
-        bil = df['billionaire'].to_numpy()[P.rec.to_numpy()] == 1
-        P.loc[bil, 'pctile'] = 100
+        bil = df['billionaire'].to_numpy()[rec] == 1
+        pctile[bil] = 100
         n_bil = int(bil.sum())
-    base = np.array([q[(s, a)] for s, a in zip(P.sex, P.age)])
-    cr = table('chetty_mortality_ratio.csv').set_index(['sex', 'age_bin', 'pctile'])['ratio']
-    rc = cr.reindex(pd.MultiIndex.from_arrays([P.sex, chetty_bin(P.age.to_numpy()), P.pctile])).to_numpy()
+    base = q[sex, age]
+    rc = _chetty_ratios()[sex, np.searchsorted([50, 60, 70], age, side='right'), pctile]
     assert np.isfinite(rc).all(), 'Chetty ratio: a person with no cell'
     jh = table('johnson_marital_factor.csv').set_index('age_band')
-    band = np.where(P.age < 65, 'under_65', 'age_65_plus')
-    raw = np.where(P.married, jh.loc[band, 'married'].to_numpy(), jh.loc[band, 'unmarried'].to_numpy())
-    men = (P.sex == 1).to_numpy()
-    rm = np.ones(len(P))
-    rescale = {}
-    for b in ['under_65', 'age_65_plus']:            # rescaled to average 1 among the file's men in the age band
-        m = men & (band == b)
-        rescale[b] = float((P.w[m] * raw[m]).sum() / P.w[m].sum())
+    jh_arr = jh.loc[['age_65_plus', 'under_65'], ['unmarried', 'married']].to_numpy(float)
+    under65 = age < 65
+    raw = jh_arr[under65.astype(int), mar.astype(int)]
+    men, rm, rescale = sex == 1, np.ones(len(rec)), {}
+    for b, bm in (('under_65', under65), ('age_65_plus', ~under65)):   # rescaled to average 1 among men in the band
+        m = men & bm
+        rescale[b] = float((pw[m] * raw[m]).sum() / pw[m].sum())
         rm[m] = raw[m] / rescale[b]
     qd = base * rc * rm
     assert (qd > 0).all() and (qd < 1).all(), 'a death probability outside (0, 1)'
-    P['q'], P['q_ssa'] = qd, base
     q1, q2 = np.full(len(df), -1.0), np.full(len(df), -1.0)
-    one = P.person == 1
-    q1[P.rec[one]] = qd[one]
-    q2[P.rec[~one]] = qd[~one]
-    ctx['deaths'] = P[['rec', 'person', 'age', 'sex', 'q', 'q_ssa']]
+    one = person == 1
+    q1[rec[one]], q2[rec[~one]] = qd[one], qd[~one]
+    ctx['deaths'] = pd.DataFrame({'rec': rec, 'person': person, 'age': age, 'sex': sex, 'q': qd, 'q_ssa': base})
     ctx['notes'].append(f'death probabilities: SSA period life table {ly}; Johnson factors divided by the file\'s mean '
                         f'among men ({", ".join(f"{k} {v:.4f}" for k, v in rescale.items())}); '
                         f'{int((married & ~sp).sum())} married records with no spouse age or sex get no q_death2; '
@@ -479,9 +490,11 @@ def own_rank(x, w):
     return np.clip(np.ceil(100 * F - 1e-9), 10, 100).astype(int)
 
 
+@lru_cache(maxsize=None)
 def mobility_rows():
-    """The mobility matrix, as an array with one row per child rank from 10 to 100 and one column per parent rank from
-    1 to 100. Each row holds the chances of the parent ranks. Child ranks under 10 are summed into 10."""
+    """The mobility matrix, cached as an array with one row per child rank from 10 to 100 and one column per parent
+    rank from 1 to 100. Each row holds the chances of the parent ranks. Child ranks under 10 are summed into 10.
+    Callers must not modify the returned array."""
     m = pd.read_csv(os.path.join(RES, 'mobility_matrix.csv'), encoding='utf-8-sig')
     m = m[['child_rank'] + [str(i) for i in range(1, 101)]]
     m['child_rank'] = np.maximum(10, m['child_rank'])
@@ -495,13 +508,17 @@ def parents_rank(df, year, w, ctx):
     child = own_rank(mobility_income(df), w)
     rows = mobility_rows()
     cdf = np.cumsum(rows, 1) / rows.sum(1, keepdims=True)
-    u = uniform(df, 'parents_rank', 0)
-    parent = np.zeros(len(df), int)
-    for c in np.unique(child):            # the first parent rank whose cumulative chance reaches u, as in production
-        m = child == c
-        parent[m] = 1 + np.minimum(np.searchsorted(cdf[c - 10], u[m], side='left'), 99)
+    u, idx = uniform(df, 'parents_rank', 0), (child - 10).astype(np.int32)
+    o = np.argsort(idx)
+    ends = np.cumsum(np.bincount(idx, minlength=len(cdf)))
+    us, ps = u[o], np.empty(len(df), int)
+    for k, (s, e) in enumerate(zip(np.r_[0, ends[:-1]], ends)):
+        if e > s:
+            ps[s:e] = 1 + np.minimum(np.searchsorted(cdf[k], us[s:e], side='left'), 99)
+    parent = np.empty(len(df), int)
+    parent[o] = ps
     ctx['child_rank'] = child
-    return {'parent_rank': parent.astype(int)}
+    return {'parent_rank': parent}
 
 
 # ---- 7. Blindness, the QBI items and the cap on the AMT net operating loss adjustment ----
@@ -536,9 +553,8 @@ def blindness(df, year, w, ctx):
     r1 = rate[np.searchsorted(cuts, a1, side='right') - 1]
     r2 = np.where(joint, rate[np.searchsorted(cuts, np.maximum(a2, 0), side='right') - 1], 0.0)
     filer = df['filer'].to_numpy() == 1
-    p = table('pub4801_blind_boxes.csv')
-    py = year_used(p['year'], year)
-    box = p[p.year == py].iloc[0]
+    p_rows, py = table_for_year('pub4801_blind_boxes.csv', year)
+    box = p_rows.iloc[0]
     out, info = {}, {'pub4801 year': py}
     for person, r, who, target, m in [(1, r1, 'primary', float(box.primary_blind), np.ones(len(df), bool)),
                                       (2, r2, 'spouse', float(box.spouse_blind), joint)]:
@@ -567,8 +583,10 @@ QBI_SCALARS = 'qbi_scalars.csv'
 QBI_GROUP_TYPES = {'cf': ['sole_prop'], 'ps': ['part', 'scorp']}   # each group: the IRS table's business types it adds
 
 
+@lru_cache(maxsize=None)
 def irs_wage_table():
-    """The rows used from the IRS table of wages paid by type of business."""
+    """The rows used from the IRS table of wages paid by type of business, cached; callers must not modify the returned
+    table."""
     t = table(IRS_WAGES)
     assert not t[['year', 'business_type', 'used', 'thousands']].isna().any().any(), f'{IRS_WAGES}: missing values'
     return t[t['used'] == 1]
@@ -731,11 +749,10 @@ def amt_nol_cap(df, year, w, ctx):
     amt_nols_drawn."""
     drawn = df['amt_nols'].to_numpy(float)
     assert np.isfinite(drawn).all(), f'amt_nols missing on {int((~np.isfinite(drawn)).sum())} records'
-    held = np.minimum(drawn, nol(df))
-    cut = held < drawn
-    w = np.asarray(w, float)
-    filer = df['filer'].to_numpy() == 1
-    ctx['amt cap'] = {'records': int(cut.sum()), 'records with no loss': int((cut & (nol(df) == 0)).sum()),
+    loss = nol(df)
+    held = np.minimum(drawn, loss)
+    cut, w, filer = held < drawn, np.asarray(w, float), df['filer'].to_numpy() == 1
+    ctx['amt cap'] = {'records': int(cut.sum()), 'records with no loss': int((cut & (loss == 0)).sum()),
                       'units': float(w[cut].sum()), 'filer units': float(w[cut & filer].sum()),
                       'removed': float((w * (drawn - held)).sum()), 'removed, filers': float((w * (drawn - held))[filer].sum()),
                       'drawn total': float((w * drawn).sum()), 'drawn positive records': int((drawn > 0).sum())}
@@ -777,6 +794,24 @@ def as_drawn(df):
     return df.drop(columns=[c for c in written_columns() if c in df])
 
 
+def _guard_buffers(df, cols, freeze=True):
+    """Records where each guarded column's values live in memory and, with freeze, marks those arrays read-only so any
+    in-place change raises an error."""
+    tokens, frozen, seen = {}, [], set()
+    for c in cols:
+        v = df[c].values
+        tokens[c] = (v.__array_interface__['data'][0], v.shape, v.dtype) if isinstance(v, np.ndarray) else id(v)
+        if freeze and isinstance(v, np.ndarray):
+            b = v
+            while isinstance(b.base, np.ndarray):
+                b = b.base
+            if id(b) not in seen and b.flags.writeable:
+                seen.add(id(b))
+                b.flags.writeable = False
+                frozen.append(b)
+    return tokens, frozen
+
+
 def impute(df, year, w):
     """Runs every item on the frame, in the order of the settings, with the weights w for the ranks and counts.
     Returns the frame with the new columns, and a dict of notes for the summary and results for the checks. Apart from
@@ -787,23 +822,30 @@ def impute(df, year, w):
     w = np.asarray(w, float)
     assert len(w) == len(df) and np.isfinite(w).all() and (w >= 0).all()
     out, nosex = fill_missing_sex(df)      # changes the drawn sex_primary only where it was missing
-    before = {c: out[c].to_numpy(copy=True) for c in df.columns}
     ctx = {'notes': [], 'year': year, 'sex filled': {'records': int(nosex.sum()), 'units': float(w[nosex].sum()),
                                                       'record_ids': df['record_id'].to_numpy()[nosex].tolist()}}
     ctx['notes'].append(f'primary filers with an age and no sex given one: {int(nosex.sum())} records '
                         f'({w[nosex].sum():,.0f} units at the start\'s weights)')
     back = written_back()
     assert all(c in df for c in back), f'written-back columns not in the file: {[c for c in back if c not in df]}'
+    guard = [c for c in df.columns if c not in back]
     for name, f in FUNCTIONS.items():
-        cols = f(out, year, w, ctx)
+        cols_before = list(out.columns)
+        tokens, frozen = _guard_buffers(out, guard, freeze=True)
+        try:
+            cols = f(out, year, w, ctx)
+            assert list(out.columns) == cols_before, f'{name}: mutated frame columns'
+            after, _ = _guard_buffers(out, guard, freeze=False)
+            assert after == tokens, f'{name}: changed {[c for c in guard if after[c] != tokens[c]]}'
+        finally:
+            for b in frozen:
+                b.flags.writeable = True
         want = ITEMS[name]['writes'] + list(ITEMS[name].get('writes_back', {}))
         assert list(cols) == want, f'{name}: wrote {list(cols)}, settings say {want}'
         for c, v in cols.items():
             v = np.asarray(v)
             assert len(v) == len(out) and not pd.isna(v).any(), f'{name}: {c} has missing values'
             out[c] = v
-    for c in [c for c in df.columns if c not in back]:   # no drawn column changed, except the written-back columns
-        assert np.array_equal(before[c], out[c].to_numpy(), equal_nan=before[c].dtype.kind == 'f'), f'{c} changed'
     common.say('non-microdata imputations: ' + ' | '.join(ctx['notes']))
     return out, ctx
 
@@ -868,9 +910,8 @@ def check_child_credit(df, w, ctx):
     rows.append({'count (millions)': 'n_dep_ctc, the PUF\'s child credit children (2015 law, at most 3)',
                  'all units': (w * df['n_dep_ctc'].to_numpy()).sum() / 1e6,
                  'filers': (w[filer] * df['n_dep_ctc'].to_numpy()[filer]).sum() / 1e6})
-    pop = table('census_population.csv')
-    py = year_used(pop['year'], y)
-    kids = pop[(pop.year == py) & (pop.age < law)]['population'].sum() / 1e6
+    pop, py = table_for_year('census_population.csv', y)
+    kids = pop[pop.age < law]['population'].sum() / 1e6
     lines = [f'Census population under {law}, July {py}: {kids:.2f} million (an upper bound: some children are '
              'nobody\'s dependent, or have no number, or fail another test).']
     a = table('soi_actc_children.csv')
@@ -892,19 +933,12 @@ def check_deaths(df, w, ctx):
     y = ctx['year']
     bands = [(0, 25, 'under 25'), (25, 35, '25-34'), (35, 45, '35-44'), (45, 55, '45-54'), (55, 65, '55-64'),
              (65, 75, '65-74'), (75, 80, '75-79'), (80, 200, '80 and over')]
-    pop = table('census_population.csv')
-    py = year_used(pop['year'], y)
-    pop = pop[pop.year == py]
-    lt = table('ssa_period_life_table.csv')
-    ly = year_used(lt['year'], y)
-    lt = lt[lt.year == ly]
+    pop, py = table_for_year('census_population.csv', y)
+    q_arr, ly = life_table_q(y, 85)
     rows = []
     for s, sl in [(1, 'men'), (2, 'women')]:
-        qs = lt[lt.sex == s].set_index('age')
-        old = qs[qs.index >= 85]
-        q85 = float((old.q * old.L).sum() / old.L.sum())
         ps = pop[pop.sex == s].set_index('age')['population']
-        ssa_deaths = pd.Series([ps[a] * (qs.loc[a, 'q'] if a < 85 else q85) for a in ps.index], index=ps.index)
+        ssa_deaths = ps * q_arr[s, np.minimum(ps.index.to_numpy(int), 85)]
         for lo, hi, lab in bands:
             m = (P.sex == s) & (P.age >= lo) & (P.age < hi)
             people, deaths = P.w[m].sum(), (P.w * P.q)[m].sum()
@@ -1034,9 +1068,8 @@ def check_blindness(df, w, ctx):
                      'blind spouses, filers (thousands)': w[m2 & filer & b2].sum() / 1e3,
                      'blind share, spouses (%)': 100 * w[m2 & b2].sum() / max(w[m2].sum(), 1),
                      'blind, non-filers (thousands)': (w[m1 & ~filer & b1].sum() + w[m2 & ~filer & b2].sum()) / 1e3})
-    p = table('pub4801_blind_boxes.csv')
-    py = year_used(p['year'], ctx['year'])
-    r = p[p.year == py].iloc[0]
+    p_rows, py = table_for_year('pub4801_blind_boxes.csv', ctx['year'])
+    r = p_rows.iloc[0]
     info = ctx['blind']
     lines = [f'SOI Publication 4801, {py}, all returns: {r.primary_blind / 1e3:,.1f} thousand "you are blind" boxes and '
              f'{r.spouse_blind / 1e3:,.1f} thousand "spouse is blind" boxes. The file\'s blind filers before reweighting '

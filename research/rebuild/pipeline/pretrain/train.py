@@ -139,11 +139,12 @@ def train_batches(model, opt, sched, tr, plan, gen, per_record, device):
     the average loss."""
     tot = torch.zeros((), dtype=torch.float64, device=device)
     seen = 0
+    cex_slots = M.SOURCE_SLOTS['cex']
     for slots, idx in plan:
         values, weight = tr['values'][idx][:, M.slot_tensor(slots, device)], tr['weight'][idx]
         values, hidden = M.gate_shares(values, show_label(M.draw_hidden(values, gen), slots), slots)
         with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device == 'cuda'):
-            loss = M.masked_loss(model, values, weight, hidden, slots, len(idx) * per_record)
+            loss = M.masked_loss(model, values, weight, hidden, slots, len(idx) * per_record, no_pad=(slots == cex_slots))
         opt.zero_grad()
         loss.backward()
         opt.step()
@@ -250,6 +251,10 @@ def main():
                             fused=(device == 'cuda'))
     bs = T['batch']
     src_rows = {src: tr[src].nonzero().squeeze(1) for src in M.SOURCES}
+    cex_slots = M.SOURCE_SLOTS['cex']
+    assert not any(C + s in cex_slots for s in M.SHARE_GATES), 'cex has a share-gated slot'
+    assert not bool((tr['values'][src_rows['cex']][:, M.slot_tensor(cex_slots, device)] < 0).any()), \
+        'cex training rows have an absent slot'
     batches_per_pass = sum(math.ceil(len(r) / bs) for r in src_rows.values())
     per_record = weight_per_record(tr)
     gpu = torch.cuda.get_device_name() if device == "cuda" else "cpu"

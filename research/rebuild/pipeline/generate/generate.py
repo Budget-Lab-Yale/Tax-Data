@@ -10,12 +10,14 @@ with each other. The consistency rules add holders of some assets. To offset the
 drawn several times (reusing the earlier PUF phase unchanged), and after each draw the odds of those holdings are
 scaled down. FEATURES.md, "3. Generation", describes the method.
 """
+from contextlib import nullcontext
 import json
 import os
 
 import numpy as np
 import pandas as pd
 import torch
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from shared import common
 from shared.ages import uniform_by_id
@@ -80,7 +82,6 @@ ES_SLOT, WAGE_SHARE, SE_SHARE = P.index('earn_split'), P.index('spouse_wage_shar
 RANGE_OF_AGE_VALUE = torch.tensor([-1] + [int(r) for r in np.searchsorted([26, 35, 45, 55, 65],
                                                                           np.arange(M.PERSON_CATEGORIES[CPS_STRUCTURE['primary_age']] - 1),
                                                                           side='right')])
-REP_SLOTS = slots_of(M.REPORTED)
 RULES = C['rules']
 for _r in RULES:
     assert all(M.OWNED_BY.get(v, 'puf') != 'scf' for v in _r['when_any_nonzero']), _r['name']
@@ -92,9 +93,32 @@ DEPENDENT_RANGES = torch.tensor(common.DEPENDENT_RANGES)
 SURVEY_ONLY = slots_of(AGE_SLOTS + SCF_SLOTS + CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS)
 UNDRAWN_PUF_ONLY = slots_of(SCF_SLOTS + CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS)
 UNDRAWN_SCF_ONLY = slots_of(CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS)
-CPS_VIEW = slots_of(AGE_SLOTS + CPS_SLOTS + [r for r in M.REPORTED if 'cps' in M.PRESENT_ON[r]])   # on every CPS row
+CPS_VIEW = slots_of(AGE_SLOTS + CPS_SLOTS)                                               # on every CPS row
 TOTALS = slots_of(list(COMPUTED) + list(FLAGS))
 GATED_SLOTS = torch.tensor(list(GATED), dtype=torch.long)
+# While the PUF items are drawn on a synthetic filer batch, spouse_se_share is always absent (-1) because its base
+# sch_cf_income is a computed total not filled until compute_totals(). Leaving it out means no slot is absent, so the
+# network can skip hiding absent slots, which is faster.
+PUF_NO_SE_SLOTS = tuple(s for s in M.SOURCE_SLOTS['puf'] if s != NC + SE_SHARE)
+# Survey phases whose slot list has no gated shares: after after_totals(), no slot is absent (-1), so the network can
+# skip hiding absent slots.
+NO_PAD_SURVEYS = frozenset(src for src in ('scf', 'cex')
+                           if not any(NC + s in M.SOURCE_SLOTS[src] for s in M.SHARE_GATES))
+_NON_GATED_RATIOS = [(P.index(s), P.index(base), M.PRESENT_ON[s])
+                     for s, (_, base) in M.RATIOS.items() if P.index(s) not in GATED]
+# Verify at load time that each phase-scoped rule only applies to slots drawn in those phases.
+assert all(P[s] in LATE_SLOTS or P[s] in CPS_SLOTS for s in GATED), 'gated share outside late or CPS phases'
+assert not (set(GATED) & {s - NC for s in PUF_NO_SE_SLOTS if s >= NC}), 'gated share left in PUF_NO_SE_SLOTS'
+assert P[ES_SLOT] in LATE_SLOTS and M.PRESENT_ON['earn_split'] <= {'puf', 'cps'}, 'earn_split outside puf/cps phases'
+assert ((set(CPS_STRUCTURE['spouse']) - {P[s] for s in GATED}) | {'sex_primary'}
+        | set(CPS_STRUCTURE['dependent_ages']) | set(CPS_STRUCTURE['dependent_ssn'])
+        | set(CPS_STRUCTURE['primary_ssn']) | set(CPS_ZERO_WITHOUT)
+        | {CPS_STRUCTURE['primary_age']}) <= set(AGE_SLOTS) | set(CPS_SLOTS)
+assert (set(SIPP_STRUCTURE['spouse']) | set(SIPP_STRUCTURE['zero_without'])
+        | set(SIPP_STRUCTURE['lh_of'])) <= set(SIPP_SLOTS)
+assert {'elective_deferrals', 'spouse_deferral_share'} <= set(SCF_SLOTS)
+assert ({P[j] for j in SCF_AFTER} | {P[j] for j in INDUSTRY_PARTS}) <= set(SCF_SLOTS)
+assert not (set(LATE_SLOTS) & set(AGE_SLOTS + SCF_SLOTS + CEX_SLOTS + CPS_SLOTS + SIPP_SLOTS))
 POINTS = 32                                # dollar points per band, for the computed totals (part_points)
 TYPE_SLOTS = M.TYPE_SLOTS                  # drawn first, in a random order for each record
 STATUS_SLOTS = list(M.TAX_STATUS)          # then these, in this order (mars, n_dep_ctc, n_dep_eitc)
@@ -383,48 +407,11 @@ def earn_structure(values, slot, probs):
 _BAND_TABLES = {}
 
 
-def se_earnings_t(x):
-    """Schedule SE net earnings from self-employment income x (a tensor): 92.35% of x where that is $400 or more,
-    otherwise zero."""
-    e = float(M.META['earn_split']['se_factor']) * x
-    return torch.where(e >= float(M.META['earn_split']['se_floor']), e, torch.zeros_like(e))
-
-
-def primary_earnings_share(s, W, e1, e2, cap):
-    """The primary filer's share of the couple's earnings when the spouse's share of the couple's wages W is s. Each
-    person's earnings are their wages plus their self-employment earnings (e1 for the primary filer, e2 for the
-    spouse), the latter counted only up to the room left under the Social Security wage base cap."""
-    w1, w2 = W * (1 - s), W * s
-    p1 = w1 + torch.minimum(e1, (cap - w1).clamp(min=0))
-    p2 = w2 + torch.minimum(e2, (cap - w2).clamp(min=0))
-    return p1 / (p1 + p2).clamp(min=1e-9)
-
-
-def capped_wage_share_range(W, e1, e2, a, b, cap):
-    """The lowest and highest spouse's share of wages that put the primary filer's share of earnings between a and b
-    (primary_earnings_share). The primary filer's share falls as the spouse's wage share rises. Each end is found by
-    bisection: the interval is halved 40 times. Where no share reaches the range, the nearest share, 0 or 1, is
-    returned."""
-    share = lambda s: primary_earnings_share(s, W, e1, e2, cap)
-    s0, s1 = torch.zeros_like(W), torch.ones_like(W)
-    t0, t1 = s0.clone(), s1.clone()
-    for _ in range(40):
-        m = (s0 + s1) / 2
-        ok = share(m) <= b                              # s1 ends as the smallest wage share that reaches b
-        s1, s0 = torch.where(ok, m, s1), torch.where(ok, s0, m)
-        m = (t0 + t1) / 2
-        ok = share(m) >= a                              # t0 ends as the largest wage share that stays at or above a
-        t0, t1 = torch.where(ok, m, t0), torch.where(ok, t1, m)
-    lo = torch.where(share(torch.zeros_like(W)) <= b, torch.zeros_like(W), s1)
-    hi = torch.where(share(torch.ones_like(W)) >= a, torch.ones_like(W), t0)
-    return lo, hi
-
-
 def band_tables(device):
     """The tables that wage_share_bands uses, made once for each device. They hold: each band's median in PUF-year
     dollars of wages, of the spouse's share of self-employment income and of its bases (for a band with no record,
-    the middle of its cut points); the range of the primary filer's share of earnings for each earnings split code;
-    and, for each year, each band's range of the spouse's share of wages on that CPS year's cut points."""
+    the middle of its cut points); and, for each year, each band's range of the spouse's share of wages on that CPS
+    year's cut points."""
     key = str(device)
     if key in _BAND_TABLES:
         return _BAND_TABLES[key]
@@ -449,10 +436,7 @@ def band_tables(device):
                 lo = neg[i - 1] if i >= 1 else neg[0]
                 hi = neg[i] if i < len(neg) else 0.0
                 x[k] = (lo + hi) / 2
-        med[name] = torch.tensor(x, dtype=torch.float64, device=device)
-    rng = M.META['earn_split']['ranges']
-    low = torch.tensor([0.0] + [rng[str(k)][0] for k in (1, 2, 3)], dtype=torch.float64, device=device)
-    high = torch.tensor([0.0] + [rng[str(k)][1] for k in (1, 2, 3)], dtype=torch.float64, device=device)
+        med[name] = x
     n = M.N_CHOICES['spouse_wage_share']
     fp = M.BAND_LAYOUT['spouse_wage_share']['first_positive']
     wlo = np.full((len(M.YEARS), n), 2.0)
@@ -467,7 +451,7 @@ def band_tables(device):
             j = k - fp
             wlo[i, k] = cuts[j - 1] if j >= 1 else 0.0
             whi[i, k] = cuts[j] if j < len(cuts) else 1.0
-    _BAND_TABLES[key] = {'median': med, 'se_bases': bases, 'low': low, 'high': high,
+    _BAND_TABLES[key] = {'median': med, 'se_bases': bases,
                          'wage_lo': torch.tensor(wlo, dtype=torch.float64, device=device),
                          'wage_hi': torch.tensor(whi, dtype=torch.float64, device=device)}
     return _BAND_TABLES[key]
@@ -503,19 +487,27 @@ def qbi_structure(values, slot, probs):
     return probs
 
 
-def structural(values, slot, probs):
-    """Every rule on a draw. A ratio slot whose base is zero is zero; then the rules above apply. A dependent filer
-    holds no survey-only item, because the surveys count its wealth and spending in the household that claims it."""
-    for slot_name, (_, base) in M.RATIOS.items():
-        if P.index(slot_name) in GATED:     # a gated share is handled by Chunk.not_asked, not by one base
-            continue
-        probs = only(probs, (slot == P.index(slot_name)) & (values[:, NC + P.index(base)] == 0))
-    probs = earn_structure(values, slot, probs)
-    probs = cps_structure(values, slot, probs)
-    probs = sipp_structure(values, slot, probs)
-    probs = deferral_structure(values, slot, probs)
-    probs = qbi_structure(values, slot, probs)
-    return only(probs, dependent(values) & torch.isin(slot, _on(SURVEY_ONLY, values.device)))
+def structural(values, slot, probs, label):
+    """Every rule on a draw, scoped to the current phase `label`. A ratio slot whose base is zero is zero; then the
+    phase's rules apply. A dependent filer holds no survey-only item, because the surveys count its wealth and
+    spending in the household that claims it."""
+    for j, jb, pres in _NON_GATED_RATIOS:
+        if label in pres:
+            probs = only(probs, (slot == j) & (values[:, NC + jb] == 0))
+    if label in ('puf', 'cps'):
+        probs = earn_structure(values, slot, probs)
+    if label == 'cps':
+        probs = cps_structure(values, slot, probs)
+    if label == 'sipp':
+        probs = sipp_structure(values, slot, probs)
+    if label == 'scf':
+        probs = deferral_structure(values, slot, probs)
+        probs = qbi_structure(values, slot, probs)
+    if label in ('scf', 'cex', 'sipp'):
+        return only(probs, dependent(values))
+    if label != 'puf':
+        return only(probs, dependent(values) & torch.isin(slot, _on(SURVEY_ONLY, values.device)))
+    return probs
 
 
 def scale_odds(probs, slot, factors):
@@ -551,6 +543,14 @@ def pack_as(values, hidden, label, year=None):
     return pv, ph
 
 
+def eval_context(device):
+    """Attention setting on a GPU: avoids a PyTorch 2.9 attention implementation that stalls each time the batch size
+    changes."""
+    if torch.device(device).type != 'cuda':
+        return nullcontext()
+    return sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH])
+
+
 # ---- One chunk of records ----
 
 class Chunk:
@@ -565,16 +565,16 @@ class Chunk:
         self.adult_only = adult_only                                 # an adult age range under any label (real PUF)
         self.model, self.order, self.factors, self.gen = model, order, factors, gen
         # In the redraw of balance sheets (top_billionaires.redraw_records), records holds each record's rows and its
-        # own random generator, [(rows, generator)]; see slot_probs.
+        # own random generator, [(rows, generator)]; see take and force_picks.
         self.records = None
         self.scf_year = scf_year.to(device)
         self.survey_year = {src: y.to(device) for src, y in survey_year.items()}
         self.label = label                                           # the label for the batch's own items
         # 2. The starting values. The slots to be drawn are present and hidden (0, not yet filled). The survey-only
-        #    slots are absent until their phase, except that under the CPS label the CPS's own and reported slots are
-        #    present and hidden, as on a CPS training row. A share is absent until married and its bases are drawn
-        #    (gate_shares, after_totals). The computed totals are present and hidden until they are computed. Then the
-        #    preset values are set.
+        #    slots are absent until their phase, except that under the CPS label the CPS's own slots are present and
+        #    hidden, as on a CPS training row. A share is absent until married and its bases are drawn (gate_shares,
+        #    after_totals). The computed totals are present and hidden until they are computed. Then the preset values
+        #    are set.
         self.rows = torch.arange(size, device=device)
         self.values = torch.full((size, len(M.SLOTS)), -1, dtype=torch.long, device=device)
         self.values[:, 0] = M.SOURCES.index(label)
@@ -606,6 +606,15 @@ class Chunk:
         for src, slots in M.SOURCE_SLOTS.items():
             self.column[src] = torch.full((len(M.SLOTS),), -1, dtype=torch.long, device=device)
             self.column[src][list(slots)] = torch.arange(len(slots), device=device)
+        # On a synthetic PUF chunk, spouse_se_share stays absent (-1) throughout puf_step because its base sch_cf_income
+        # is a computed total not filled until compute_totals(). Leaving it out means no slot is absent, so the network
+        # can skip hiding absent slots.
+        self._puf_no_se = (label == 'puf'
+                           and P[SE_SHARE] not in preset
+                           and any(P[b] in COMPUTED and P[b] not in preset for b in GATED[SE_SHARE]))
+        if self._puf_no_se:
+            self._puf_no_se_col = torch.full((len(M.SLOTS),), -1, dtype=torch.long, device=device)
+            self._puf_no_se_col[list(PUF_NO_SE_SLOTS)] = torch.arange(len(PUF_NO_SE_SLOTS), device=device)
         self.not_asked = {}
         self.bounded = 0                                             # wage shares drawn inside an earnings split range
         self._check_order(order)
@@ -688,22 +697,10 @@ class Chunk:
             probs = only(probs, slot == AGE_RANGE, _mask_1d('adult_range', probs.shape[1], probs.device, _adult_range))
         return probs
 
-    def last_layer(self, values, hidden, src):
+    def last_layer(self, values, hidden, src, no_pad=False):
         """The network's last layer, run on the source's slots."""
         slots = M.SOURCE_SLOTS[src]
-        return self.model.last_layer(*M.pack(values, hidden, slots), slots)
-
-    def slot_probs(self, h, slot, groups=None):
-        """Each row's probabilities for its slot, from its last-layer vector. In the redraw (self.records set), they are
-        computed on each record's own rows. The last digits of the output layers' results depend on how many rows they
-        run on, and this way a record's tries come out the same as when it is redrawn alone. groups gives, for each
-        record, the rows of each distinct slot."""
-        if self.records is None:
-            return self.model.slot_probs(h, slot)
-        if groups is None:                 # the same slot on every row (a ruled holding): one group per record
-            same = torch.arange(len(self.records[0][0]), device=h.device)
-            groups = [[(int(slot[0]), same)] for _ in self.records]
-        return torch.cat([self.model.slot_probs(h[rows], slot[rows], groups[k]) for k, (rows, _) in enumerate(self.records)])
+        return self.model.last_layer(*M.pack(values, hidden, slots), slots, no_pad=no_pad)
 
     def take(self, probs, slot):
         """Draws each record's slot from probs and records it as filled."""
@@ -714,37 +711,52 @@ class Chunk:
         self.values[self.rows, NC + slot] = draw
         self.filled[self.rows, slot] = True
 
-    def force_picks(self, slot, nonzero):
+    def force_picks(self, slot, h, col):
         """The consistency rules' picks. When a record that triggers a rule first reaches one of the rule's holdings,
-        one of the holdings not yet drawn is picked, and the record must hold it. The pick is in proportion to nonzero,
-        the network's own chance that each holding is nonzero, before the offset's factors. The pick therefore does not
-        depend on the factors."""
+        one of the holdings not yet drawn is picked, and the record must hold it. The pick is in proportion to the
+        network's own chance that each holding is nonzero, before the offset's factors, computed only for the rules
+        and rows that reach a holding on this step."""
         for r in range(len(RULES)):
             g = _on(RULE_HOLDINGS[r], slot.device)
             first = self.triggered[:, r] & ~self.resolved[:, r] & torch.isin(slot, g)
-            if self.records is None and not first.any():
+            if not first.any():
                 continue
             self.resolved[:, r] |= first
-            weight = (nonzero[:, g] * ~self.filled[:, g]).double().clamp_min(0) + 1e-12 * (~self.filled[:, g])
+            idx = torch.nonzero(first, as_tuple=True)[0]
+            unfilled = ~self.filled[idx][:, g]
+            nz = torch.zeros(len(idx), len(g), dtype=torch.float64, device=slot.device)
+            if len(g) > 1:
+                for k_g, j in enumerate(RULE_HOLDINGS[r].tolist()):
+                    hf = h[idx, col[NC + j]].float()
+                    nz[:, k_g] = 1.0 - self.model.head_logits(hf, j).log_softmax(-1).exp()[:, 0].double()
+            weight = (nz * unfilled).clamp_min(0) + 1e-12 * unfilled
             if self.records is None:
-                pick = torch.multinomial(weight[first], 1, generator=self.gen).squeeze(1)
-                self.must[self.rows[first], g[pick]] = True
+                pick = torch.multinomial(weight, 1, generator=self.gen).squeeze(1)
+                self.must[idx, g[pick]] = True
                 continue
-            hit = first.view(len(self.records), -1).any(1).tolist()
-            for (rows, gen), h in zip(self.records, hit):
-                if h:
-                    f = first[rows]
-                    pick = torch.multinomial(weight[rows][f], 1, generator=gen).squeeze(1)
-                    self.must[rows[f], g[pick]] = True
+            w_tries = len(self.records[0][0])
+            counts = torch.bincount(idx // w_tries, minlength=len(self.records)).tolist()
+            for (_, gen), idx_r, w_r in zip(self.records, torch.split(idx, counts), torch.split(weight, counts)):
+                if len(idx_r):
+                    pick = torch.multinomial(w_r, 1, generator=gen).squeeze(1)
+                    self.must[idx_r, g[pick]] = True
 
     def puf_step(self, slot):
         """Draws one of the batch's own items for each record (a PUF variable), under the batch's label, given the
         slots drawn so far."""
         hidden = (self.values[:, NC:] >= 0) & ~self.filled
-        h = self.last_layer(self.values, hidden, self.label)
-        probs = self.model.slot_probs(h[self.rows, self.column[self.label][NC + slot]], slot)
+        if self._puf_no_se:
+            pv, ph = M.pack(self.values, hidden, PUF_NO_SE_SLOTS)
+            assert not bool((pv < 0).any()), 'absent slot during fast PUF step'
+            h = self.model.last_layer(pv, ph, PUF_NO_SE_SLOTS, no_pad=True)
+            col = self._puf_no_se_col
+        else:
+            h = self.last_layer(self.values, hidden, self.label)
+            col = self.column[self.label]
+        probs = self.model.slot_probs(h[self.rows, col[NC + slot]], slot)
         self.take(self.own_rules(slot, probs), slot)
-        self.gate_shares()
+        if not self._puf_no_se:
+            self.gate_shares()
 
     def compute_totals(self):
         """Computes the totals and flags from their parts, then does the bookkeeping in after_totals. Returns the
@@ -767,7 +779,6 @@ class Chunk:
         for r in range(len(RULES)):
             self.triggered[:, r] = (v[:, NC + RULE_ITEMS[r].to(v.device)] != 0).any(1) & ~dep
         v[:, NC + SURVEY_ONLY.to(v.device)] = 0                      # each survey's view leaves out the others' slots
-        v[:, NC + REP_SLOTS.to(v.device)] = 0                        # reported slots: present and hidden, never drawn
         married = v[:, NC + P.index('married')] == 1
         # A share is not asked of a unit that is not married, has none of its bases, or is a dependent filer. A preset
         # share stays as it is. An asked share that is not yet drawn is present and hidden.
@@ -781,49 +792,55 @@ class Chunk:
             v[self.not_asked[j], NC + j] = -1
         return {r['name']: int(self.triggered[:, k].sum()) for k, r in enumerate(RULES)}
 
-    def survey_step(self, slot, label, year=None, groups=None):
-        """Draws one survey-only slot for each record, as the survey `label` would see the record, under the rules.
-        groups is used in the redraw (see slot_probs)."""
+    def survey_step(self, slot, label, year=None):
+        """Draws one survey-only slot for each record, as the survey `label` would see the record, under the rules."""
         # 1. Run the network on the records as the survey sees them, and get each record's probabilities for its slot.
         hidden = (self.values[:, NC:] >= 0) & ~self.filled
         pv, ph = pack_as(self.values, hidden, label, year)
-        h, col = self.model.last_layer(pv, ph, M.SOURCE_SLOTS[label]), self.column[label]
-        slot_p = self.slot_probs(h[self.rows, col[NC + slot]], slot, groups)
-        # 2. In the SCF phase, each ruled holding's chance of being nonzero, by the network alone. (No consistency rule
-        #    applies in the other phases.)
-        own_nonzero = torch.zeros(len(slot), len(P), device=slot.device)
-        for v in (RULED if label == 'scf' else []):
-            j = P.index(v)
-            own_nonzero[:, j] = 1 - self.slot_probs(h[:, col[NC + j]], torch.full_like(slot, j))[:, 0]
-        del h
-        # 3. Apply the rules: the probabilities without the offset factors (kept for the offset), and with them. Then
-        #    the consistency rules' picks, and zero ruled out where the record must hold the slot.
-        own_probs = structural(self.values, slot, slot_p.clone())
-        probs = structural(self.values, slot, scale_odds(slot_p.clone(), slot, self.factors))
-        self.force_picks(slot, own_nonzero)
-        probs, ok = apply_must(slot, probs, self.must)
-        # 4. For records whose slot is a ruled holding, keep the network's own chance of nonzero and whether it was
-        #    forced.
-        k = (slot[:, None] == self.ruled[None, :])
-        hit = k.any(1)
-        col = k.int().argmax(1)
-        self.own_chance[self.rows[hit], col[hit]] = 1 - own_probs[hit, 0].double()
-        self.forced[self.rows[hit], col[hit]] = ok[hit]
-        # 5. A share that is not asked is zero. In the CPS phase, the spouse's share of wages is held to the bands
+        no_pad = label in NO_PAD_SURVEYS
+        if no_pad:
+            assert not bool((pv < 0).any()), f'absent slot during fast {label} step'
+        h = self.model.last_layer(pv, ph, M.SOURCE_SLOTS[label], no_pad=no_pad)
+        col = self.column[label]
+        slot_p = self.model.slot_probs(h[self.rows, col[NC + slot]], slot)
+        # 2. Apply the rules. In the SCF phase, also resolve consistency rules, apply offset factors and record each
+        #    ruled holding's unoffset chance and whether it was forced.
+        if label == 'scf':
+            self.force_picks(slot, h, col)
+            del h
+            if self.factors and any(f != 1.0 for f in self.factors.values()):
+                own_probs = structural(self.values, slot, slot_p, label)
+                probs = structural(self.values, slot, scale_odds(slot_p, slot, self.factors), label)
+            else:
+                probs = own_probs = structural(self.values, slot, slot_p, label)
+            probs, ok = apply_must(slot, probs, self.must)
+            k = (slot[:, None] == self.ruled[None, :])
+            hit = k.any(1)
+            rcol = k.int().argmax(1)
+            self.own_chance[self.rows[hit], rcol[hit]] = 1 - own_probs[hit, 0].double()
+            self.forced[self.rows[hit], rcol[hit]] = ok[hit]
+        else:
+            del h
+            probs = structural(self.values, slot, slot_p, label)
+        # 3. A share that is not asked is zero. In the CPS phase, the spouse's share of wages is held to the bands
         #    that fit the earnings split code.
-        for j, m in self.not_asked.items():
-            probs = only(probs, m & (slot == j))
+        if label in ('puf', 'cps'):
+            for j, m in self.not_asked.items():
+                probs = only(probs, m & (slot == j))
         if label == 'cps':
             probs = self.wage_share_bands(slot, probs)
-        # 6. Draw. A slot preset on some records only (a real PUF record's share) keeps its preset value. A share that
+        # 4. Draw. A slot preset on some records only (a real PUF record's share) keeps its preset value. A share that
         #    is not asked is made absent again.
-        keep = self.filled[self.rows, slot]
-        before = self.values[self.rows, NC + slot].clone()
-        self.take(probs, slot)
-        if bool(keep.any()):
-            self.values[self.rows[keep], NC + slot[keep]] = before[keep]
-        for j, m in self.not_asked.items():
-            self.values[m, NC + j] = -1
+        if label in ('puf', 'cps'):
+            keep = self.filled[self.rows, slot]
+            before = self.values[self.rows, NC + slot].clone()
+            self.take(probs, slot)
+            if bool(keep.any()):
+                self.values[self.rows[keep], NC + slot[keep]] = before[keep]
+            for j, m in self.not_asked.items():
+                self.values[m, NC + j] = -1
+        else:
+            self.take(probs, slot)
 
     def wage_share_bands(self, slot, probs):
         """A rule for the spouse's share of the couple's wages in the CPS phase. On a married couple with wages and an
@@ -836,17 +853,22 @@ class Chunk:
         sel = sel & (code >= 1) & (code <= 3)
         if not bool(sel.any()):
             return probs
+        from shared import dollars as D
         B = band_tables(probs.device)
-        v = self.values[sel]
-        med = lambda name: B['median'][name][v[:, NC + P.index(name)].clamp(min=0)]
+        v = self.values[sel].cpu().numpy()
+        med = lambda name: B['median'][name][np.maximum(v[:, NC + P.index(name)], 0)]
         W = med('wages')
-        X = torch.zeros_like(W)
+        X = np.zeros_like(W)
         for name in B['se_bases']:
-            X = X + torch.where(v[:, NC + P.index(name)] >= 0, med(name), torch.zeros_like(W))
-        sh = torch.where(v[:, NC + SE_SHARE] >= 0, med('spouse_se_share'), torch.zeros_like(W))
-        e2, e1 = se_earnings_t(sh * X), se_earnings_t((1 - sh) * X)
-        c = code[sel]
-        lo, hi = capped_wage_share_range(W, e1, e2, B['low'][c], B['high'][c], float(M.META['earn_split']['se_wage_base']))
+            X = X + np.where(v[:, NC + P.index(name)] >= 0, med(name), 0.0)
+        sh = np.where(v[:, NC + SE_SHARE] >= 0, med('spouse_se_share'), 0.0)
+        E = M.META['earn_split']
+        f, floor = float(E['se_factor']), float(E['se_floor'])
+        se = lambda x: np.where(f * x >= floor, f * x, 0.0)
+        e2, e1 = se(sh * X), se((1.0 - sh) * X)
+        lo_np, hi_np, _ = D.wage_share_bounds(W, e1, e2, code[sel].cpu().numpy(), float(E['se_wage_base']))
+        lo = torch.as_tensor(lo_np, dtype=torch.float64, device=probs.device)
+        hi = torch.as_tensor(hi_np, dtype=torch.float64, device=probs.device)
         yi = self.survey_year['cps'][sel]
         blo, bhi = B['wage_lo'][yi], B['wage_hi'][yi]                # [records, bands]: each band's range of shares
         allowed = torch.zeros(len(lo), probs.shape[1], device=probs.device)   # values past the share's bands stay 0
@@ -879,8 +901,8 @@ def chunk_from_table(network, factors, coded, label_idx, year_idx, scf_year_idx,
     d.records = records
     d.values = v.clone()
     d.filled = torch.ones(n, len(P), dtype=torch.bool, device=device)
-    for j in SURVEY_ONLY.tolist() + REP_SLOTS.tolist():
-        d.filled[:, j] = False                      # hidden until drawn; the reported slots are never drawn
+    for j in SURVEY_ONLY.tolist():
+        d.filled[:, j] = False                      # hidden until drawn
     if reset_unasked_shares:
         dep = dependent(d.values)
         married = d.values[:, NC + MARRIED] == 1
@@ -988,48 +1010,49 @@ def generate(model, n, seed, preset=None, factors=None, chunk=50_000, label='puf
     rule_counts = {r['name']: 0 for r in RULES}
 
     # 4. Draw the records chunk by chunk. On run 1 (or with no cache): draw the own items, compute the totals, draw
-    #    the late slots and exact ages, optionally save the pre-SCF snapshot, then draw SCF and the remaining surveys.
-    #    On later offset runs: restore the pre-SCF snapshot and generator state, draw SCF, and on the final run draw
-    #    CEX, CPS and SIPP.
+    #    the late slots and exact ages, optionally save the pre-SCF snapshot, then draw SCF (and CEX, CPS and SIPP
+    #    unless scf_only is set). On later offset runs: restore the pre-SCF snapshot and generator state, draw SCF,
+    #    and on the final run draw CEX, CPS and SIPP.
     parts = []
-    for start in range(0, n, chunk):
-        size = min(chunk, n - start)
-        ck = (cache_key, start) if cache is not None else None
-        if ck is not None and ck in cache:
-            snap = cache[ck]
-            order = snap['order'].to(device)
-            d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
-                      {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
-            d.restore_pre_scf(snap, gpu_gen)
-            for name, count in snap['rule_counts'].items():
-                rule_counts[name] += count
-        else:
-            order = slot_orders(size, first, then, rest, late, cpu_gen, device)
-            d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
-                      {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
-            for step in range(n_own):
-                d.puf_step(order[:, step])
-            cc = d.after_totals() if totals_preset else d.compute_totals()
-            for name, count in cc.items():
-                rule_counts[name] += count
-            k = draw_survey_phases(d, order, n_own, [(len(late), d.label, None),
-                                                     (len(AGE_SLOTS), 'cps', d.survey_year['cps'])])
-            assert k == k_scf
-            if ck is not None:
-                cache[ck] = d.save_pre_scf(order, gpu_gen, cc)
-        if not puf_only:
-            k = draw_survey_phases(d, order, k_scf, [(len(SCF_SLOTS), 'scf', d.scf_year)])
-            if not scf_only:
-                k = draw_survey_phases(d, order, k, [(len(CEX_SLOTS), 'cex', d.survey_year['cex']),
-                                                     (len(CPS_SLOTS), 'cps', d.survey_year['cps']),
-                                                     (len(SIPP_SLOTS), 'sipp', d.survey_year['sipp'])])
-                assert k == order.shape[1]
-        d.finish()
-        if puf_only:
-            d.values[:, NC + _on(UNDRAWN_PUF_ONLY, device)] = -1
-        elif scf_only:
-            d.values[:, NC + _on(UNDRAWN_SCF_ONLY, device)] = -1
-        parts.append((d.values.cpu(), d.own_chance.cpu(), d.forced.cpu()))
+    with eval_context(device):
+        for start in range(0, n, chunk):
+            size = min(chunk, n - start)
+            ck = (cache_key, start) if cache is not None else None
+            if ck is not None and ck in cache:
+                snap = cache[ck]
+                order = snap['order'].to(device)
+                d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
+                          {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
+                d.restore_pre_scf(snap, gpu_gen)
+                for name, count in snap['rule_counts'].items():
+                    rule_counts[name] += count
+            else:
+                order = slot_orders(size, first, then, rest, late, cpu_gen, device)
+                d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
+                          {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
+                for step in range(n_own):
+                    d.puf_step(order[:, step])
+                cc = d.after_totals() if totals_preset else d.compute_totals()
+                for name, count in cc.items():
+                    rule_counts[name] += count
+                k = draw_survey_phases(d, order, n_own, [(len(late), d.label, None),
+                                                         (len(AGE_SLOTS), 'cps', d.survey_year['cps'])])
+                assert k == k_scf
+                if ck is not None:
+                    cache[ck] = d.save_pre_scf(order, gpu_gen, cc)
+            if not puf_only:
+                k = draw_survey_phases(d, order, k_scf, [(len(SCF_SLOTS), 'scf', d.scf_year)])
+                if not scf_only:
+                    k = draw_survey_phases(d, order, k, [(len(CEX_SLOTS), 'cex', d.survey_year['cex']),
+                                                         (len(CPS_SLOTS), 'cps', d.survey_year['cps']),
+                                                         (len(SIPP_SLOTS), 'sipp', d.survey_year['sipp'])])
+                    assert k == order.shape[1]
+            d.finish()
+            if puf_only:
+                d.values[:, NC + _on(UNDRAWN_PUF_ONLY, device)] = -1
+            elif scf_only:
+                d.values[:, NC + _on(UNDRAWN_SCF_ONLY, device)] = -1
+            parts.append((d.values.cpu(), d.own_chance.cpu(), d.forced.cpu()))
 
     # 5. Put the chunks together as a table, with each record's SCF wave and the tax year of each survey phase.
     table = to_table(torch.cat([p[0] for p in parts]))
@@ -1067,14 +1090,15 @@ def label_counts(n, records):
     return base
 
 
-def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cache=None, scf_only=False, puf_only=False):
+def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cache=None, scf_only=False, puf_only=False,
+               check_labels=True):
     """Network k's share of the filer batch (one of n_models shares). Its share of label_records is split across the
     12 AGI groups in proportion to the PUF's records in each group. Each record's group is set in advance and
     everything else is drawn given it. A record's weight is its group's PUF-year returns divided by the records drawn
     in the group (1 / q). The label check compares each record's band-AGI group, computed from its drawn bands, with
     its label (columns q_group and label_ok). For Part A's candidates (top_hidden.py), group_records and seed replace
-    the split across groups and the seed label_seed. Returns the records, the label check's table and the rule
-    counts."""
+    the split across groups and the seed label_seed, and check_labels=False skips the unused band-AGI check. Returns
+    the records, the label check's table and the rule counts."""
     rec, ret = np.asarray(LABEL_META['records'], float), np.asarray(LABEL_META['returns'], float)
     if group_records is None:
         n_k = equal_shares(LABEL_RECORDS, n_models)[k]
@@ -1090,6 +1114,15 @@ def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cach
     g = part[LABEL].to_numpy()
     assert (g == g_of).all()
     part['weight'] = ret[g] / n_g[g]
+    if not check_labels:
+        # Placeholder columns only (Part A candidates): no label check is run and nothing reads these columns.
+        part['q_group'], part['label_ok'] = -1, True
+        return part, None, counts
+    lck = (mod['run'], 'label_check', seed) if cache is not None else None
+    if lck is not None and lck in cache:
+        qg, check = cache[lck]
+        part['q_group'], part['label_ok'] = qg, qg == g
+        return part, check.copy(), counts
     qg = Q.puf_group(Q.band_agi(part), Q.puf_groups()['cuts'])
     part['q_group'], part['label_ok'] = qg, qg == g
     rows = []
@@ -1104,6 +1137,8 @@ def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cach
     check = pd.DataFrame(rows)
     common.say(f"{mod['run']}: the label check, the band-AGI group of the drawn bands against the label:\n"
                + check.to_string(index=False, float_format=lambda x: f'{x:.4g}'))
+    if lck is not None:
+        cache[lck] = (qg, check)
     return part, check, counts
 
 
@@ -1274,11 +1309,19 @@ def real_puf_part(model, mod, k, n_models, fac, cache=None, scf_only=False):
                     for p, src in [(part, o), (part_a, a)]]
     part = pd.concat([part, part_a], ignore_index=True)
     g = part[LABEL].to_numpy()
-    qg = Q.puf_group(Q.band_agi(part), Q.puf_groups()['cuts'])
-    part['q_group'], part['label_ok'] = qg, qg == g
-    check = pd.DataFrame([{'model': mod['seed'], 'group': name, 'records drawn': int((g == j).sum()),
-                           'band group differs (%)': 100 * float((qg[g == j] != j).mean()) if (g == j).any() else np.nan}
-                          for j, name in enumerate(LABEL_META['labels'])])
+    lck = (mod['run'], 'real_label_check', seed) if cache is not None else None
+    if lck is not None and lck in cache:
+        qg, check = cache[lck]
+        part['q_group'], part['label_ok'] = qg, qg == g
+        check = check.copy()
+    else:
+        qg = Q.puf_group(Q.band_agi(part), Q.puf_groups()['cuts'])
+        part['q_group'], part['label_ok'] = qg, qg == g
+        check = pd.DataFrame([{'model': mod['seed'], 'group': name, 'records drawn': int((g == j).sum()),
+                               'band group differs (%)': 100 * float((qg[g == j] != j).mean()) if (g == j).any() else np.nan}
+                              for j, name in enumerate(LABEL_META['labels'])])
+        if lck is not None:
+            cache[lck] = (qg, check)
     common.say(f"{mod['run']}: real PUF copy {k + 1}: {len(part):,} records; the aggregate records were drawn with "
                f"filing status {part_a['filing_status'].tolist()}, age range {part_a['age_range'].tolist()} and "
                f"dependents {part_a['n_dep'].tolist()}")
@@ -1323,12 +1366,15 @@ def load_models(device):
         return _MODELS_CACHE[key]
     assert len({e['run'] for e in MODELS}) == len(MODELS) and len({e['seed_shift'] for e in MODELS}) == len(MODELS), \
         'each pooled model is a different run with its own seed shift'
+    use_bf16 = torch.device(device).type == 'cuda'
     out = []
     for e in MODELS:
         folder = f"{common.OUT}/model/{e['run']}"
         seed = int(json.load(open(os.path.join(folder, 'train_meta.json')))['seed'])
-        out.append({'run': e['run'], 'seed': seed, 'seed_shift': int(e['seed_shift']),
-                    'network': M.load_model(device, os.path.join(folder, 'model.pt'))})
+        net = M.load_model(device, os.path.join(folder, 'model.pt')).requires_grad_(False)
+        if use_bf16:
+            M.to_bf16_encoder(net)
+        out.append({'run': e['run'], 'seed': seed, 'seed_shift': int(e['seed_shift']), 'network': net})
         common.say(f"model {e['run']} (training seed {seed}), generation seeds shifted by {e['seed_shift']}")
     _MODELS_CACHE[key] = out
     return out
@@ -1476,13 +1522,13 @@ def main():
     common.say('SCF waves of the balance sheet: ' + ', '.join(f'{w} wave (income year {y}) {100 * s:.2f}%'
                                                               for w, y, s in SCF_WAVES))
 
-    # 2. Draw the stack offset_generations times. Run 1 draws every phase and saves each chunk's pre-SCF state; later
-    #    runs restore that state to redraw only SCF (and CEX, CPS and SIPP on the final run). The first run uses no
+    # 2. Draw the stack offset_generations times. Run 1 draws through SCF and saves each chunk's pre-SCF state; later
+    #    runs restore that state to redraw SCF, and the final run draws CEX, CPS and SIPP too. The first run uses no
     #    offset factors; after each run but the last, each network's factors are recomputed from its own records.
     runs = int(C['offset_generations'])
     factors, report, cache = {m['run']: {} for m in models}, [], ({} if runs > 1 else None)
     for run in range(1, runs + 1):
-        stack, check = build_stack(models, factors, cache=cache, scf_only=(1 < run < runs))
+        stack, check = build_stack(models, factors, cache=cache, scf_only=(run < runs))
         check.insert(0, 'run', run)
         check.to_csv(os.path.join(common.GEN, 'label_check.csv'), index=False)
         nxt = {}

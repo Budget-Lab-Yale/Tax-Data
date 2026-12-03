@@ -1367,3 +1367,82 @@ before committing and verified end-to-end against the 1 December `606ac39` basel
   18s, `check` 15s; `fit.csv` warning `195 -> 184`, stop `91 -> 81`; national totals within `0.0002%-0.30%`), full 2025
   projection chain (`future` 293s, `taxsim` 53s; weights `5.97e-13`, tax output max abs diff `$9.5e-7`), and H200 branch
   HEAD check (`0` differing cols on 2019 `stack.parquet`).
+
+**3 December: pipeline speedups and simplifications, round 2 (`autoresearch-neon-rebuild-r2`).** Five further
+changes on top of `1087d7d`, each reviewed by Claude Code Opus 5.5 xhigh before committing (with all required fixes
+and trims applied and re-verified at production Slurm settings; full log in
+`explore/2026-12-03/autoresearch_r2/results.tsv`):
+- **Compiled tax worker and true sparse Hessian (`f73cd2d`):** compiled `tax-simulator-gpu`'s `law_read_for_each_household`
+  + `build_world_frame` + `run_taxes` once per year in `reweight/tax_worker.py` at fixed `records_per_piece // 2` padded
+  chunks (`valid=False` dummy rows, preserving exact statutory column order), replaced pandas merges with direct PyArrow
+  column reads and `keyed_draws` dict merges, reused prepared arrays across `wage_increment` and passes 2-3 of
+  `greedy_schedule_a` in memory, built projection step 1's `person_matrix` as CSC sparse (~12 MB vs 564 MB), and added
+  true sparse `WeightedSquare` (`X^T diag(e) X` across a fixed 8 row chunks for bit-identical summation across CPU
+  counts) when sparse work is below 1.5% of dense work. Same-node production A/B: `2025 future` (4 CPU / 24 GB)
+  `324.8s -> 235.2s` (`-27.6%`, `taxes` 4.3×, `solve` 1.8×, peak RSS `8.16 -> 7.82 GB`), `2019 inputs` (4 CPU / 16 GB)
+  `295.1s -> 198.4s` (`-32.8%`, `taxes` 4.4×, peak RSS `6.51 -> 5.40 GB`), `2021 inputs` (charity `double_run=True`)
+  `285.5s -> 184.8s` (`-35.3%`); exact column order on all 127 tax / 555+ file columns; padding unit tests pass to
+  `<= 3.4e-16` across 2017, 2019, 2021 (`double_run=True`), 2025 and 2040.
+- **Grouped transformer heads and reporting-form cleanup (`bacf3a0`):** grouped the 166 separate output heads in
+  `pretrain/model.py` into 14 `PRESENT_ON`-grouped parameter tensors (384 -> 80 tensors, preserving exact zero-gradient
+  / zero-weight-decay semantics on inactive source groups and canonical `heads.<j>.{weight,bias}` checkpoints, plus
+  `head_logits(h, j)` for external callers), bypassed PyTorch 2.9's cuDNN SDPA planner inside `fillin.py:refit()` via
+  `sdpa_kernel`, ran complete CEX training batches without padding masks, switched `cps_call` to bfloat16 with a 2-bit
+  `(spouse_wage_share, spouse_se_share)` unmasked split (matching `puf_call` precision; same-network draw shares match
+  within `0.024 pp`, all 14 form LLs within `2.3e-5`), filtered impossible non-filers (`non-CPS given > 0`), batched
+  `log_not_filing`, tightened `fit()` positive-reporter grouping to `(age_range, wages, rep_p)`, unified
+  `_median_table`/`_cut_points`, and deleted dead `seen_as`. Production 4-CPU 6-pass A/B: `-9.0%` on B200 (`-14.7%`
+  batches), `-32.6%` on H200 (`-34.2%` refit, `-30.2%` batches), bit-exact 4-pass double-run determinism, `0.00e+00`
+  compatibility in `generate.load_models` and `state_start.read_state`.
+- **Integrated state-joint solver (`5375f6e`, pure float64):** replaced the `MAX_CAPPED=20,000` Woodbury soft-cap
+  factorization in `reweight/state_joint.py` with a two-part SPD preconditioner — exact national curvature, exact
+  national-by-area border and exact per-area diagonals (with `mu_g` rows built from the kept diagonals) across all
+  capped records, plus a small exact rank-<=256 Woodbury update on the highest-impact capped records (~25 ms / ~5 MB vs
+  several seconds / 6-9 GB). Added sparse/dense hybrid parallel border assembly, chunked `dsyrk` `H_NN`, batched
+  precomputed `L_b^{-1}` in `arrow()`, in-place `hess_vec()` and fused parallel `evaluate()` with lazy line-search
+  caching, and tuned CG tolerances (`FRESH_FACTOR_TOL = 1e-3` after a fresh refactor, `_forcing_tol` tightening in
+  proportion to the gradient down to `1e-10` at `1e-4`, 30-iter CG cap). Same-node 16-CPU A/B vs `1087d7d`: `2019`
+  `551s -> 241s` (`-56%`), `2021` `908s -> 378s` (`132/200` steps vs `134` base), `2022` `1,151s -> 372s`, `2023`
+  `950s -> 411s`; all 9 past years (`2015-2023`) converged in `74-145` steps (`grad <= 5.1e-9`, both national and state
+  weights within `4.5e-10` of baseline, zero warnings, 9.4-10.4 GB peak RSS).
+- **Prepare, targets, Tax-Simulator export and reports (`b755a2d`):** replaced the 1.8 GB deep copy in
+  `scale/non_micro_imputations.py` with read-only buffer guards, vectorized `within_cell_percentile`,
+  `death_probabilities` and `parents_rank`, and cached table reads; added `_ReachSink`, single-sort `rank_dollar_lines`,
+  pushed-down `source=='cps'`/`'scf'` Parquet filters, BLAS replicate products in `scf_targets.py`/`errors.py`, and
+  unified 5x CPS interpolation (`cps_interpolate`), 5 SOI CSV loaders, SIPP dependent-share helpers and 3 survey-error
+  wrappers; vectorized published SOI aggregation and chunked model moves in `output/report_tilt.py`; column-pruned
+  `file_<year>.parquet` reads in `output/taxsim_file.py` and `output/report_{cex,cps,sipp,calculator}.py` and deleted
+  dead helpers. Production 4-CPU A/B on top of `f73cd2d`: `2025 future` `251.4s -> 196.1s` (`-22.0%`), `2019 inputs`
+  `233.8s -> 163.6s` (`-30.0%`), even-year `2022 inputs` `202.4s -> 144.6s` (`-28.5%`, `file_2022` bit-exact),
+  `taxsim_file` `-18-26%` wall and `-47-57%` peak RSS (100% byte-identical on 2019 & 2025), and all 5 reports
+  `113.1s -> 34.5s` (3.3× faster, `-86%` RAM; `cex`/`cps`/`sipp`/`calculator` 100% byte-identical, `report_tilt`
+  `5.64s`, `<= 6.5e-12`).
+- **Generation, Part A, billionaire redraw and dollar draws (`caa6d61`):** ran the encoder in bfloat16 with 32-bit
+  output heads, bypassed cuDNN SDPA, and skipped absent-slot masking on complete PUF, SCF and CEX steps (checked at
+  runtime with `assert not (pv < 0).any()`); batched output probabilities in `top_billionaires.redraw_records` (10/10
+  alone-vs-batch kept-try match on H200); stopped Run 1 after the SCF phase (`scf_only=(run < runs)`); phase-scoped
+  `structural()` with load-time phase assertions and lazy `own_nonzero`; cached `band_agi` across runs 2-3; fast-pathed
+  band 0 in `shared/dollars.py:draw_one`, unified `wage_share_bounds` (50 halvings, deleting duplicates in `generate.py`
+  and dead helpers in `prep/earn_split.py`), eliminated all pandas `PerformanceWarning`s (`301 -> 0` on 2019, `148 -> 0`
+  on 2015 `real_puf`, `382 -> 0` in `build_billionaires`) while preserving exact column order, used direct
+  `taxable_social_security` in `top_hidden.py:SS_ROUNDS`, and deleted dead `REPORTED = {}` plumbing. *(Note: draws are a
+  fresh random sample due to bfloat16 encoder precision and Run 1 stopping after SCF; verified unbiased `0.996-1.002` on
+  rare top-4 bands across 10k real records and all shifts within baseline seed-to-seed variance.)* Same-GPU A/B:
+  `2019 draw+top` `819.5s -> 270.7s` on B200 (`-67.0%`, 3.03×) and `867.5s -> 350.9s` on H200 (`-59.6%`, 2.47×),
+  `2015 real_puf` `382.9s -> 145.1s` on B200 (`-62.1%`, 2.64×), peak GPU VRAM `32.1 -> 11.9 GB` (`-63%`), bit-exact
+  double-run determinism.
+- **Full-scale combined-HEAD validation (`caa6d61`):**
+  - *80-pass B200 pretraining (`--cpus-per-task=4`, seed `20261017`):* pass time `4,077.1s (68.0m)` vs Round 1 `73.9m`
+    (`-8.0%`, batches `-17.2%`) and baseline `133.6m` (`-49.2%`), wall `68m 52s`, peak VRAM `13.35 GB`; pass-80
+    held-back loss `0.8903` (matching Round 1 `0.8903`, vs baseline `0.8900`; all 14 form LLs within `0.0001-0.0019`,
+    `cps div_pref` `+0.0065`).
+  - *Full 2019 GPU-to-CSV chain (`draw+top` `370s` -> `inputs` `153s` -> `chances` `42s` -> `integrated` `76` steps
+    `grad 2.35e-13`, `fit.csv` stop `91 -> 77` -> `taxsim` `46s` -> `check` `38s` -> `cex`/`cps`/`sipp` `3-9s`):* final
+    national totals matched baseline within `0.0001%` (weight), `+0.012%` (wages), `+0.005%` (`calc_agi`), `+0.027%`
+    (`calc_liab_iit_net`), `+0.009%` (`net_worth`), `+0.001%` (`total_consumption`).
+  - *2021 integrated on HEAD (16 CPU / 24 GB):* `132/200` steps, `converged=True`, `within_near=True`, national & state
+    weights `max_rel = 4.11e-10` vs baseline.
+  - *2025 production projection chain (4 CPU / 24 GB):* `future` `215s` (vs `325s` R1 / `458s` baseline), `taxsim` `49s`,
+    `check` `39s`; exact column order across `file_2025` (557 cols, weight `1.08e-12`), `fit.csv` (flags exact,
+    `3.64e-15`), `taxes_output_final` (127 cols, max abs `$1.9e-6`), and `tax_units_2025` (188 cols, `<= 2.6e-12`
+    relative, `$4.7e-10` max on zero-basis entries).

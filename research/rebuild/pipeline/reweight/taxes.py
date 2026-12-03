@@ -119,7 +119,8 @@ class _BatchWorker:
             f'not settings taxes.commit {S["commit"]}')
         env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'LD_LIBRARY_PATH', 'PYTHONHOME')}
         env.update(PYTHONPATH=f'{self.path}/src', PYTHONUNBUFFERED='1', JAX_PLATFORMS='cpu')
-        cmd = [S['python'], WORKER_PATH, str(self.year), str(S['draw_seed']), S['commit']]
+        pad_size = max(1, int(S['records_per_piece']) // 2) if S.get('records_per_piece') else 50_000
+        cmd = [S['python'], WORKER_PATH, str(self.year), str(S['draw_seed']), S['commit'], str(pad_size)]
         common.say(f'taxes: starting persistent calculator worker for {self.year} ({S["commit"][:12]})')
         self.proc = subprocess.Popen(cmd, cwd=self.path, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      text=True, bufsize=1)
@@ -139,9 +140,7 @@ class _BatchWorker:
             raise
         return self
 
-    def run(self, src, dst, wage_increment, row_group=None, write_manifest=False, columns=None):
-        req = {'src': src, 'dst': dst, 'wage_increment': float(wage_increment), 'row_group': row_group,
-               'write_manifest': bool(write_manifest), 'columns': columns}
+    def _send(self, req):
         self.proc.stdin.write(json.dumps(req) + '\n')
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
@@ -151,7 +150,26 @@ class _BatchWorker:
         msg = json.loads(line)
         if not msg.get('ok'):
             raise RuntimeError(f'tax calculator worker failed: {msg.get("error")}')
-        return msg['manifest']
+        return msg
+
+    def run(self, src, dst, wage_increment, row_group=None, write_manifest=False, columns=None,
+            cache_store=None, cache_scale_cols=None, piece=0):
+        req = {'src': src, 'dst': dst, 'wage_increment': float(wage_increment), 'row_group': row_group,
+               'write_manifest': bool(write_manifest), 'columns': columns}
+        if cache_store is not None:
+            req['cache_store'] = cache_store
+            req['cache_scale_cols'] = list(cache_scale_cols or ())
+            req['piece'] = int(piece)
+        return self._send(req)['manifest']
+
+    def run_cached(self, cache_key, piece, dst, scale_factors, columns=None):
+        req = {'cache_use': cache_key, 'piece': int(piece), 'dst': dst, 'wage_increment': 0.0,
+               'scale_factors': {k: float(v) for k, v in scale_factors.items()}, 'columns': columns}
+        return self._send(req)['manifest']
+
+    def drop_cache(self, cache_key):
+        if self.proc is not None and self.proc.poll() is None:
+            self._send({'cache_drop': cache_key})
 
     def __exit__(self, exc_type, exc, tb):
         if self.proc is not None:
@@ -166,7 +184,52 @@ class _BatchWorker:
             self.proc = None
 
 
-def run_batch(frame, year, folder, tag, wage_increment=0.0, worker=None, save_io=True, columns=None):
+def _collect_pieces(folder, tag, rg_rows, run_piece, dst=None, save_io=False, src=None):
+    """Runs piece-by-piece calculator requests, concatenates their outputs, and combines their manifests."""
+    n_pieces = len(rg_rows)
+    if n_pieces == 1:
+        out_path = dst if save_io else f'{folder}/taxes_output_{tag}.piece0.parquet'
+        try:
+            man = run_piece(0, out_path, single=True)
+            out = pd.read_parquet(out_path)
+        finally:
+            if not save_io and os.path.exists(out_path):
+                os.remove(out_path)
+        return out, man
+    tables, mans = [], []
+    for k in range(n_pieces):
+        dst_k = f'{folder}/taxes_output_{tag}.piece{k}.parquet'
+        try:
+            mans.append(run_piece(k, dst_k, single=False))
+            tables.append(pq.read_table(dst_k))
+            assert tables[-1].num_rows == rg_rows[k], f'{dst_k}: {tables[-1].num_rows} rows for {rg_rows[k]} records'
+        finally:
+            if os.path.exists(dst_k):
+                os.remove(dst_k)
+    table = pa.concat_tables(tables)
+    del tables
+    if save_io:
+        pq.write_table(table, dst)
+    out = table.to_pandas()
+    del table
+    missing = {}
+    for m in mans:
+        for c, v in m['missing_values_in_outputs'].items():
+            missing[c] = missing.get(c, 0) + v
+    man = {**mans[0], 'records': int(sum(m['records'] for m in mans)), 'pieces': n_pieces,
+           'missing_values_in_outputs': missing,
+           'seconds': {k: round(sum(m['seconds'][k] for m in mans), 1) for k in mans[0]['seconds']}}
+    if src is not None:
+        man['input'] = src
+    man.pop('input_sha256', None)   # the first piece's; the whole input file has no checksum of its own
+    if save_io:
+        with open(f'{dst}.manifest.json', 'w') as fh:
+            json.dump(man, fh, indent=1)
+    return out, man
+
+
+def run_batch(frame, year, folder, tag, wage_increment=0.0, worker=None, save_io=True, columns=None,
+              cache_store=None, cache_scale_cols=None, rg_out=None):
     """Runs the calculator's input frame (made by calculator_input.convert) through tax-simulator-gpu's batch chain
     under year's law. With a wage increment, the calculator also computes marginal tax rates on wages. When save_io is
     True, writes <folder>/taxes_input_<tag>.parquet and taxes_output_<tag>.parquet, with the output's manifest. Returns
@@ -193,46 +256,18 @@ def run_batch(frame, year, folder, tag, wage_increment=0.0, worker=None, save_io
     n_pieces = pf.num_row_groups
     rg_rows = [pf.metadata.row_group(k).num_rows for k in range(n_pieces)]
     del pf
+    if rg_out is not None:
+        rg_out[:] = rg_rows
     common.say(f'taxes: {tag} ({len(frame):,} records in {n_pieces} piece(s), wage_increment={float(wage_increment):g})')
 
     def _run_with(w_):
-        if n_pieces == 1:
-            out_path = dst if save_io else f'{folder}/taxes_output_{tag}.piece0.parquet'
-            try:
-                man_ = w_.run(src, out_path, wage_increment, row_group=None, write_manifest=save_io, columns=columns)
-                out_ = pd.read_parquet(out_path)
-            finally:
-                if not save_io and os.path.exists(out_path):
-                    os.remove(out_path)
-            return out_, man_
-        tables, mans = [], []
-        for k in range(n_pieces):
-            dst_k = f'{folder}/taxes_output_{tag}.piece{k}.parquet'
-            try:
-                mans.append(w_.run(src, dst_k, wage_increment, row_group=k, write_manifest=False, columns=columns))
-                tables.append(pq.read_table(dst_k))
-                assert tables[-1].num_rows == rg_rows[k], f'{dst_k}: {tables[-1].num_rows} rows for {rg_rows[k]} records'
-            finally:
-                if os.path.exists(dst_k):
-                    os.remove(dst_k)
-        table = pa.concat_tables(tables)
-        del tables
-        if save_io:
-            pq.write_table(table, dst)
-        out_ = table.to_pandas()
-        del table
-        missing = {}
-        for m in mans:
-            for c, v in m['missing_values_in_outputs'].items():
-                missing[c] = missing.get(c, 0) + v
-        man_ = {**mans[0], 'records': int(sum(m['records'] for m in mans)), 'input': src, 'pieces': n_pieces,
-                'missing_values_in_outputs': missing,
-                'seconds': {k: round(sum(m['seconds'][k] for m in mans), 1) for k in mans[0]['seconds']}}
-        man_.pop('input_sha256', None)   # the first piece's; the whole input file has no checksum of its own
-        if save_io:
-            with open(f'{dst}.manifest.json', 'w') as fh:
-                json.dump(man_, fh, indent=1)
-        return out_, man_
+        return _collect_pieces(
+            folder, tag, rg_rows,
+            lambda k, out_path, single: w_.run(
+                src, out_path, wage_increment, row_group=None if single else k,
+                write_manifest=save_io and single, columns=columns,
+                cache_store=cache_store, cache_scale_cols=cache_scale_cols, piece=k),
+            dst=dst, save_io=save_io, src=src)
 
     try:
         if worker is not None:
@@ -253,6 +288,19 @@ def run_batch(frame, year, folder, tag, wage_increment=0.0, worker=None, save_io
         gone = int((out.pop('_merge') != 'both').sum())
         assert not gone, f'{dst}: {gone} records did not come back'
     assert not man['missing_values_in_outputs'], f'{dst}: missing values {man["missing_values_in_outputs"]}'
+    return out, man
+
+
+def _run_cached_batch(worker, cache_key, rg_rows, ids, folder, tag, scale_factors, columns=None):
+    """Re-runs a cached piece set inside the persistent worker with rescaled columns, avoiding Parquet I/O."""
+    n_total = int(sum(rg_rows))
+    common.say(f'taxes: {tag} ({n_total:,} records in {len(rg_rows)} piece(s), cached)')
+    out, man = _collect_pieces(
+        folder, tag, rg_rows,
+        lambda k, out_path, single: worker.run_cached(cache_key, k, out_path, scale_factors, columns=columns))
+    assert len(out) == n_total and out['id'].is_unique, f'{tag}: {len(out)} rows for {n_total} records'
+    assert out.columns[0] == 'id' and np.array_equal(out['id'].to_numpy(), ids), f'{tag}: record order mismatch'
+    assert not man['missing_values_in_outputs'], f'{tag}: missing values {man["missing_values_in_outputs"]}'
     return out, man
 
 
@@ -467,42 +515,52 @@ def greedy_schedule_a(df, year, w, folder, ctx, C, worker=None, refund_item=None
     active_idx = np.flatnonzero(active)
     w_sub = w[active_idx]
     # Convert the active subset once; none of calculator_input.convert's other columns depend on the 6 scaled inputs.
+    assert worker is not None, 'greedy_schedule_a requires a persistent calculator worker'
     inp_sub, _ = C.convert(df.iloc[active_idx])
     assert (inp_sub['id'].to_numpy() == df['record_id'].to_numpy()[active_idx]).all(), 'record order'
-    base_sub = {col: arr[active_idx] for col, arr in base.items()}
     s = {c: 1.0 for c in SCHEDULE_A}
     lo, hi = 1.0 - G['max_move'], 1.0 + G['max_move']
     rows = []
-    # 1. The passes (settings greedy_schedule_a.passes).
-    for p in range(int(G['passes'])):
-        if p > 0:
-            for c, (cols, _) in SCHEDULE_A.items():
-                for col in cols:
-                    inp_sub[col] = base_sub[col] * s[c]
-        cols_out = ['id', 'claimed_medical', 'claimed_taxes', 'claimed_interest', 'claimed_charity']
-        if p == 0 and refund_item is not None:
-            cols_out = cols_out + ['itemizing']
-        out, man = run_batch(inp_sub, year, folder, f'greedy{p + 1}', wage_increment=0.0, worker=worker,
-                             save_io=False, columns=cols_out)
-        if p == 0 and refund_item is not None:
-            # Pass 1 runs unscaled (s = 1) on every filer that can itemize; combine with the refund-pass itemizing
-            # flags on state_ref > 0 records to get the exact pre-refund count of itemizing filers.
-            need_idx, item_sub = refund_item
-            item_before = np.zeros(len(df), bool)
-            item_before[active_idx] = out['itemizing'].to_numpy(float) > 0
-            item_before[need_idx] = item_sub
-            ctx['refund']['itemizing filers (millions)'] = w[filer & item_before].sum() / 1e6
-        for c, (cols, claimed) in SCHEDULE_A.items():
-            x = out[claimed].to_numpy(float)
-            claim = x > 0
-            avg = float((w_sub * x)[claim].sum() / w_sub[claim].sum())
-            soi_avg = target[c][0] / target[c][1]
-            new = float(np.clip(s[c] * soi_avg / avg, lo, hi))
-            rows.append({'pass': p + 1, 'category': c, 'factor used (s)': s[c], 'start $ per claiming return': avg,
-                         'Table 2.1 $ per claiming return': soi_avg, 'claiming returns, start (millions)': w_sub[claim].sum() / 1e6,
-                         'Table 2.1 returns (millions)': target[c][1] / 1e6, 'next factor': new,
-                         'held at the limit': bool(new in (lo, hi))})
-            s[c] = new
+    # 1. The passes (settings greedy_schedule_a.passes). Pass 1 caches the prepared subset in the worker; later passes
+    #    rescale only the 6 Schedule A columns in memory without writing the whole input table to disk again.
+    scale_cols = [col for cols, _ in SCHEDULE_A.values() for col in cols]
+    ids_sub = inp_sub['id'].to_numpy()
+    rg_rows = []
+    try:
+        for p in range(int(G['passes'])):
+            cols_out = ['id', 'claimed_medical', 'claimed_taxes', 'claimed_interest', 'claimed_charity']
+            if p == 0 and refund_item is not None:
+                cols_out = cols_out + ['itemizing']
+            if p == 0:
+                out, man = run_batch(inp_sub, year, folder, f'greedy{p + 1}', wage_increment=0.0, worker=worker,
+                                     save_io=False, columns=cols_out, cache_store='greedy',
+                                     cache_scale_cols=scale_cols, rg_out=rg_rows)
+                del inp_sub
+            else:
+                scale_factors = {col: s[c] for c, (cols, _) in SCHEDULE_A.items() for col in cols}
+                out, man = _run_cached_batch(worker, 'greedy', rg_rows, ids_sub, folder, f'greedy{p + 1}',
+                                             scale_factors, columns=cols_out)
+            if p == 0 and refund_item is not None:
+                # Pass 1 runs unscaled (s = 1) on every filer that can itemize; combine with the refund-pass itemizing
+                # flags on state_ref > 0 records to get the exact pre-refund count of itemizing filers.
+                need_idx, item_sub = refund_item
+                item_before = np.zeros(len(df), bool)
+                item_before[active_idx] = out['itemizing'].to_numpy(float) > 0
+                item_before[need_idx] = item_sub
+                ctx['refund']['itemizing filers (millions)'] = w[filer & item_before].sum() / 1e6
+            for c, (cols, claimed) in SCHEDULE_A.items():
+                x = out[claimed].to_numpy(float)
+                claim = x > 0
+                avg = float((w_sub * x)[claim].sum() / w_sub[claim].sum())
+                soi_avg = target[c][0] / target[c][1]
+                new = float(np.clip(s[c] * soi_avg / avg, lo, hi))
+                rows.append({'pass': p + 1, 'category': c, 'factor used (s)': s[c], 'start $ per claiming return': avg,
+                             'Table 2.1 $ per claiming return': soi_avg, 'claiming returns, start (millions)': w_sub[claim].sum() / 1e6,
+                             'Table 2.1 returns (millions)': target[c][1] / 1e6, 'next factor': new,
+                             'held at the limit': bool(new in (lo, hi))})
+                s[c] = new
+    finally:
+        worker.drop_cache('greedy')
     # 2. Report each category's factor against the growth declared for it, and multiply the inputs by the factors.
     tab = pd.DataFrame(rows)
     pri = []

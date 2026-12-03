@@ -112,20 +112,13 @@ def agi_check(f, c, inp):
 def summarise_gap(gap, terms, w, filer, tol=1.0):
     """For filers and non-filers, the AGI gap and each term: the records and units with a gap over tol dollars, and the
     weighted gap, signed and absolute."""
+    series = [('all (AGI gap)', gap)] + [(t, terms[t].to_numpy()) for t in terms.columns]
     rows = []
     for name, sel in [('filers', filer), ('non-filers', ~filer)]:
-        d = np.abs(gap) > tol
-        rows.append({'records': name, 'term': 'all (AGI gap)', 'records with a gap over $1': int((d & sel).sum()),
-                     'share of records (%)': 100 * (d & sel).sum() / sel.sum(),
-                     'units with a gap (m)': w[d & sel].sum() / 1e6,
-                     'gap, weighted ($bn)': (w * gap)[sel].sum() / 1e9,
-                     'gap, absolute, weighted ($bn)': (w * np.abs(gap))[sel].sum() / 1e9})
-        for t in terms.columns:
-            v = terms[t].to_numpy()
-            d = np.abs(v) > tol
-            rows.append({'records': name, 'term': t, 'records with a gap over $1': int((d & sel).sum()),
-                         'share of records (%)': 100 * (d & sel).sum() / sel.sum(),
-                         'units with a gap (m)': w[d & sel].sum() / 1e6,
+        for term, v in series:
+            d = (np.abs(v) > tol) & sel
+            rows.append({'records': name, 'term': term, 'records with a gap over $1': int(d.sum()),
+                         'share of records (%)': 100 * d.sum() / sel.sum(), 'units with a gap (m)': w[d].sum() / 1e6,
                          'gap, weighted ($bn)': (w * v)[sel].sum() / 1e9,
                          'gap, absolute, weighted ($bn)': (w * np.abs(v))[sel].sum() / 1e9})
     return pd.DataFrame(rows)
@@ -172,9 +165,13 @@ def fmt_table(d, stat):
 def main():
     # 1. Read the year file and the calculator's input and output, in the same record order.
     out = C.OUT
-    f = pd.read_parquet(C.INPUT)
+    f_cols = list(dict.fromkeys(['record_id', 'filer', 'weight_start', 'weight', 'capital_gains_line13',
+                                 'ss_taxable', 'se_tax_ded', 'adjustments'] + list(D.AGI_PARTS)))
+    inp_cols = ['id', 'part_active', 'part_passive', 'part_active_loss', 'part_passive_loss', 'part_179',
+                'scorp_active', 'scorp_passive', 'scorp_active_loss', 'scorp_passive_loss', 'scorp_179']
+    f = pd.read_parquet(C.INPUT, columns=f_cols)
     c = pd.read_parquet(f'{out}/calculator_{Y}.parquet')
-    inp = pd.read_parquet(f'{out}/calculator_input_{Y}.parquet')
+    inp = pd.read_parquet(f'{out}/calculator_input_{Y}.parquet', columns=inp_cols)
     assert (c['id'].to_numpy() == f['record_id'].to_numpy()).all() and (inp['id'] == c['id']).all(), 'record order'
     c['liab_after_credits'] = c['liab_bc'] - c['nonref'] - c['ref_iit']
     filer = f['filer'].to_numpy() == 1

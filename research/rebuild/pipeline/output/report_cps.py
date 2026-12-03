@@ -6,6 +6,7 @@ tax data's wages at the same rank), so a group holds the same ranks on both side
 """
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from shared import common
 from shared import survey_mix
@@ -145,7 +146,12 @@ def spouse_share(m, total, part):
 def main():
     # 1. Read the file and the CPS tax units of the year mix. Put the CPS side on the file's terms: ages in years (-1 for
     #    none), the spouse's amounts, and wages both as reported and translated.
-    f = pd.read_parquet(f'{common.TILT}/file_{Y}.parquet')
+    path = f'{common.TILT}/file_{Y}.parquet'
+    want = ['age_range', 'weight', 'married', 'n_dep', 'sex_primary', 'age1', 'age2', 'dep_age1', 'dep_age2',
+            'dep_age3', 'wages', 'wages1', 'wages2', 'sch_cf_income', 'se2', 'care_exp', 'weeks_primary',
+            'weeks_spouse', 'hours_primary', 'hours_spouse', 'ot', 'ot1', 'ot_primary', 'ot_spouse', 'tips1', 'tips2']
+    avail = set(pq.read_schema(path).names)
+    f = pd.read_parquet(path, columns=[c for c in want if c in avail])
     c = survey_mix.mixed_units('cps')
     f = f[f['age_range'] < common.ADULT_RANGES].copy()        # dependent filers hold no CPS item
     f['w'] = f['weight']

@@ -93,18 +93,6 @@ def long_run_growth(name, a, b, per=None):
     return g
 
 
-def returns_growth(a, b):
-    """The growth in the number of returns from year a to year b, with a <= b. It follows CBO's count through
-    cbo_last_year, and after that the number of adults with a married couple counted once ('units')."""
-    a, b, L = int(a), int(b), cbo_last_year()
-    f = 1.0
-    for y in range(a + 1, min(b, L) + 1):
-        f *= cbo_return_growth(y)
-    if b > L:
-        f *= long_run_growth('units', max(a, L), b)
-    return f
-
-
 def cbo_per_return(item, year):
     """The growth per return of an item from year - 1 to year, and a note on its source. For gross Social Security
     (item 'ss_gross') through 2025 this is SSA's benefits paid (ssa_per_return). Otherwise it is the growth of the

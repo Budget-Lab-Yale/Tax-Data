@@ -161,20 +161,32 @@ def draw_one(bands, vmap, rng, u=None):
     bands = np.asarray(bands)
     n = len(bands)
     u = rng.random(n) if u is None else np.asarray(u, float)
-    values = np.full(n, np.nan)
     if n == 0:
-        return values
+        return np.full(0, np.nan)
     by = by_band(vmap)
-    order = np.argsort(bands, kind='mergesort')
-    sb = bands[order]
+    if 0 in by and len(by[0][1]) == 1 and by[0][1][0] == 0.0:
+        values = np.zeros(n)
+        nz = np.flatnonzero(bands != 0)
+        if not len(nz):
+            return values
+        values[nz] = np.nan
+        nb = bands[nz]
+    else:
+        values = np.full(n, np.nan)
+        nz, nb = None, bands
+    order = np.argsort(nb, kind='mergesort')
+    sb = nb[order]
     cuts = np.flatnonzero(np.r_[True, sb[1:] != sb[:-1], True])
     for a, b in zip(cuts[:-1], cuts[1:]):
         band = sb[a]
         if band in by:
             cum, vals = by[band]
-            idx = order[a:b]
-            pick = np.minimum(np.searchsorted(cum, u[idx] * cum[-1], side='right'), len(cum) - 1)
-            values[idx] = vals[pick]
+            idx = order[a:b] if nz is None else nz[order[a:b]]
+            if len(vals) == 1:
+                values[idx] = vals[0]
+            else:
+                pick = np.minimum(np.searchsorted(cum, u[idx] * cum[-1], side='right'), len(cum) - 1)
+                values[idx] = vals[pick]
     assert not (np.isnan(values) & (bands >= 0)).any(), 'records in bands the map lacks'
     return values
 
@@ -348,6 +360,7 @@ def own_values(out, df, year):
         return out
     from shared import growth as GR
     assert year is not None, 'a frame with real PUF amounts (own_ columns) needs the year of the maps\' dollars'
+    updates = {}
     for c in cols:
         v = c[len(OWN):]
         assert v in out, f'{c}: the frame has no column {v} to put the record\'s own amount in'
@@ -363,16 +376,21 @@ def own_values(out, df, year):
         g[x < 0] *= fn
         y = out[v].to_numpy(float).copy()
         y[real] = g[real]
-        out[v] = y
+        updates[v] = y
     for p, comp in THIS_YEAR_PARTS.items():
         if OWN + p in df.columns:
             assert all(OWN + q in df.columns for q in comp), f'{p}: a real record\'s own part without its own pieces'
             real = ~np.isnan(df[OWN + p].to_numpy(float))
             y = out[p].to_numpy(float).copy()
-            y[real] = signed_sum(out, comp)[real]
-            out[p] = y
-    out.drop(columns=[c for c in cols if c in out], inplace=True)
-    return out
+            s = np.column_stack([updates[q] if q in updates else out[q].to_numpy(float) for q in comp]) \
+                @ np.array(list(comp.values()), float)
+            y[real] = s[real]
+            updates[p] = y
+    drop_own = set(cols)
+    final_cols = [c for c in out.columns if c not in drop_own]
+    drop = drop_own | set(updates)
+    keep = [c for c in out.columns if c not in drop]
+    return pd.concat([out[keep], pd.DataFrame(updates, index=out.index)], axis=1)[final_cols]
 
 
 def couple_se_earnings(out):
@@ -398,49 +416,57 @@ def wage_base(year):
     return base * GR.factors('wages', int(year))[0]
 
 
+def capped_wage_share_range(w, e1, e2, a, b, cap, steps=50):
+    """The lowest and highest spouse's share of wages that put the primary filer's share of earnings between a and b.
+    Each person's self-employment earnings count only up to the room left under the Social Security wage base cap.
+    Each end is found by bisection (halving an interval `steps` times), which works because the primary filer's share
+    falls as the spouse's wage share rises. Returns (lo, hi, share_at_0, share_at_1)."""
+    def primary_share(s):
+        w1, w2 = w * (1.0 - s), w * s
+        p1 = w1 + np.minimum(e1, np.maximum(cap - w1, 0.0))
+        p2 = w2 + np.minimum(e2, np.maximum(cap - w2, 0.0))
+        tot = p1 + p2
+        return p1 / np.where(tot > 0, tot, 1.0)
+
+    n = len(w)
+    s0, s1 = np.zeros(n), np.ones(n)
+    t0, t1 = np.zeros(n), np.ones(n)
+    for _ in range(steps):
+        mid = (s0 + s1) / 2
+        ok = primary_share(mid) <= b
+        s1, s0 = np.where(ok, mid, s1), np.where(ok, s0, mid)
+        mid = (t0 + t1) / 2
+        ok = primary_share(mid) >= a
+        t0, t1 = np.where(ok, mid, t0), np.where(ok, t1, mid)
+    sh0, sh1 = primary_share(np.zeros(n)), primary_share(np.ones(n))
+    lo = np.where(sh0 <= b, 0.0, s1)
+    hi = np.where(sh1 >= a, 1.0, t0)
+    return lo, hi, sh0, sh1
+
+
 def wage_share_bounds(wages, e1, e2, code, cap):
     """The range of the spouse's share of the couple's wages that puts the primary filer's share of the couple's
     earnings inside the range of the earnings split code. Returns (low, high, unreachable). low and high are NaN where
     there is no bound (code 0, or no wages). Where no share reaches the range, they are the nearest share (0 or 1), and
     unreachable is true. The PUF's code is built on E30400, so each person's self-employment earnings count only up
-    to the room left under the wage base. Each end of the range is found by bisection (halving an interval 50 times),
-    which works because the primary filer's share falls as the spouse's wage share rises."""
+    to the room left under the wage base."""
     rng = META['earn_split']['ranges']
     low = np.array([np.nan] + [rng[str(k)][0] for k in (1, 2, 3)])
     high = np.array([np.nan] + [rng[str(k)][1] for k in (1, 2, 3)])
     w = np.maximum(np.asarray(wages, float), 0.0)
+    e1, e2, code = np.asarray(e1, float), np.asarray(e2, float), np.asarray(code)
     on = (code >= 1) & (code <= 3) & (w > 0)
-    c = np.where(on, code, 1).astype(int)
-    a, b = low[c], high[c]
-
-    def primary_share(s):
-        """The primary filer's share of the couple's earnings when the spouse's share of wages is s."""
-        w1, w2 = w * (1 - s), w * s
-        p1 = w1 + np.minimum(e1, np.maximum(cap - w1, 0.0))
-        p2 = w2 + np.minimum(e2, np.maximum(cap - w2, 0.0))
-        return p1 / np.where(p1 + p2 > 0, p1 + p2, 1.0)
-
-    def first_at_most(limit):
-        """The smallest s in 0-1 with primary_share(s) <= limit (1 where there is none)."""
-        s0, s1 = np.zeros(len(w)), np.ones(len(w))
-        for _ in range(50):
-            mid = (s0 + s1) / 2
-            ok = primary_share(mid) <= limit
-            s1, s0 = np.where(ok, mid, s1), np.where(ok, s0, mid)
-        return np.where(primary_share(np.zeros(len(w))) <= limit, 0.0, s1)
-
-    def last_at_least(limit):
-        """The largest s in 0-1 with primary_share(s) >= limit (0 where there is none)."""
-        s0, s1 = np.zeros(len(w)), np.ones(len(w))
-        for _ in range(50):
-            mid = (s0 + s1) / 2
-            ok = primary_share(mid) >= limit
-            s0, s1 = np.where(ok, mid, s0), np.where(ok, s1, mid)
-        return np.where(primary_share(np.ones(len(w))) >= limit, 1.0, s0)
-
-    lo, hi = first_at_most(b), last_at_least(a)
-    unreachable = on & ((primary_share(np.ones(len(w))) > b) | (primary_share(np.zeros(len(w))) < a))
-    return np.where(on, lo, np.nan), np.where(on, hi, np.nan), unreachable
+    lo_out = np.full(len(w), np.nan)
+    hi_out = np.full(len(w), np.nan)
+    unreachable = np.zeros(len(w), bool)
+    idx = np.flatnonzero(on)
+    if len(idx):
+        c = code[idx].astype(int)
+        a, b = low[c], high[c]
+        lo, hi, sh0, sh1 = capped_wage_share_range(w[idx], e1[idx], e2[idx], a, b, cap)
+        lo_out[idx], hi_out[idx] = lo, hi
+        unreachable[idx] = (sh1 > b) | (sh0 < a)
+    return lo_out, hi_out, unreachable
 
 
 def wage_share_in_range(out, df, maps, year=None):
@@ -493,19 +519,26 @@ def draw_dollars(df, maps, year=None):
     """Dollars for every banded amount of the records df, then the totals and each person's items built from them.
     year is the tax year of the maps' dollars; without it, the deferral items are not made."""
     seed = common.SETTINGS['dollars']['seed']
-    out = df.copy()
-    # 1. Each amount's dollars from its map, with the amount's own random stream.
+    # 1. Each amount's dollars from its map, with the amount's own random stream. Joined once to avoid copying the
+    #    table on every column.
+    drawn = {}
     for i, v in enumerate(ORDER):
         if f'{v}_band' in df:
             u = df[f'u_{v}'].to_numpy(float) if f'u_{v}' in df else None
             rng = np.random.default_rng([seed, i])
             if v in SCF_SET:
-                out[v] = draw_by_wave(df, v, maps, rng, u)
+                drawn[v] = draw_by_wave(df, v, maps, rng, u)
             elif v in SURVEY_OF and f'{SURVEY_OF[v]}_year' in df:
-                out[v] = draw_by_year(df, v, maps, rng, u)
+                drawn[v] = draw_by_year(df, v, maps, rng, u)
             else:
                 assert v in maps, f'no dollar map for {v}'
-                out[v] = draw_one(df[f'{v}_band'].to_numpy(), maps[v], rng, u)
+                drawn[v] = draw_one(df[f'{v}_band'].to_numpy(), maps[v], rng, u)
+    orig_cols = list(df.columns)
+    overlap = [c for c in drawn if c in df.columns]
+    base = df.drop(columns=overlap) if overlap else df
+    out = pd.concat([base, pd.DataFrame(drawn, index=df.index)], axis=1)
+    if overlap:
+        out = out[orig_cols + [c for c in drawn if c not in orig_cols]]
     # 1b. Capital gains (option (d)): a generated record draws this year's short-term and long-term nets and the two
     #     carryovers, and kg_st and kg_lt are each net less its carryover. A frame without the parts' bands (the
     #     representative amounts of qgroups.band_agi) keeps kg_st's and kg_lt's own dollars. Then the real PUF
@@ -513,7 +546,7 @@ def draw_dollars(df, maps, year=None):
     for kg, sp in KG_FROM_PARTS.items():
         if all(f'{p}_band' in df for p in sp):
             out[kg] = signed_sum(out, sp)
-    own_values(out, df, year)
+    out = own_values(out, df, year)
     # 2. The totals of AGI from their parts. Gains and losses are drawn before the capital loss limit; the capital
     #    gain in AGI applies it. The items of AGI are added into other_agi, and the drawn rest of AGI is kept as
     #    other_agi_remainder.

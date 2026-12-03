@@ -339,18 +339,19 @@ def blank_records(df, u, year):
     """The units as records with every column of the file (df's columns) at a default (band -1, stored pick missing,
     numbers 0), then their identity, weight 1, survey years, and people: filing status, dependents, ages, sex and
     Social Security number status."""
-    out = pd.DataFrame(index=range(len(u)))
+    cols = {}
     for c in df.columns:
         if c.endswith('_band'):
-            out[c] = -1
+            cols[c] = -1
         elif c.startswith('u_'):
-            out[c] = np.nan
+            cols[c] = np.nan
         elif pd.api.types.is_bool_dtype(df[c]):
-            out[c] = True
+            cols[c] = True
         elif pd.api.types.is_numeric_dtype(df[c]):
-            out[c] = 0
+            cols[c] = 0
         else:
-            out[c] = ''
+            cols[c] = ''
+    out = pd.DataFrame(cols, index=range(len(u)))
     out['source'], out['year'], out['filer'], out['stratifier'], out['model'] = 'puf', common.PUF_YEAR, 1, 'forbes', 0
     out['weight'], out['agi_group'], out['q_group'], out['label_ok'] = 1.0, -1, -1, True
     out['record_id'] = ID_BASE + u['unit_rank'].to_numpy()
@@ -508,6 +509,7 @@ def build_billionaires(lst, df, w, year, notes):
 
     # 9. The flags; then check that nothing is missing that the file never has missing, and give each column the
     #    file's type.
+    out = out.copy()
     out['billionaire'] = 1
     out['billionaire_rank'] = u['unit_rank'].to_numpy()
     out['forbes_uri'] = u['unit_uri'].to_numpy()
@@ -543,14 +545,14 @@ def balance_sheet_dollars(rows, maps, salt):
     the row's wave, with a pick keyed by the record id and by salt (one number per row) plus the amount's position.
     Then the items made from a share, and net worth."""
     from shared import ages
-    out = pd.DataFrame(index=rows.index)
     salt = np.asarray(salt, dtype=np.uint64)
-    for i, v in enumerate(D.META['scf_amounts']):
-        u = ages.uniform_by_id(rows['record_id'].to_numpy(), salt + np.uint64(i))
-        out[v] = D.draw_by_wave(rows, v, maps, None, u)
+    rids = rows['record_id'].to_numpy()
+    cols = {v: D.draw_by_wave(rows, v, maps, None, ages.uniform_by_id(rids, salt + np.uint64(i)))
+            for i, v in enumerate(D.META['scf_amounts'])}
     for slot, (item, base) in D.RATIOS.items():
-        if slot in out and base in out:
-            out[item] = out[slot] * out[base]
+        if slot in cols and base in cols:
+            cols[item] = cols[slot] * cols[base]
+    out = pd.DataFrame(cols, index=rows.index)
     out['net_worth'] = D.signed_sum(out, D.NET_WORTH_PARTS)
     return out
 
@@ -566,10 +568,9 @@ def kept_picks(rids, kept, salt):
 def redraw_chunk(network, factors, coded, label_idx, year_idx, scf_year_idx, rids, tries, seed, device,
                  model_seed=0, wave_idx=0):
     """A generation chunk (generate.Chunk) holding `tries` copies of each record, ready to draw the SCF-only slots
-    again. Every slot but the survey-only and reported slots is filled in from coded. The exact ages, which
-    generation draws before the SCF phase, are kept. Each record's tries get a slot order and a random generator
-    seeded by (seed, model_seed, its id, wave_idx). A record's tries therefore come out the same whichever other
-    records are redrawn."""
+    again. Every slot but the survey-only slots is filled in from coded. The exact ages, which generation draws before
+    the SCF phase, are kept. Each record's tries get a slot order and a random generator seeded by (seed, model_seed,
+    its id, wave_idx)."""
     import torch
     from generate import generate as G
     orders, records = [], []
@@ -599,30 +600,13 @@ def _wave_sizes(tries):
     return out
 
 
-def rows_by_slot(slot_at, step, device):
-    """For each record, the rows (positions among its tries) of each distinct slot drawn at this step, as
-    [(slot, rows)]. Chunk.slot_probs runs the output layers on these rows."""
-    import torch
-    flat, groups = [], []
-    for r in range(slot_at.shape[0]):
-        g = []
-        for jj in np.unique(slot_at[r, :, step]):
-            pos = np.flatnonzero(slot_at[r, :, step] == jj)
-            g.append((int(jj), len(flat), len(flat) + len(pos)))
-            flat.extend(pos.tolist())
-        groups.append(g)
-    flat = torch.as_tensor(flat, device=device)
-    return [[(jj, flat[a:b]) for jj, a, b in g] for g in groups]
-
-
 def redraw_records(network, factors, coded, label_idx, year_idx, scf_year_idx, waves, rids, maps, ceiling, tries, seed,
                    salt, device, model_seed=0):
     """Draws the SCF-only slots of many records again, under the SCF label at each record's wave and given everything
     else on the record, as generation draws them. Each record gets up to `tries` tries in waves (2, 4, then the rest),
     stopping as soon as a wave has a try below the ceiling. Every record's wave tries are seeded by its own id and
-    wave index, so its redraw does not depend on which other records are redrawn. Returns, per record, the kept try's
-    SCF slots and dollars, every drawn try's net worth [records, tries] (NaN where not drawn), the try kept, and
-    whether any try was below the ceiling."""
+    wave index. Returns, per record, the kept try's SCF slots and dollars, every drawn try's net worth [records, tries]
+    (NaN where not drawn), the try kept, and whether any try was below the ceiling."""
     import torch
     from generate import generate as G
     from pretrain import model as M
@@ -646,10 +630,9 @@ def redraw_records(network, factors, coded, label_idx, year_idx, scf_year_idx, w
         m = len(rem)
         d, order = redraw_chunk(network, factors, coded[rem], label_idx[rem], year_idx[rem], scf_year_idx[rem],
                                 rids[rem], w_tries, seed, device, model_seed=model_seed, wave_idx=wi)
-        slot_at = order.numpy().reshape(m, w_tries, -1)
-        with torch.no_grad():
+        with torch.no_grad(), G.eval_context(device):
             for step in range(order.shape[1]):
-                d.survey_step(d.order[:, step], 'scf', d.scf_year, rows_by_slot(slot_at, step, device))
+                d.survey_step(d.order[:, step], 'scf', d.scf_year)
         vals = d.values.cpu().numpy()
         got = pd.DataFrame({M.column(x): vals[:, NC + P.index(x)] for x in G.SCF_SLOTS})
         got['record_id'], got['scf_wave'] = np.repeat(rids[rem], w_tries), np.repeat(waves_arr[rem], w_tries)

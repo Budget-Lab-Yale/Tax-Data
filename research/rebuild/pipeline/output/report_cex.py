@@ -10,6 +10,7 @@ import pandas as pd
 from shared import common
 from shared import survey_mix
 from shared import dollars as D
+from output.report_cps import side_by_side
 
 CATS = common.meta()['cex_amounts']
 NAMES = dict(zip(CATS, ['clothing', 'motor vehicles', 'durables', 'other nondurables', 'food at home', 'gasoline',
@@ -33,21 +34,16 @@ def deciles(x, w):
 
 def compare(sources, key, order):
     """A markdown table: units (millions) and mean total consumption ($ thousands) by group, for each source."""
-    rows = []
-    for g in order:
-        r = {'group': g}
-        for lab, d in sources.items():
-            m = d[key] == g
-            r[f'{lab}: units (m)'] = d.w[m].sum() / 1e6
-            r[f'{lab}: mean ($k)'] = np.average(d.total[m], weights=d.w[m]) / 1e3 if m.any() else np.nan
-        rows.append(r)
-    return pd.DataFrame(rows).set_index('group').to_markdown(floatfmt=',.1f')
+    stat = lambda m: {'units (m)': m.w.sum() / 1e6, 'mean ($k)': np.average(m.total, weights=m.w) / 1e3 if len(m) else np.nan}
+    return side_by_side(sources, [(g, lambda d, g=g: d[key] == g) for g in order], stat)
 
 
 def main():
     # 1. Read the file and the CEX tax units of the year mix. On each side: total consumption, income, the age range,
     #    the household type, the wage group and the Social Security group. Adults get income deciles.
-    f = pd.read_parquet(f'{common.TILT}/file_{Y}.parquet')
+    cols = list(dict.fromkeys(['weight', 'total_consumption', 'age_range', 'married', 'n_dep', 'wages', 'gross_ss']
+                              + list(CATS) + list(D.AGI_PARTS)))
+    f = pd.read_parquet(f'{common.TILT}/file_{Y}.parquet', columns=cols)
     c = survey_mix.mixed_units('cex')
     f['w'], f['total'] = f['weight'], f['total_consumption']
     c['w'], c['total'] = c['weight'], c[CATS].sum(1)
