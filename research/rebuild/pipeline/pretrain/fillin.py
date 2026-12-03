@@ -66,12 +66,14 @@ record's chances). The method is in
 Not built: other shared items taken as right in the tax side's conditions (only z0 and the items with a form), and
 survey years whose dollars differ from the PUF year's (the curve reads each band's amount in PUF-year dollars).
 """
+from contextlib import nullcontext
 import math
 import os
 
 import numpy as np
 import pandas as pd
 import torch
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from shared import common
 from pretrain import model as M
@@ -168,15 +170,17 @@ class ReportingForms:
         if self.use_bf16:
             for ev in (self.tax_eval, self.net_eval):
                 for name, p in ev.named_parameters():
-                    if not name.startswith('heads.'):
+                    if not M.is_head_param(name):
                         p.data = p.data.to(torch.bfloat16)
         self.chunk = M.safe_chunk(len(M.SOURCE_SLOTS['puf']))
         self.cps_chunk = M.safe_chunk(len(M.SOURCE_SLOTS[CPS]))
+        self.cps_share_slots = tuple(C + s for s in M.SHARE_GATES if CPS in M.PRESENT_ON[P[s]])
         # The code of a z0: one number per combination of married, dependents, age range and wage band.
         self.z0_mult = torch.tensor([M.N_CHOICES['n_dep'] * M.N_CHOICES['age_range'] * M.N_CHOICES['wages'],
                                      M.N_CHOICES['age_range'] * M.N_CHOICES['wages'], M.N_CHOICES['wages'], 1],
                                     device=device)
-        self.z0_stride = int(M.N_CHOICES['married'] * M.N_CHOICES['n_dep'] * M.N_CHOICES['age_range'] * M.N_CHOICES['wages'])
+        self.aw_stride = int(M.N_CHOICES['age_range'] * M.N_CHOICES['wages'])
+        self.z0_stride = int(M.N_CHOICES['married'] * M.N_CHOICES['n_dep'] * self.aw_stride)
         # 1. Each band's amount in PUF-year dollars (the weighted mean of the real PUF amounts in it), for the form's
         #    curve, the wage shift and the logs.
         #    A yes-or-no item has no dollars: its two values (no, yes) count as zero dollars in the logs.
@@ -315,15 +319,15 @@ class ReportingForms:
         """The log-odds that a holder reports, for records idx and every band [records, bands]: a + c1 x ln|d| + the
         shifts, plus the loss shift (the last parameter) on the loss bands of an item with losses. A yes-or-no item has
         no dollar term: a + the shifts."""
-        d = self.dollars[key[1]]
+        v = key[1]
         nx, h = self.X[key].shape[1], self.head[key]
         lo = theta[0] + (self.X[key][idx] @ theta[h:h + nx])[:, None]
         if h == 2:
-            lo = lo + theta[1] * torch.log(d.abs().clamp(min=1.0))[None, :]
+            lo = lo + theta[1] * self.log_abs_d[v][None, :]
         else:
-            lo = lo.expand(-1, len(d))
+            lo = lo.expand(-1, M.N_CHOICES[v])
         if self.loss_term[key]:
-            lo = lo + theta[h + nx] * (d < 0).double()[None, :]
+            lo = lo + theta[h + nx] * self.is_loss[v][None, :]
         return lo
 
     def answer_chance(self, key, theta, k, rep, idx):
@@ -388,13 +392,14 @@ class ReportingForms:
         if self.T[key] is None:
             # Group records that share the same inputs to the likelihood (exact when k = 1, T is None): zero-reporters
             # with the same (z0, survey year) [or z0 alone on CPS] share f and X; positive reporters add a constant
-            # sum(w * log f[i, rep]) plus a single logsigmoid term grouped by (z0, rep). Group weights are summed on
-            # CPU with np.bincount so addition order is deterministic across runs with the same seed.
+            # sum(w * log f[i, rep]) plus a single logsigmoid term grouped by (age_range, wages, rep) since X depends
+            # only on age_range and wages. Group weights are summed on CPU with np.bincount so addition order is
+            # deterministic across runs with the same seed.
             assert bool((rep >= 0).all()), f'{key}: withheld answer in fit'
+            assert set(ROW[key]['reporting_form']['zero_chance'].get('shifts', [])) <= {'age_range', 'wages'}, \
+                f'{key}: pos_m grouping assumes shifts depend only on age_range and wages'
             lad, is_loss = self.log_abs_d[v], self.is_loss[v]
             has_loss = self.loss_term[key]
-            is0 = torch.zeros(nb, dtype=torch.bool, device=self.device)
-            is0[0] = True
             zero_m = rep == 0
             pos_m = ~zero_m
             if bool(zero_m.any()):
@@ -412,7 +417,7 @@ class ReportingForms:
             if bool(pos_m.any()):
                 act_p, rep_p, w_p = act[pos_m], rep[pos_m], w[pos_m].double()
                 c_pos = float((w_p * logf[pos_m].gather(1, rep_p[:, None]).squeeze(1)).sum())
-                pkey = self.z0_t[s][act_p] * nb + rep_p
+                pkey = (self.z0_t[s][act_p] % self.aw_stride) * nb + rep_p
                 up, inv_p = torch.unique(pkey, return_inverse=True)
                 first_p = torch.empty(len(up), dtype=torch.long, device=self.device)
                 first_p.scatter_(0, inv_p, torch.arange(len(inv_p), device=self.device))
@@ -425,16 +430,19 @@ class ReportingForms:
                 c_pos = 0.0
                 w_pg = X_pg = lad_pg = loss_pg = None
 
+            logf0 = logf_zg[:, 0] if w_zg is not None else None
+            logf1 = logf_zg[:, 1:] if w_zg is not None else None
+            lad1, is_loss1 = lad[1:], is_loss[1:]
+
             def collapsed_ll(th):
                 val = torch.zeros((), dtype=torch.float64, device=self.device)
                 if w_zg is not None:
                     lo_z = th[0] + (X_zg @ th[h:h + nx])[:, None]
-                    lo_z = lo_z + th[1] * lad[None, :] if h == 2 else lo_z.expand(-1, nb)
+                    lo_z = lo_z + th[1] * lad1[None, :] if h == 2 else lo_z.expand(-1, nb - 1)
                     if has_loss:
-                        lo_z = lo_z + th[h + nx] * is_loss[None, :]
-                    g_zero = torch.nn.functional.logsigmoid(-lo_z)
-                    g_zero = torch.where(is0[None, :], torch.zeros_like(g_zero), g_zero)
-                    val = val + (w_zg * torch.logsumexp(logf_zg + g_zero, 1)).sum()
+                        lo_z = lo_z + th[h + nx] * is_loss1[None, :]
+                    lse1 = torch.logsumexp(logf1 + torch.nn.functional.logsigmoid(-lo_z), 1)
+                    val = val + (w_zg * torch.logaddexp(logf0, lse1)).sum()
                 if w_pg is not None:
                     lo_p = th[0] + (X_pg @ th[h:h + nx])
                     if h == 2:
@@ -722,23 +730,37 @@ class ReportingForms:
 
     @torch.no_grad()
     def cps_call(self, keys, years, shown, filer_shown, read, full=(), net=None):
-        """Runs the 32-bit network under the CPS label (masked CPS calls are faster in 32-bit than bfloat16). For each
-        slot in read, the log of the chance of the record's own value (for the filing flag, of 0) [records], 0 where
-        the value is missing; for each slot in full, the logs of the chances of every value."""
+        """Runs the network under the CPS label (bfloat16 encoder + float32 heads on CUDA), splitting rows by which
+        share-gated slots (spouse_wage_share, spouse_se_share) are present so every sub-batch drops absent share slots
+        and runs unmasked (no_pad=True). For each slot in read, the log of the chance of the record's own value (for
+        the filing flag, of 0) [records], 0 where missing; for each slot in full, the logs of every value."""
+        assert self._eval_synced or net is not None, 'bfloat16 evaluation copies must be synced in refit before cps_call'
         out = {j: [] for j in read}
         out_full = {j: [] for j in full}
         target_js = list(dict.fromkeys(list(read) + list(full)))
-        cps_net = self.tax_model if net is None else net
+        cps_net = self.tax_eval if net is None else net
         for a in range(0, len(keys), self.cps_chunk):
             kk, yy = keys[a:a + self.cps_chunk], years[a:a + self.cps_chunk]
             v, hid = self.cps_rows(kk, yy, shown, filer_shown)
-            lp = M.log_probs_as(cps_net, v, hid, CPS, target_js=target_js)
+            m = len(kk)
+            pat = torch.zeros(m, dtype=torch.long, device=self.device)
+            for bit, s_idx in enumerate(self.cps_share_slots):
+                pat |= (v[:, s_idx] >= 0).long() << bit
+            lp_buf = {j: torch.empty(m, M.N_CHOICES[P[j]], dtype=torch.float32, device=self.device) for j in target_js}
+            for p_val in range(1 << len(self.cps_share_slots)):
+                sel = (pat == p_val).nonzero().squeeze(1)
+                if len(sel) == 0:
+                    continue
+                drop = tuple(s_idx for bit, s_idx in enumerate(self.cps_share_slots) if not (p_val & (1 << bit)))
+                lp = M.log_probs_as(cps_net, v[sel], hid[sel], CPS, target_js=target_js, drop_slots=drop, no_pad=True)
+                for j in target_js:
+                    lp_buf[j][sel] = lp(j)
             for j in read:
-                val = torch.zeros(len(kk), dtype=torch.long, device=self.device) if j == self.j_filer else kk[:, j].clamp(min=0)
-                r = lp(j).gather(1, val[:, None]).squeeze(1).double()
+                val = torch.zeros(m, dtype=torch.long, device=self.device) if j == self.j_filer else kk[:, j].clamp(min=0)
+                r = lp_buf[j].gather(1, val[:, None]).squeeze(1).double()
                 out[j].append(r if j == self.j_filer else torch.where(kk[:, j] < 0, torch.zeros_like(r), r))
             for j in full:
-                out_full[j].append(lp(j)[:, :M.N_CHOICES[P[j]]].double())
+                out_full[j].append(lp_buf[j][:, :M.N_CHOICES[P[j]]].double())
         return {j: torch.cat(x) for j, x in out.items()}, {j: torch.cat(x) for j, x in out_full.items()}
 
     def nonfiler_side(self, keys, years, given, items, net=None, z0_logq=None):
@@ -811,12 +833,11 @@ class ReportingForms:
     def log_not_filing(self, net=None):
         """log P_CPS(not filing) at each CPS year, as a 1D tensor indexed by year index (NaN for non-CPS years)."""
         out = torch.full((len(M.YEARS),), math.nan, dtype=torch.float64, device=self.device)
-        for y in CPS_YEARS:
-            yi = M.YEARS.index(y)
-            keys = torch.zeros(1, len(P), dtype=torch.long, device=self.device)
-            r, _ = self.cps_call(keys, torch.tensor([yi], device=self.device),
-                                 torch.zeros(len(P), dtype=torch.bool, device=self.device), False, [self.j_filer], net=net)
-            out[yi] = r[self.j_filer][0]
+        yis = torch.tensor([M.YEARS.index(y) for y in CPS_YEARS], dtype=torch.long, device=self.device)
+        keys = torch.zeros(len(yis), len(P), dtype=torch.long, device=self.device)
+        r, _ = self.cps_call(keys, yis, torch.zeros(len(P), dtype=torch.bool, device=self.device),
+                             False, [self.j_filer], net=net)
+        out[yis] = r[self.j_filer]
         return out
 
     def tax_side_mixed(self, s, vals, rows, given, items, zcodes=None, z0_logw=None, net=None, cps_net=None, lnf0=None, nf_z0=None):
@@ -837,31 +858,44 @@ class ReportingForms:
         if s == CPS:
             return {v: x[inv] for v, x in fp.items()}, torch.ones(len(vals), dtype=torch.float64, device=self.device), \
                 (keys, w0, None)
-        # The non-filers' side, once for each distinct CPS year, z0 and given amounts. Its first part (z0 and the
-        # filing flag) depends only on the CPS year and z0: step 1 computes it, the draws look it up.
-        cy = self.cps_year[s][rows]
-        sub = torch.cat([cy[:, None], vals[:, [C + j for j in cols]]], 1)
-        u, inv2 = torch.unique(sub, dim=0, return_inverse=True)
-        k2 = torch.zeros(len(u), len(P), dtype=torch.long, device=self.device)
-        k2[:, cols] = u[:, 1:]
-        code2 = u[:, 0] * self.z0_mult[0] * M.N_CHOICES['married'] + self.z0_code(k2)
-        nf_net = net if cps_net is None else cps_net
-        if nf_z0 is None:
-            fn, logq = self.nonfiler_side(k2, u[:, 0], given, items, net=nf_net)
-            nf = (code2, logq) if not given else None
-            if nf is not None:
-                assert bool((code2[1:] > code2[:-1]).all()), 'the CPS years and z0 are not in the order of their codes'
-        else:
-            ci = torch.searchsorted(nf_z0[0], code2)
-            assert bool((nf_z0[0][ci] == code2).all()), 'a CPS year and z0 not among the survey\'s'
-            fn, logq = self.nonfiler_side(k2, u[:, 0], given, items, net=nf_net, z0_logq=nf_z0[1][ci])
-            nf = None
-        lnf0 = self.lnf0 if lnf0 is None else lnf0
-        lnf = lnf0[u[:, 0]]
-        a = self.log_f[s][rows] + logp[inv]
-        b = self.log_n[s][rows] + (logq - lnf)[inv2]
-        share = torch.sigmoid(a - b)
-        f = {v: share[:, None] * fp[v][inv] + (1 - share)[:, None] * fn[v][inv2] for v in items}
+        # Rows with any non-CPS given item > 0 have logq = -inf -> share = 1.0 (exact): skip nonfiler_side on them and
+        # deduplicate the remaining rows only on (cps_year, z0, CPS-present given items).
+        cps_given = [g for g in given if CPS in M.PRESENT_ON[g]]
+        non_cps_given = [g for g in given if CPS not in M.PRESENT_ON[g]]
+        for g in non_cps_given:
+            assert not (g in M.COMPUTED_FLAGS and any(CPS in M.PRESENT_ON[q] for q in M.COMPUTED_FLAGS[g])), \
+                f'{g}: a given presence flag whose parts the CPS carries is not handled on the non-filers\' side'
+        share = torch.ones(len(vals), dtype=torch.float64, device=self.device)
+        f = {v: fp[v][inv].clone() for v in items}
+        keep_nf = (vals[:, [C + self.slot[g] for g in non_cps_given]] <= 0).all(1) if non_cps_given else None
+        nf = None
+        if keep_nf is None or bool(keep_nf.any()):
+            sel = slice(None) if keep_nf is None else keep_nf
+            cy = self.cps_year[s][rows[sel]]
+            cps_cols = self.jz + [self.slot[g] for g in cps_given]
+            sub = torch.cat([cy[:, None], vals[sel][:, [C + j for j in cps_cols]].clamp(min=-1)], 1)
+            u, inv2 = torch.unique(sub, dim=0, return_inverse=True)
+            k2 = torch.zeros(len(u), len(P), dtype=torch.long, device=self.device)
+            k2[:, cps_cols] = u[:, 1:]
+            code2 = u[:, 0] * self.z0_stride + self.z0_code(k2)
+            nf_net = net if cps_net is None else cps_net
+            if nf_z0 is None:
+                fn, logq = self.nonfiler_side(k2, u[:, 0], cps_given, items, net=nf_net)
+                nf = (code2, logq) if not given else None
+                if nf is not None:
+                    assert bool((code2[1:] > code2[:-1]).all()), 'the CPS years and z0 are not in the order of their codes'
+            else:
+                ci = torch.searchsorted(nf_z0[0], code2)
+                assert bool((nf_z0[0][ci] == code2).all()), 'a CPS year and z0 not among the survey\'s'
+                fn, logq = self.nonfiler_side(k2, u[:, 0], cps_given, items, net=nf_net, z0_logq=nf_z0[1][ci])
+            lnf0 = self.lnf0 if lnf0 is None else lnf0
+            lnf = lnf0[u[:, 0]]
+            a = self.log_f[s][rows[sel]] + logp[inv[sel]]
+            b = self.log_n[s][rows[sel]] + (logq - lnf)[inv2]
+            sh_sel = torch.sigmoid(a - b)
+            share[sel] = sh_sel
+            for v in items:
+                f[v][sel] = sh_sel[:, None] * fp[v][inv[sel]] + (1 - sh_sel)[:, None] * fn[v][inv2]
         return f, share, (keys, w0, nf)
 
     def unique_keys(self, vals, cols):
@@ -873,6 +907,26 @@ class ReportingForms:
         return keys, inv
 
     # ---- Totals with a drawn part ----
+
+    def _median_table(self, s, v, years, edges, growth):
+        """Table [years, bands] of dollar medians for variable v on survey s (or grown PUF-year medians if empty)."""
+        tab = torch.zeros(len(M.YEARS), M.N_CHOICES[v], dtype=torch.float64)
+        puf_med = [b['median'] for b in edges[f'puf/{common.PUF_YEAR}/{v}']['bands']]
+        for y in years:
+            fp, fn = growth[str(y)].get(v, (1.0, 1.0))
+            for b in edges[f'{s}/{y}/{v}']['bands'][1:]:
+                k = b['band']
+                m = b['median'] if b['records'] else (None if puf_med[k] is None else
+                                                      puf_med[k] * (fp if puf_med[k] > 0 else fn))
+                tab[M.YEARS.index(y), k] = 0.0 if m is None else m
+        return tab.to(self.device)
+
+    def _cut_points(self, s, v, years, edges):
+        """Per-year (negative cuts, positive cuts) tensors for variable v on survey s."""
+        return {M.YEARS.index(y): (
+            torch.tensor(edges[f'{s}/{y}/{v}']['negative']['cuts'], dtype=torch.float64, device=self.device),
+            torch.tensor(edges[f'{s}/{y}/{v}'].get('positive', {}).get('cuts', []), dtype=torch.float64, device=self.device))
+            for y in years}
 
     def totals_setup(self):
         """The computed totals each survey carries that have a part with a form there (on the CPS: dividends, Schedules
@@ -890,20 +944,9 @@ class ReportingForms:
                 continue
             self.totals[s] = tots
             for part in sorted({q for p in tots.values() for q in p}):
-                tab = torch.zeros(len(M.YEARS), M.N_CHOICES[part], dtype=torch.float64)
-                puf_med = [b['median'] for b in edges[f'puf/{common.PUF_YEAR}/{part}']['bands']]
-                for y in years:
-                    fp, fn = growth[str(y)].get(part, (1.0, 1.0))
-                    for b in edges[f'{s}/{y}/{part}']['bands'][1:]:
-                        k = b['band']
-                        m = b['median'] if b['records'] else (None if puf_med[k] is None else
-                                                              puf_med[k] * (fp if puf_med[k] > 0 else fn))
-                        tab[M.YEARS.index(y), k] = 0.0 if m is None else m
-                self.tot_dollars[(s, part)] = tab.to(self.device)
+                self.tot_dollars[(s, part)] = self._median_table(s, part, years, edges, growth)
             for t in tots:
-                self.cuts[(s, t)] = {M.YEARS.index(y): (torch.tensor(edges[f'{s}/{y}/{t}']['negative']['cuts'], dtype=torch.float64, device=self.device),
-                                                       torch.tensor(edges[f'{s}/{y}/{t}'].get('positive', {}).get('cuts', []), dtype=torch.float64, device=self.device))
-                                     for y in years}
+                self.cuts[(s, t)] = self._cut_points(s, t, years, edges)
 
     def recompute_totals(self, ii, s):
         """Recomputes the totals of survey s's records ii (indices into the training records) from their parts' bands.
@@ -949,20 +992,8 @@ class ReportingForms:
         self.copies, self.copy_dollars, self.copy_cuts = COPIES, {}, {}
         for (s, p), t in [((s, p), t) for s, cp in COPIES.items() for p, t in cp.items()]:
             years = sorted(int(y) for y in np.unique(self.years[s]))
-            tab = torch.zeros(len(M.YEARS), M.N_CHOICES[t], dtype=torch.float64)
-            puf_med = [b['median'] for b in edges[f'puf/{common.PUF_YEAR}/{t}']['bands']]
-            for y in years:
-                fp, fn = growth[str(y)].get(t, (1.0, 1.0))
-                for b in edges[f'{s}/{y}/{t}']['bands'][1:]:
-                    k = b['band']
-                    m = b['median'] if b['records'] else (None if puf_med[k] is None else
-                                                          puf_med[k] * (fp if puf_med[k] > 0 else fn))
-                    tab[M.YEARS.index(y), k] = 0.0 if m is None else m
-            self.copy_dollars[(s, t)] = tab.to(self.device)
-            self.copy_cuts[(s, p)] = {M.YEARS.index(y): (
-                torch.tensor(edges[f'{s}/{y}/{p}']['negative']['cuts'], dtype=torch.float64, device=self.device),
-                torch.tensor(edges[f'{s}/{y}/{p}'].get('positive', {}).get('cuts', []), dtype=torch.float64,
-                             device=self.device)) for y in years}
+            self.copy_dollars[(s, t)] = self._median_table(s, t, years, edges, growth)
+            self.copy_cuts[(s, p)] = self._cut_points(s, p, years, edges)
             common.say(f'  reporting forms {s} {t}: its part {p} copies it after each draw; '
                        f'{", ".join(q for q in M.COMPUTED[t] if q != p)} zero by the survey\'s rows')
 
@@ -1007,7 +1038,7 @@ class ReportingForms:
             lps = []
             for h in (h1, h2):
                 vv, hh = M.gate_shares(vals, h, slots)
-                last_h = ev.last_layer(vv, hh, slots)
+                last_h = ev.last_layer(vv, hh, slots, no_pad=not bool((vv < 0).any()))
                 lps.append(ev.head_log_probs(last_h, slots, [j_target])[j_target].double())
             out.append(lps[0] - lps[1])
         return torch.cat(out)
@@ -1033,62 +1064,70 @@ class ReportingForms:
             M.sync_bf16_encoder(self.net_eval, self.model)
             self._eval_synced = True
         tf32 = torch.backends.cuda.matmul.allow_tf32
-        torch.backends.cuda.matmul.allow_tf32 = True       # 32-bit calls (CPS and output heads) use TensorFloat-32; PUF and survey_ratio encoders use bfloat16
+        torch.backends.cuda.matmul.allow_tf32 = True       # 32-bit output heads use TensorFloat-32; encoders use bfloat16
         last = epoch == common.PASSES
-        self.lnf0 = self.log_not_filing()
-        lnf0_trained = self.log_not_filing(net=self.model)
-        for s in SURVEYS:
-            keys_s = [k for k in KEYS if k[0] == s]
-            items = [k[1] for k in keys_s]
-            # 0. On the CPS, the rows not filing this pass carry their answers as reported.
-            if s == CPS:
-                nf = self.tr['values'][self.recs[s], C + self.j_filer] == 0
-                ii = self.recs[s][nf]
-                self.tr['values'][ii[:, None], self.restore_cols[s][None, :]] = self.reported_cps[nf]
-            vals = self.tr['values'][self.recs[s]]
-            rows = torch.arange(len(vals), device=self.device)
-            # The network's answers kept for this survey's later questions (see asked).
-            self.kept, self.kept_items = {}, items
-            # 1. The tax side given z0 only.
-            fz, share_z, (zkeys, z0_logw, nf_z0) = self.tax_side_mixed(s, vals, rows, [], items)
-            fz_trained, _, _ = self.tax_side_mixed(s, vals, rows, [], items, net=self.net_eval,
-                                                   cps_net=self.model, lnf0=lnf0_trained)   # for the log only
-            zcodes = self.z0_code(zkeys)
-            assert bool((zcodes[1:] > zcodes[:-1]).all()), 'the distinct z0 are not in the order of their codes'
-            # 2. The fit of each item's form, given z0 only. The log notes the tax side's share holding over the
-            #    survey's records, and the filers' share of the tax data like them.
-            for key in keys_s:
-                v = key[1]
-                act = self.active(key)
-                w = self.weight[s]
-                self.side_log.append({'pass': epoch, 'survey': s, 'item': v,
-                                      'tax side holding at the survey records\' z0 (%)':
-                                          100 * float((w * act * (1 - fz[v][:, 0])).sum() / (w * act).sum()),
-                                      'trained network\'s own tax side (%)':
-                                          100 * float((w * act * (1 - fz_trained[v][:, 0])).sum() / (w * act).sum()),
-                                      'filers\' share of the tax data like the records (%)':
-                                          100 * float((w * act * share_z).sum() / (w * act).sum())})
-                with torch.enable_grad():
-                    self.fit(key, act.nonzero().squeeze(1), fz[v][act], epoch)
-            # 3. The draws, items in turn, each given z0 and the current amounts of the others.
-            for key in keys_s:
-                self.draw_item(key, items, epoch, last, zcodes, z0_logw, nf_z0, fz[key[1]])
+        # Exclude cuDNN SDPA during variable-batch-size refit queries: cuDNN builds a slow per-(B, L) plan on every
+        # new batch size, whereas Flash/MemEfficient SDPA runs in ~1-3ms with zero per-shape overhead.
+        sdp_ctx = sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]) \
+            if self.use_bf16 else nullcontext()
+        try:
+            with sdp_ctx:
+                self.lnf0 = self.log_not_filing()
+                lnf0_trained = self.log_not_filing(net=self.net_eval)
+                for s in SURVEYS:
+                    keys_s = [k for k in KEYS if k[0] == s]
+                    items = [k[1] for k in keys_s]
+                    # 0. On the CPS, the rows not filing this pass carry their answers as reported.
+                    if s == CPS:
+                        nf = self.tr['values'][self.recs[s], C + self.j_filer] == 0
+                        ii = self.recs[s][nf]
+                        self.tr['values'][ii[:, None], self.restore_cols[s][None, :]] = self.reported_cps[nf]
+                    vals = self.tr['values'][self.recs[s]]
+                    rows = torch.arange(len(vals), device=self.device)
+                    # The network's answers kept for this survey's later questions (see asked).
+                    self.kept, self.kept_items = {}, items
+                    # 1. The tax side given z0 only.
+                    fz, share_z, (zkeys, z0_logw, nf_z0) = self.tax_side_mixed(s, vals, rows, [], items)
+                    fz_trained, _, _ = self.tax_side_mixed(s, vals, rows, [], items, net=self.net_eval,
+                                                           cps_net=self.net_eval, lnf0=lnf0_trained)   # for the log only
+                    zcodes = self.z0_code(zkeys)
+                    assert bool((zcodes[1:] > zcodes[:-1]).all()), 'the distinct z0 are not in the order of their codes'
+                    # 2. The fit of each item's form, given z0 only. The log notes the tax side's share holding over the
+                    #    survey's records, and the filers' share of the tax data like them.
+                    for key in keys_s:
+                        v = key[1]
+                        act = self.active(key)
+                        w = self.weight[s]
+                        self.side_log.append({'pass': epoch, 'survey': s, 'item': v,
+                                              'tax side holding at the survey records\' z0 (%)':
+                                                  100 * float((w * act * (1 - fz[v][:, 0])).sum() / (w * act).sum()),
+                                              'trained network\'s own tax side (%)':
+                                                  100 * float((w * act * (1 - fz_trained[v][:, 0])).sum() / (w * act).sum()),
+                                              'filers\' share of the tax data like the records (%)':
+                                                  100 * float((w * act * share_z).sum() / (w * act).sum())})
+                        with torch.enable_grad():
+                            self.fit(key, act.nonzero().squeeze(1), fz[v][act], epoch)
+                    # 3. The draws, items in turn, each given z0 and the current amounts of the others.
+                    for key in keys_s:
+                        self.draw_item(key, items, epoch, last, zcodes, z0_logw, nf_z0, fz[key[1]])
+                    self.kept, self.kept_items = None, []
+            pd.DataFrame(self.log).to_csv(os.path.join(common.MODEL, 'fill_log.csv'), index=False)
+            pd.DataFrame(self.fit_log).to_csv(os.path.join(common.MODEL, 'form_fits.csv'), index=False)
+            pd.DataFrame(self.side_log).to_csv(os.path.join(common.MODEL, 'tax_side_log.csv'), index=False)
+            common.say(f'  pass {epoch} forms: ' + ' | '.join(
+                (f"{r['survey']} {r['item']} half report at ${r['half report at ($)']:,.0f}, c1 {r['c1']:.3f}"
+                 if math.isfinite(r['c1']) else f"{r['survey']} {r['item']} a holder reports "
+                 f"{r['yes-or-no item: a holder reports, age 35-44 with $50,000 of wages (%)']:.1f}%")
+                + (f", loss shift {r['loss shift']:.2f} ({r['start kept']})" if math.isfinite(r['loss shift'])
+                   else f" ({r['start kept']})")
+                for r in self.fit_log[-len(KEYS):]) + ' || draws: ' + ' | '.join(
+                f"{r['survey']} {r['item']} {r['zero-reporters drawn holding (%)']:.2f}%" for r in self.log[-len(KEYS):]))
+        finally:
             self.kept, self.kept_items = None, []
-        pd.DataFrame(self.log).to_csv(os.path.join(common.MODEL, 'fill_log.csv'), index=False)
-        pd.DataFrame(self.fit_log).to_csv(os.path.join(common.MODEL, 'form_fits.csv'), index=False)
-        pd.DataFrame(self.side_log).to_csv(os.path.join(common.MODEL, 'tax_side_log.csv'), index=False)
-        common.say(f'  pass {epoch} forms: ' + ' | '.join(
-            (f"{r['survey']} {r['item']} half report at ${r['half report at ($)']:,.0f}, c1 {r['c1']:.3f}"
-             if math.isfinite(r['c1']) else f"{r['survey']} {r['item']} a holder reports "
-             f"{r['yes-or-no item: a holder reports, age 35-44 with $50,000 of wages (%)']:.1f}%")
-            + (f", loss shift {r['loss shift']:.2f} ({r['start kept']})" if math.isfinite(r['loss shift'])
-               else f" ({r['start kept']})")
-            for r in self.fit_log[-len(KEYS):]) + ' || draws: ' + ' | '.join(
-            f"{r['survey']} {r['item']} {r['zero-reporters drawn holding (%)']:.2f}%" for r in self.log[-len(KEYS):]))
-        if self.use_bf16:
-            self._eval_synced = False
-        torch.backends.cuda.matmul.allow_tf32 = tf32
-        self.model.train()
+            if self.use_bf16:
+                self._eval_synced = False
+            torch.backends.cuda.matmul.allow_tf32 = tf32
+            self.model.train()
 
     def draw_item(self, key, items, epoch, last, zcodes, z0_logw, nf_z0, fz):
         """Draws the item's amount for every active record whose amount is uncertain: the zero-reporters, the records

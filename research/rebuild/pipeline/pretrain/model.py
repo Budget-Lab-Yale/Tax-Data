@@ -273,22 +273,6 @@ def encode(table, device='cpu'):
             'pop_weight': torch.tensor(training_weights(table, use_q=False), dtype=torch.float32, device=device)}
 
 
-def seen_as(values, hidden, label, year=None):
-    """The records as the source `label` would see them: that source label and, if given, that year, with the slots
-    the source lacks made absent. year is either one year for every record or a tensor of indices into YEARS, one per
-    record."""
-    view, view_hidden = values.clone(), hidden.clone()
-    view[:, 0] = SOURCES.index(label)
-    if isinstance(year, torch.Tensor):
-        view[:, 1] = year
-    elif year is not None:
-        view[:, 1] = YEARS.index(year)
-    for j, v in enumerate(PREDICTED):
-        if label not in PRESENT_ON[v]:
-            view[:, len(CONTEXT) + j], view_hidden[:, j] = -1, False
-    return view, view_hidden
-
-
 # ---- Packing: a batch of one source carries only that source's slots ----
 # SOURCE_SLOTS[src] lists the positions in SLOTS that a record of src carries: the two context slots, then its
 # predicted slots in the order of PREDICTED. A packed record is values[:, SOURCE_SLOTS[src]].
@@ -387,6 +371,47 @@ def share_presence(values, hidden):
     return values, hidden
 
 
+# ---- Output heads grouped by source presence ----
+# Heads present on the exact same set of sources share one padded parameter tensor [n_group_heads, MAX_CHOICES, width]
+# (and bias [n_group_heads, MAX_CHOICES]). Unused groups receive grad=None and zero AdamW weight decay on batches from
+# other sources, preserving exact per-head optimizer dynamics while cutting stacked_heads kernel launches and AdamW
+# parameter count dramatically.
+_HEAD_GROUPS = []
+_HEAD_LOC = [None] * len(PREDICTED)
+_grp_by_key = {}
+for _j, _v in enumerate(PREDICTED):
+    _key = frozenset(PRESENT_ON[_v])
+    if _key not in _grp_by_key:
+        _grp_by_key[_key] = len(_HEAD_GROUPS)
+        _HEAD_GROUPS.append((_key, []))
+    _g = _grp_by_key[_key]
+    _HEAD_LOC[_j] = (_g, len(_HEAD_GROUPS[_g][1]), N_CHOICES[_v])
+    _HEAD_GROUPS[_g][1].append(_j)
+_HEAD_GROUPS = tuple((k, tuple(js)) for k, js in _HEAD_GROUPS)
+_HEAD_LOC = tuple(_HEAD_LOC)
+_STACK_META = {}
+
+
+def _stack_meta(pred_js, device):
+    """Cached (group_ids, permutation, pad_mask, full_groups) to assemble stacked head weights/biases for pred_js."""
+    key = (pred_js, str(device))
+    meta = _STACK_META.get(key)
+    if meta is None:
+        grp_ids = tuple(dict.fromkeys(_HEAD_LOC[j][0] for j in pred_js))
+        offset, off = {}, 0
+        for g in grp_ids:
+            offset[g] = off
+            off += len(_HEAD_GROUPS[g][1])
+        perm = torch.tensor([offset[_HEAD_LOC[j][0]] + _HEAD_LOC[j][1] for j in pred_js],
+                            dtype=torch.long, device=device)
+        ncs = torch.tensor([_HEAD_LOC[j][2] for j in pred_js], dtype=torch.long, device=device)
+        pad_mask = torch.arange(MAX_CHOICES, device=device)[None, :] >= ncs[:, None]
+        full_groups = (len(pred_js) == off) and (len(set(pred_js)) == off)
+        meta = (grp_ids, perm, pad_mask, full_groups)
+        _STACK_META[key] = meta
+    return meta
+
+
 # ---- The network ----
 
 def safe_chunk(n_slots, limit=20_000):
@@ -411,11 +436,27 @@ class SlotTransformer(nn.Module):
         layer = nn.TransformerEncoderLayer(width, heads, ffn, dropout, batch_first=True, norm_first=True)
         self.encoder = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
         self.final_norm = nn.LayerNorm(width)
-        self.heads = nn.ModuleList(nn.Linear(width, N_CHOICES[v]) for v in PREDICTED)
+        self.head_w = nn.ParameterList(
+            nn.Parameter(torch.zeros(len(js), MAX_CHOICES, width)) for _, js in _HEAD_GROUPS)
+        self.head_b = nn.ParameterList(
+            nn.Parameter(torch.zeros(len(js), MAX_CHOICES)) for _, js in _HEAD_GROUPS)
+        # Initialize each head j in PREDICTED order identically to nn.Linear(width, N_CHOICES[v]) so padded entries
+        # stay 0 and initial weights / RNG progression match the per-head nn.ModuleList layout bit-for-bit.
+        bound = 1.0 / math.sqrt(width)
+        with torch.no_grad():
+            for j in range(len(PREDICTED)):
+                g, loc, nc = _HEAD_LOC[j]
+                self.head_w[g][loc, :nc].uniform_(-bound, bound)
+                self.head_b[g][loc, :nc].uniform_(-bound, bound)
+
+    def head_logits(self, h, j):
+        """Unnormalized logits for predicted slot j from last-layer vectors h [..., width]."""
+        g, loc, nc = _HEAD_LOC[j]
+        return nn.functional.linear(h, self.head_w[g][loc, :nc], self.head_b[g][loc, :nc])
 
     def _eval_encoder(self, x, mask):
-        """Evaluation-mode forward through self.encoder for bfloat16 inputs with absent slots, using scaled dot-product
-        attention directly so masked bfloat16 calls stay fast."""
+        """Evaluation-mode forward through self.encoder for bfloat16 inputs, using scaled dot-product attention
+        directly so both masked and unmasked bfloat16 calls stay fast."""
         B, L, D = x.shape
         H = self.settings['heads']
         dh = D // H
@@ -429,6 +470,7 @@ class SlotTransformer(nn.Module):
             v = v.view(B, L, H, dh).transpose(1, 2)
             a = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_m)
             x = x + ly.self_attn.out_proj(a.transpose(1, 2).contiguous().view(B, L, D))
+            del h, qkv, q, k, v, a
             x = x + ly.linear2(nn.functional.relu(ly.linear1(ly.norm2(x))))
         return x
 
@@ -437,6 +479,8 @@ class SlotTransformer(nn.Module):
         guarantees no slot in values is absent (< 0), so no attention mask is built."""
         x = self.token_embedding(token_ids(values, hidden, slots)) + self.slot_embedding[slot_tensor(slots, values.device)]
         if no_pad:
+            if not self.training and x.dtype == torch.bfloat16:
+                return self.final_norm(self._eval_encoder(x, None))
             return self.final_norm(self.encoder(x, src_key_padding_mask=None))
         mask = values < 0
         if not self.training and x.dtype == torch.bfloat16:
@@ -448,15 +492,15 @@ class SlotTransformer(nn.Module):
         32-bit arithmetic."""
         pos = {j: len(CONTEXT) + k for k, j in enumerate(predicted_of(slots))}
         hf = h.float()
-        return {j: self.heads[j](hf[:, pos[j]]).log_softmax(-1) for j in target_js}
+        return {j: self.head_logits(hf[:, pos[j]], j).log_softmax(-1) for j in target_js}
 
-    def forward(self, values, hidden, slots):
+    def forward(self, values, hidden, slots, no_pad=False):
         """The log-probabilities of every value of every predicted slot: [records, predicted positions of slots,
         MAX_CHOICES]. The batch's output layers run as one multiplication. Each is padded to MAX_CHOICES values, and a
         padded value gets a bias of minus infinity and therefore a probability of zero. The output layers of slots the
         batch's source lacks are not used, and the optimizer (AdamW) leaves them unchanged."""
-        h = self.last_layer(values, hidden, slots)
-        W, b = self.stacked_heads([self.heads[j] for j in predicted_of(slots)])
+        h = self.last_layer(values, hidden, slots, no_pad=no_pad)
+        W, b = self.stacked_heads(predicted_of(slots))
         logits = torch.einsum('bjw,jcw->bjc', h[:, len(CONTEXT):], W) + b
         return logits.float().log_softmax(-1)
 
@@ -470,38 +514,40 @@ class SlotTransformer(nn.Module):
             counts = torch.bincount(j, minlength=len(PREDICTED)).tolist()
             groups = [(jj, sel) for jj, sel in enumerate(torch.split(order, counts)) if counts[jj]]
         for jj, sel in groups:
-            head = self.heads[jj]
-            out[sel, :head.out_features] = head(h[sel])
+            nc = _HEAD_LOC[jj][2]
+            out[sel, :nc] = self.head_logits(h[sel], jj)
         return out.log_softmax(-1).exp()
 
-    @staticmethod
-    def stacked_heads(heads):
-        """The weights and biases of the given output layers, padded to MAX_CHOICES values and stacked."""
-        pad = lambda hd: MAX_CHOICES - hd.out_features
-        W = torch.stack([nn.functional.pad(hd.weight, (0, 0, 0, pad(hd))) for hd in heads])
-        b = torch.stack([nn.functional.pad(hd.bias, (0, pad(hd)), value=-math.inf) for hd in heads])
+    def stacked_heads(self, pred_js):
+        """The weights and biases of the given predicted slot indices, padded to MAX_CHOICES values and stacked."""
+        pred_js = tuple(pred_js)
+        grp_ids, perm, pad_mask, full_groups = _stack_meta(pred_js, self.head_w[0].device)
+        if torch.is_grad_enabled():
+            assert full_groups, 'partial head group in grad mode would apply AdamW weight decay to unused heads'
+        W = torch.cat([self.head_w[g] for g in grp_ids], 0)[perm]
+        b = torch.cat([self.head_b[g] for g in grp_ids], 0)[perm].masked_fill(pad_mask, -math.inf)
         return W, b
 
 
-def log_probs_as(model, values, hidden, src, target_js=None, drop_slots=(), no_pad=False):
+def log_probs_as(model, values, hidden, src, target_js, drop_slots=(), no_pad=False):
     """Runs the network on full-width records seen as source src (values [records, SLOTS] and hidden [records,
-    PREDICTED], already in that source's view). When target_js is given, runs only those output heads (in float32)
-    after last_layer; drop_slots lists SLOTS indices guaranteed absent (-1) on every row so they can be omitted
-    without changing attention."""
+    PREDICTED], already in that source's view), running only the requested output heads target_js in float32 after
+    last_layer. drop_slots lists SLOTS indices guaranteed absent (-1) on every row so they can be omitted without
+    changing attention."""
     slots = SOURCE_SLOTS[src]
     if drop_slots:
         drop = set(drop_slots)
         slots = tuple(s for s in slots if s not in drop)
-        if target_js is not None:
-            assert all((len(CONTEXT) + j) not in drop for j in target_js), 'requested slot dropped'
+        assert all((len(CONTEXT) + j) not in drop for j in target_js), 'requested slot dropped'
     pv, ph = pack(values, hidden, slots)
-    if target_js is not None:
-        h = model.last_layer(pv, ph, slots, no_pad=no_pad)
-        out = model.head_log_probs(h, slots, target_js)
-        return lambda j: out[j]
-    out = model(pv, ph, slots)
-    index = {j: k for k, j in enumerate(predicted_of(slots))}
-    return lambda j: out[:, index[j]]
+    h = model.last_layer(pv, ph, slots, no_pad=no_pad)
+    out = model.head_log_probs(h, slots, target_js)
+    return lambda j: out[j]
+
+
+def is_head_param(name):
+    """Whether a SlotTransformer parameter name belongs to the output heads (kept in 32-bit during bf16 eval)."""
+    return name.startswith(('head_w.', 'head_b.', 'heads.'))
 
 
 @torch.no_grad()
@@ -509,7 +555,7 @@ def sync_bf16_encoder(dst, src):
     """Copies src's weights into dst with the embeddings and encoder in bfloat16 and the output layers in 32-bit."""
     for name, p_src in src.named_parameters():
         p_dst = dst.get_parameter(name)
-        p_dst.data.copy_(p_src.data.to(torch.float32 if name.startswith('heads.') else torch.bfloat16))
+        p_dst.data.copy_(p_src.data.to(torch.float32 if is_head_param(name) else torch.bfloat16))
 
 
 def new_model(device):
@@ -519,9 +565,38 @@ def new_model(device):
     return SlotTransformer(**network).to(device)
 
 
+def _pack_state(state):
+    """Converts canonical checkpoint keys heads.<j>.{weight,bias} into grouped head_w.<g>/head_b.<g>."""
+    if 'head_w.0' in state:
+        return state
+    out = {k: v for k, v in state.items() if not k.startswith('heads.')}
+    w0 = state['heads.0.weight']
+    width, dtype, device = w0.shape[1], w0.dtype, w0.device
+    for g, (_, js) in enumerate(_HEAD_GROUPS):
+        w = torch.zeros(len(js), MAX_CHOICES, width, dtype=dtype, device=device)
+        b = torch.zeros(len(js), MAX_CHOICES, dtype=dtype, device=device)
+        for loc, j in enumerate(js):
+            nc = _HEAD_LOC[j][2]
+            w[loc, :nc] = state[f'heads.{j}.weight']
+            b[loc, :nc] = state[f'heads.{j}.bias']
+        out[f'head_w.{g}'] = w
+        out[f'head_b.{g}'] = b
+    return out
+
+
+def _unpack_state(state):
+    """Converts grouped head_w.<g>/head_b.<g> into canonical checkpoint keys heads.<j>.{weight,bias}."""
+    out = {k: v for k, v in state.items() if not k.startswith(('head_w.', 'head_b.'))}
+    for j in range(len(PREDICTED)):
+        g, loc, nc = _HEAD_LOC[j]
+        out[f'heads.{j}.weight'] = state[f'head_w.{g}'][loc, :nc].clone()
+        out[f'heads.{j}.bias'] = state[f'head_b.{g}'][loc, :nc].clone()
+    return out
+
+
 def save_model(model, path):
-    """Saves the network with its settings, band layout and slot list."""
-    torch.save({'state': model.state_dict(), 'settings': model.settings, 'band_layout': BAND_LAYOUT,
+    """Saves the network with its settings, band layout and slot list (using canonical per-head keys)."""
+    torch.save({'state': _unpack_state(model.state_dict()), 'settings': model.settings, 'band_layout': BAND_LAYOUT,
                 'slots': SLOTS}, path)
 
 
@@ -532,7 +607,7 @@ def load_model(device, path):
     assert saved['band_layout'] == BAND_LAYOUT, 'the band edges changed since training'
     assert list(saved['band_layout']) == list(BAND_LAYOUT), 'the amounts\' order changed since training'
     model = SlotTransformer(**saved['settings']).to(device)
-    model.load_state_dict(saved['state'])
+    model.load_state_dict(_pack_state(saved['state']))
     return model.eval()
 
 
@@ -559,10 +634,10 @@ def slot_nll(log_probs, values):
     return -log_probs.gather(2, target[..., None]).squeeze(2)
 
 
-def masked_loss(model, values, weight, hidden, slots, denominator):
+def masked_loss(model, values, weight, hidden, slots, denominator, no_pad=False):
     """The loss: the weighted sum over the hidden slots of minus the log-probability of the true value (the
     cross-entropy, in nats), divided by denominator."""
-    nll = slot_nll(model(values, hidden, slots), values)
+    nll = slot_nll(model(values, hidden, slots, no_pad=no_pad), values)
     w = weight[:, None] * hidden
     return (nll * w).sum() / denominator
 

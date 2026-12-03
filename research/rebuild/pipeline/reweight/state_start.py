@@ -116,10 +116,9 @@ def read_state(model, values, hidden, slots, chunk):
     st = M.slot_tensor(slots, values.device)
     keep = st[C:] - C
     out = []
-    head = model.heads[J_STATE]
     for i in range(0, len(values), chunk):
         h = model.last_layer(values[i:i + chunk][:, st], hidden[i:i + chunk][:, keep], slots)[:, pos]
-        out.append(head(h)[:, 1:].float().softmax(-1).cpu())   # the choice "no state" left out, the rest rescaled to sum to 1
+        out.append(model.head_logits(h, J_STATE)[:, 1:].float().softmax(-1).cpu())   # the choice "no state" left out, the rest rescaled to sum to 1
     return torch.cat(out).numpy().astype(np.float64)
 
 
