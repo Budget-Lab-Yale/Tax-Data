@@ -29,8 +29,6 @@ N_CODES = 4
 # The primary filer's share of the couple's earnings in each code. The ranges include their ends, so a share of
 # exactly 25% or 75% fits two codes.
 RANGES = {1: (0.75, 1.0), 2: (0.25, 0.75), 3: (0.0, 0.25)}
-LOW = np.array([np.nan, 0.75, 0.25, 0.0])
-HIGH = np.array([np.nan, 1.0, 0.75, 0.25])
 PUF_FIELDS = ['RECID', 'S006', 'MARS', 'E00100', 'E00200', 'E30400', 'E30500', 'E02400', 'E01500', 'XOCAH', 'XOCAWH',
               'XOPAR', 'XOODEP']
 
@@ -95,28 +93,6 @@ def code_of(primary, total):
     primary, total = np.asarray(primary, float), np.asarray(total, float)
     share = np.where(total > 0, primary / np.where(total > 0, total, 1.0), np.nan)
     return np.where(total > 0, np.where(share >= 0.75, 1, np.where(share > 0.25, 2, 3)), 0).astype(np.int64)
-
-
-def wage_share_bounds(wages, e1, e2, code):
-    """The range of the spouse's share of the couple's wages that is consistent with the earnings split code.
-
-    e1 and e2 are each spouse's Schedule SE earnings. With a wage share s for the spouse, the primary filer's share
-    of earnings is (wages x (1 - s) + e1) / (wages + e1 + e2). The function returns (low, high, unreachable). low
-    and high are NaN where there is no bound: where the code is 0 or the couple has no wages. Where no wage share
-    puts the primary filer's share in the code's range, low and high are the share that comes nearest (0 or 1), and
-    unreachable is True."""
-    w = np.maximum(np.asarray(wages, float), 0.0)
-    e1, e2, code = np.asarray(e1, float), np.asarray(e2, float), np.asarray(code)
-    T = w + e1 + e2
-    on = (code >= 1) & (code <= 3) & (w > 0)
-    c = np.where(on, code, 1)
-    a, b = LOW[c], HIGH[c]
-    ww = np.where(on, w, 1.0)
-    raw_lo = 1 - (b * T - e1) / ww
-    raw_hi = 1 - (a * T - e1) / ww
-    lo, hi = np.clip(raw_lo, 0, 1), np.clip(raw_hi, 0, 1)
-    unreachable = on & ((raw_hi < 0) | (raw_lo > 1))
-    return np.where(on, lo, np.nan), np.where(on, hi, np.nan), unreachable
 
 
 # ---- The PUF's codes, and probabilities where a return has no code ----

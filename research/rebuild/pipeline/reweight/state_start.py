@@ -28,7 +28,7 @@ J_STATE = P.index('state')
 N_STATES = M.N_CHOICES['state'] - 1
 CPS_SLOTS_PACKED = M.SOURCE_SLOTS['cps']
 # A slot is one of the network's inputs and outputs: one variable, stored as a dollar band or a category.
-CPS_ITEMS = [v for v in P if 'cps' in M.PRESENT_ON[v] and v not in M.REPORTED and v != 'state']   # the CPS slots shown
+CPS_ITEMS = [v for v in P if 'cps' in M.PRESENT_ON[v] and v != 'state']   # the CPS slots shown
 AGE_COLUMNS = {'age1': 80, 'age2': 80, 'dep_age1': 85, 'dep_age2': 85, 'dep_age3': 85}   # each age's top code, in years
 PERSON = [v for v in M.EXACT_AGES + M.CPS_SLOTS if v != 'state']   # the exact ages and the CPS's person items
 # Two slots are hidden on filers. Holding them is far more common among the file's filers than among CPS units, so on
@@ -124,18 +124,12 @@ def read_state(model, values, hidden, slots, chunk):
 
 def cps_view(values0, dep, ex, zero):
     """What the networks see of each record, as on a CPS row at generation. Shown: the slots the CPS has and the
-    record's PUF-only slots. Hidden: the state; the CPS's reported values (as at generation); the slots that are zero
-    on every CPS row; other income and rental loss on filers; and the age range and person items of dependent filers.
-    Returns the values, which slots are hidden, and the slots the networks read."""
+    record's PUF-only slots. Hidden: the state; the slots that are zero on every CPS row; other income and rental loss
+    on filers; and the age range and person items of dependent filers. Returns the values, which slots are hidden, and
+    the slots the networks read."""
     values0[:, C + J_STATE] = 0                             # present and hidden
-    for r in M.REPORTED:
-        if 'cps' in M.PRESENT_ON[r]:
-            values0[:, C + P.index(r)] = 0                  # present and hidden, as at generation
     hidden0 = torch.zeros(len(values0), len(P), dtype=torch.bool)
     hidden0[:, J_STATE] = True
-    for r in M.REPORTED:
-        if 'cps' in M.PRESENT_ON[r]:
-            hidden0[:, P.index(r)] = True
     for v in zero:
         hidden0[:, P.index(v)] = True
         values0[:, C + P.index(v)] = 0

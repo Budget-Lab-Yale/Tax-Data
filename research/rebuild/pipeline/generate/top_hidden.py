@@ -221,7 +221,7 @@ def draw_candidates(models, factors):
     for k, mod in enumerate(models):
         n_k = np.array([G.equal_shares(int(a), len(models))[k] for a in alloc])
         part, _, _ = G.label_part(mod['network'], mod, k, len(models), factors[mod['run']], group_records=n_k,
-                                  seed=int(S['candidate_seed']) + mod['seed_shift'], puf_only=True)
+                                  seed=int(S['candidate_seed']) + mod['seed_shift'], puf_only=True, check_labels=False)
         part['weight'] = part['weight'] / len(models)
         part['stratifier'] = 'label'
         part['model'] = mod['seed']
@@ -376,6 +376,23 @@ def _one_group(P, N, T):
     return (T - b * N) / P, b
 
 
+def _solve_one(P, N, T, g):
+    """Single-group positive and negative scale factors a, b with a P + b N = T."""
+    P = 0.0 if P < 1.0 else float(P)
+    N = 0.0 if N > -1.0 else float(N)
+    if T == 0:
+        return 0.0, 0.0, []
+    if P > 0 and N < 0:
+        a, b = _one_group(P, N, T)
+        return a, b, []
+    if P > 0 and T > 0:
+        return T / P, 0.0, []
+    if N < 0 and T < 0:
+        return 0.0, T / N, []
+    return 0.0, 0.0, [f'group {g}: net {T:,.0f} needs a sign its records lack (positive {P:,.0f}, '
+                      f'negative {N:,.0f}); set to zero']
+
+
 def solve_field(P, N, T, B=None):
     """Scale factors for one part across the four groups: a[g] on positive amounts and b[g] on negative amounts, so
     that a P + b N = T in every group and, if B (the booklet's positive dollars over all groups) is given, so that the
@@ -388,18 +405,10 @@ def solve_field(P, N, T, B=None):
     a, b = np.zeros(N_G), np.zeros(N_G)
     notes, free = [], []
     for g in range(N_G):
-        if T[g] == 0:
-            continue                                          # the group's net is zero: both factors stay zero
-        if P[g] > 0 and N[g] < 0:
-            a[g], b[g] = _one_group(P[g], N[g], T[g])
+        a[g], b[g], nt = _solve_one(P[g], N[g], T[g], g)
+        notes += nt
+        if T[g] != 0 and P[g] > 0 and N[g] < 0:
             free.append(g)
-        elif P[g] > 0 and T[g] > 0:
-            a[g] = T[g] / P[g]
-        elif N[g] < 0 and T[g] < 0:
-            b[g] = T[g] / N[g]
-        else:
-            notes.append(f'group {g}: net {T[g]:,.0f} needs a sign its records lack (positive {P[g]:,.0f}, '
-                         f'negative {N[g]:,.0f}); set to zero')
     if B is None:
         return a, b, notes
     fixed = sum(a[g] * P[g] for g in range(N_G) if g not in free)
@@ -450,32 +459,29 @@ def scale_bounded(x, w, grp, T, lo, hi, rounds=400):
     notes = []
     for g in range(N_G):
         m = grp == g
-        fixed = np.zeros(len(x), bool)
-        val = np.zeros(len(x))
+        xg, wg, log_, hig = x[m], w[m], lo[m], hi[m]
+        fixed = np.zeros(len(xg), bool)
+        val = np.zeros(len(xg))
         for _ in range(rounds):
-            free = m & ~fixed
-            Tf = T[g] - (w[m & fixed] * val[m & fixed]).sum()
-            xf = np.where(free, x, 0.0)
-            P = (w * np.where(xf > 0, xf, 0)).sum()
-            N = (w * np.where(xf < 0, xf, 0)).sum()
-            Tg = np.zeros(N_G)
-            Tg[g] = Tf
-            Pg, Ng = np.zeros(N_G), np.zeros(N_G)
-            Pg[g], Ng[g] = P, N
-            a, b, nt = solve_field(Pg, Ng, Tg)
-            yg = np.where(free, apply_factors(x, np.full(len(x), g), a, b), val)
-            below, above = free & (yg < lo - 1e-6), free & (yg > hi + 1e-6)
+            free = ~fixed
+            Tf = T[g] - (wg[fixed] * val[fixed]).sum()
+            P = (wg[free] * np.maximum(xg[free], 0.0)).sum()
+            N = (wg[free] * np.minimum(xg[free], 0.0)).sum()
+            ag, bg, nt = _solve_one(P, N, Tf, g)
+            scaled = np.where(xg > 0, xg * ag, np.where(xg < 0, xg * bg, 0.0))
+            yg = np.where(free, scaled, val)
+            below, above = free & (yg < log_ - 1e-6), free & (yg > hig + 1e-6)
             if not (below | above).any():
-                y[m] = yg[m]
+                y[m] = yg
                 notes += nt
                 break
-            val[below], val[above] = lo[below], hi[above]
+            val[below], val[above] = log_[below], hig[above]
             fixed |= below | above
         else:
-            y[m] = yg[m]
+            y[m] = yg
             notes.append(f'group {g}: the bound did not settle in {rounds} rounds')
-        if fixed[m].any():
-            notes.append(f'group {g}: {int(fixed[m].sum())} records held at their bound')
+        if fixed.any():
+            notes.append(f'group {g}: {int(fixed.sum())} records held at their bound')
     return y, notes
 
 
@@ -543,26 +549,31 @@ def scale_all(base, w, grp, nets, book, hold=False):
     # record's E02500 less the group's worksheet total. The worksheet reads AGI, which includes the residual. The
     # scaling and the worksheet are therefore repeated until the group totals settle within a dollar.
     raw_ss = nets['ss_taxable'].to_numpy(float)
-    out[v] = base[v].to_numpy(float)
-    ss = puf_totals(out)['ss_taxable'].to_numpy(float)
+    base_v = base[v].to_numpy(float)
+    t0 = puf_totals(out.assign(other_agi_remainder=0.0), ss_taxable=np.zeros(len(out)))
+    without = t0['agi'].to_numpy(float)
+    gs = out['gross_ss'].to_numpy(float)
+    add = out['exempt_int'].to_numpy(float) + out['sl_int_ded'].to_numpy(float)
+    fs_arr = out['filing_status'].to_numpy()
+    out[v] = base_v
+    ss = common.taxable_social_security(gs, without + base_v + add, fs_arr)
     if hold:
         # The bounds on the residual depend only on the other items and filing status, which the loop never changes.
-        without = D.agi(puf_totals(out.assign(other_agi_remainder=0.0), ss_taxable=np.zeros(len(out))))
         lo = agi_without_ss_at(np.array([AGI_RANGE[g][0] for g in grp]), out) - without
         hi = agi_without_ss_at(np.array([AGI_RANGE[g][1] for g in grp]), out) - without
     for k in range(SS_ROUNDS):
         T = nets[v].to_numpy(float) + short + (raw_ss - by_group(ss))
         if hold:
-            y, notes = scale_bounded(base[v].to_numpy(float), w, grp, T, lo, hi)
+            y, notes = scale_bounded(base_v, w, grp, T, lo, hi)
             out[v] = y
             row = {'part': v, 'notes': ['held so each record\'s AGI stays in its group', note] + notes}
         else:
-            x = base[v].to_numpy(float)
-            a, b, notes = solve_field(*signed(x), T)
-            out[v] = apply_factors(x, grp, a, b)
+            a, b, notes = solve_field(*signed(base_v), T)
+            y = apply_factors(base_v, grp, a, b)
+            out[v] = y
             row = {'part': v, **{f'positive factor, {GROUPS[g]}': a[g] for g in range(N_G)},
                    **{f'negative factor, {GROUPS[g]}': b[g] for g in range(N_G)}, 'notes': [note] + notes}
-        new = puf_totals(out)['ss_taxable'].to_numpy(float)
+        new = common.taxable_social_security(gs, without + y + add, fs_arr)
         moved = np.abs(by_group(new) - by_group(ss)).max()
         ss = new
         if moved < 1.0:
@@ -657,7 +668,7 @@ def reband(frame2015):
     from pretrain import model as M
     out = {}
     for v in M.PREDICTED:
-        if v in M.CATEGORICAL or 'puf' not in M.PRESENT_ON[v] or v in M.REPORTED or v in M.PUF_SHARES:
+        if v in M.CATEGORICAL or 'puf' not in M.PRESENT_ON[v] or v in M.PUF_SHARES:
             continue   # a share, like the categories, keeps the donor's own value
         col = 'other_agi_remainder' if v == 'other_agi' else v
         assert col in frame2015, f'{v}: no 2015 dollars to band'
@@ -704,7 +715,7 @@ def complete_surveys(donors, models, by_seed):
     yr_all = out['year'].map(M.YEARS.index).to_numpy()
     scf_all = out['scf_year'].map(M.YEARS.index).to_numpy()
     svy_yr_all = {src: out[f'{src}_year'].map(M.YEARS.index).to_numpy() for src in G.SURVEY_YEARS}
-    with torch.no_grad():
+    with torch.no_grad(), G.eval_context(device):
         for mod in models:
             m = np.flatnonzero(todo & (model_of == mod['seed']))
             if not len(m):
@@ -939,13 +950,16 @@ def target_year_rows(h15, donors, models, by_seed, out):
     grown, growth = START.grow_dollars(puf15, PY, Y)
     # The capital gain pieces are before the loss limit and are grown like any amount; recombine applies the limit.
     grown, _ = START.recombine(grown, Y)
-    for c in grown:
-        rows[c] = grown[c].to_numpy()
+    orig_cols = list(rows.columns)
+    gcols = {c: grown[c].to_numpy() for c in grown}
+    final_cols = orig_cols + [c for c in gcols if c not in orig_cols]
+    keep = [c for c in orig_cols if c not in gcols]
+    rows = pd.concat([rows[keep], pd.DataFrame(gcols, index=rows.index)], axis=1)[final_cols]
     rows, _ = START.recombine(rows, Y)
-    rows['synthetic_top'] = 1
-    rows['hidden_group'] = h15['hidden_group'].to_numpy()
-    rows['weight_2015'] = h15['weight'].to_numpy()
-    rows['donor_record_id'] = h15['donor_record_id'].to_numpy()
+    rows = pd.concat([rows, pd.DataFrame({
+        'synthetic_top': 1, 'hidden_group': h15['hidden_group'].to_numpy(),
+        'weight_2015': h15['weight'].to_numpy(), 'donor_record_id': h15['donor_record_id'].to_numpy()},
+        index=rows.index)], axis=1)
     rows['weight'] = rows['weight_2015']                          # rebuild_hidden_returns puts it in the file's units
     rows.to_parquet(f'{out}/hidden_{Y}.parquet', index=False)
     growth.to_csv(f'{out}/growth_{Y}.csv', index=False)

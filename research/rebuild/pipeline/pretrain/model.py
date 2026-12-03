@@ -67,9 +67,7 @@ SCF_SLOTS = list(META['scf_amounts']) + [c for c, o in CATEGORIES.items() if o =
 NET_WORTH_PARTS = dict(META['net_worth_parts'])
 RATIOS = {k: tuple(v) for k, v in META['ratios'].items()}   # slot: (the dollar item it makes, the item's base)
 # The survey items with a reporting form (fillin.py) have one slot, the amount on the tax data's definition, drawn
-# during training. What the survey reported is not a slot: it enters only through the reporting form. REPORTED is empty
-# and kept for the code that lists reported slots (generation).
-REPORTED = {}
+# during training. What the survey reported is not a slot: it enters only through the reporting form.
 CEX_SLOTS = list(META['cex_amounts'])     # the consumption categories, on the CEX only
 # The CPS's person items and childcare. The spouse's share of wages is on the SIPP too.
 CPS_SLOTS = list(META['cps_amounts']) + list(CPS_CATEGORIES)
@@ -504,18 +502,17 @@ class SlotTransformer(nn.Module):
         logits = torch.einsum('bjw,jcw->bjc', h[:, len(CONTEXT):], W) + b
         return logits.float().log_softmax(-1)
 
-    def slot_probs(self, h, j, groups=None):
+    def slot_probs(self, h, j):
         """For each record i, the probabilities of the values of predicted slot j[i], from its last-layer vector h[i].
-        Only the output layers needed are run. groups, a list of (slot, its rows), is given when the caller already
-        knows which rows have which slot."""
-        out = h.new_full((len(j), MAX_CHOICES), -math.inf)
-        if groups is None:
-            order = j.argsort(stable=True)
-            counts = torch.bincount(j, minlength=len(PREDICTED)).tolist()
-            groups = [(jj, sel) for jj, sel in enumerate(torch.split(order, counts)) if counts[jj]]
-        for jj, sel in groups:
-            nc = _HEAD_LOC[jj][2]
-            out[sel, :nc] = self.head_logits(h[sel], jj)
+        Only the output layers needed are run, in 32-bit arithmetic."""
+        hf = h.float()
+        out = hf.new_full((len(j), MAX_CHOICES), -math.inf)
+        order = j.argsort(stable=True)
+        counts = torch.bincount(j, minlength=len(PREDICTED)).tolist()
+        for jj, sel in enumerate(torch.split(order, counts)):
+            if counts[jj]:
+                nc = _HEAD_LOC[jj][2]
+                out[sel, :nc] = self.head_logits(hf[sel], jj)
         return out.log_softmax(-1).exp()
 
     def stacked_heads(self, pred_js):
@@ -548,6 +545,15 @@ def log_probs_as(model, values, hidden, src, target_js, drop_slots=(), no_pad=Fa
 def is_head_param(name):
     """Whether a SlotTransformer parameter name belongs to the output heads (kept in 32-bit during bf16 eval)."""
     return name.startswith(('head_w.', 'head_b.', 'heads.'))
+
+
+@torch.no_grad()
+def to_bf16_encoder(model):
+    """Converts a model's embeddings and encoder to 16-bit (bfloat16) in place, keeping the output layers in 32-bit."""
+    for name, p in model.named_parameters():
+        if not is_head_param(name):
+            p.data = p.data.to(torch.bfloat16)
+    return model
 
 
 @torch.no_grad()
