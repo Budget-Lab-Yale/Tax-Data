@@ -15,10 +15,12 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 
 from shared import common
 from prep import soi as TG
 from reweight import solver as SV
+from reweight import sparse_table as ST
 from scale import projection_demographics as PD
 
 RESOURCES = common.RESOURCES
@@ -44,28 +46,36 @@ def _path(p):
 # ---- People by marital status and single year of age ----
 
 def person_matrix(df):
-    """The number of people of each marital status and age in each record, as an array of records by
-    2 x (TOP_AGE + 1) cells. The column of a cell is married x (TOP_AGE + 1) + age. The primary filer, a joint
+    """The number of people of each marital status and age in each record, as a column-layout sparse matrix of records
+    by 2 x (TOP_AGE + 1) cells. The column of a cell is married x (TOP_AGE + 1) + age. The primary filer, a joint
     return's spouse and every dependent each count once. A dependent filer's own record counts only its dependents."""
     n = len(df)
-    M = np.zeros((n, 2 * (TOP_AGE + 1)), np.float32)
     own = df['age_range'].to_numpy() < common.ADULT_RANGES
     mar = df['married'].to_numpy() == 1
-    rows = np.arange(n)
+    row_parts, col_parts = [], []
     for col, use in [('age1', own), ('age2', own & mar)]:
         a = df[col].to_numpy(float)
         assert np.isfinite(a).all(), f'{col}: missing ages'
-        ok = use & (a >= 0)
-        aa = np.minimum(a, TOP_AGE).astype(int)
-        m_ = mar & (a >= MARRIED_FROM)
-        np.add.at(M, (rows[ok], (m_[ok] * (TOP_AGE + 1) + aa[ok])), 1.0)
+        ok = np.flatnonzero(use & (a >= 0))
+        if len(ok):
+            aa = np.minimum(a[ok], TOP_AGE).astype(np.int32)
+            m_ = mar[ok] & (a[ok] >= MARRIED_FROM)
+            row_parts.append(ok.astype(np.int32))
+            col_parts.append(m_.astype(np.int32) * (TOP_AGE + 1) + aa)
     for col in ['dep_age1', 'dep_age2', 'dep_age3']:
         a = df[col].to_numpy(float)
         assert np.isfinite(a).all(), f'{col}: missing ages'
-        ok = a >= 0
-        np.add.at(M, (rows[ok], np.minimum(a[ok], TOP_AGE).astype(int)), 1.0)
+        ok = np.flatnonzero(a >= 0)
+        if len(ok):
+            row_parts.append(ok.astype(np.int32))
+            col_parts.append(np.minimum(a[ok], TOP_AGE).astype(np.int32))
     own_missing = own & (df['age1'].to_numpy(float) < 0)
     assert not own_missing.any(), f'{int(own_missing.sum())} units other than dependent filers with no primary age'
+    rows = np.concatenate(row_parts) if row_parts else np.zeros(0, np.int32)
+    cols = np.concatenate(col_parts) if col_parts else np.zeros(0, np.int32)
+    M = sp.coo_matrix((np.ones(len(rows), dtype=np.float64), (rows, cols)),
+                      shape=(n, 2 * (TOP_AGE + 1))).tocsc()
+    M.sum_duplicates()
     return M
 
 
@@ -138,7 +148,10 @@ def step1(df, w, year, s):
     # 1. The people targets: each cell's count on the year-s file times CBO's growth of the same people.
     keep = (df['billionaire'].to_numpy() != 1) if 'billionaire' in df else np.ones(len(df), bool)
     M = person_matrix(df)
-    lev = w[keep] @ M[keep]
+    keep_idx = np.flatnonzero(keep)
+    M_keep = M[keep_idx].tocsc()
+    del M
+    lev = np.asarray(M_keep.T @ w[keep], float).ravel()
     cells = []
     for k in np.flatnonzero(lev).tolist():
         m, a = divmod(k, TOP_AGE + 1)
@@ -159,9 +172,16 @@ def step1(df, w, year, s):
                 dep_cells.append({'cell': f'dependent filers {common.AGE_LABELS[r]}, {"married" if m else "not married"}',
                                   'column': -1, 'mask': c, 'base': w[c].sum(), 'growth': scaled[c].sum() / w[c].sum(),
                                   'target': scaled[c].sum()})
-    # 3. Solve for the weights that meet every count exactly, and check them.
-    F = np.column_stack([M[keep][:, [c['column'] for c in cells]].astype(float)] +
-                        [c['mask'][keep].astype(float) for c in dep_cells])
+    # 3. Solve for the weights that meet every count exactly, and check them. Build F as CSC sparse (~12 MB vs 564 MB).
+    F_people = M_keep[:, [c['column'] for c in cells]].tocsc()
+    if dep_cells:
+        dep_cols = ST.Columns(len(keep_idx), len(dep_cells))
+        for j, c in enumerate(dep_cells):
+            dep_cols.put(j, c['mask'][keep].astype(float))
+        F = sp.hstack([F_people, dep_cols.table()], format='csc')
+    else:
+        F = F_people
+    del M_keep, F_people
     T = np.array([c['target'] for c in cells] + [c['target'] for c in dep_cells])
     m_ = len(T)
     w_k, info = SV.solve(w[keep], F, T, np.zeros(m_), np.ones(m_, bool), [None] * m_,
@@ -422,7 +442,7 @@ def record_value(df, v):
     if kind == 'persons':
         if _PERSONS.get('frame') != (id(df), len(df)):
             _PERSONS.update(frame=(id(df), len(df)), matrix=person_matrix(df))
-        return _PERSONS['matrix'][:, int(key)].astype(float)
+        return _PERSONS['matrix'][:, [int(key)]].toarray().ravel()
     if kind == 'returns':
         return ((df['filer'].to_numpy() == 1) & (return_group(df) == int(key))).astype(float)
     if kind == 'filing_season':

@@ -27,6 +27,8 @@ The table of conditions F comes in one of two forms. The year's full table is a 
 entries that are not zero (sparse_table.py). A small table, such as the prescaling's, is an ordinary numpy array. The
 solver computes the same quantities from either form.
 """
+import contextlib
+
 import numpy as np
 import pandas as pd
 import scipy.linalg as sl
@@ -146,7 +148,7 @@ def _soft_value(z, e, p, c, U):
 
 # ---- Newton's method on the dual ----
 
-def _newton(X, t, p, s2, lam, max_steps, tol, soft=None):
+def _newton(X, t, p, s2, lam, max_steps, tol, soft=None, square=None):
     """Minimizes the dual, sum(p exp(X lam)) - lam . t + sum(s2 lam^2) / 2, over the multipliers lam, starting from
     the lam given.
 
@@ -161,6 +163,7 @@ def _newton(X, t, p, s2, lam, max_steps, tol, soft=None):
     m = len(t)
     if soft is not None:
         c_soft, U_soft = soft
+    sparse = ST.is_sparse(X)
 
     def dual(lam, z):
         with np.errstate(over='ignore', invalid='ignore'):
@@ -177,12 +180,11 @@ def _newton(X, t, p, s2, lam, max_steps, tol, soft=None):
         # A record above its soft cap enters the Hessian with e / (1 + c e) in place of its weight e.
         if soft is not None:
             e = np.where(e > U_soft, e / (1.0 + c_soft * e), e)
-        # The Hessian is X' diag(e) X, plus s2 on the diagonal. The first part is computed as Y'Y, where Y is X with
-        # each record's row multiplied by the square root of its e. The two are the same matrix. Numpy computes the
-        # product of a matrix with itself faster than a general product.
-        # For a sparse table the product is added up over blocks of records (sparse_table.weighted_square).
-        if ST.is_sparse(X):
-            H = ST.weighted_square(X, e)
+        # The Hessian is X' diag(e) X, plus s2 on the diagonal. For a sparse table, square (sparse_table.WeightedSquare)
+        # chooses sparse multiplication or dense record blocks once for the whole solve; for a dense table, numpy
+        # computes Y' Y directly.
+        if sparse:
+            H = square(e)
         else:
             Y = X * np.sqrt(e)[:, None]
             H = Y.T @ Y
@@ -325,18 +327,20 @@ def _solve(w0, F, T, se, identity, averages, settings, offset=None, extra=None, 
     s = scaled_se(w0)
     group0 = _group_weight(w0, member, extra)
     rounds, notes, status = 0, [], 'converged'
-    while True:
-        rounds += 1
-        left = budget - NEWTON['steps']
-        lam, e, status = _newton(X, t, p, penalty_variance(s), lam, max(left, 0), tol, soft=soft)
-        if status != 'converged' or not is_avg[free].any() or rounds >= 3:
-            break
-        group = _group_weight(W * e, member, extra)
-        change = float(np.nanmax(np.abs(group / group0 - 1)))
-        notes.append(f'average groups moved by up to {100 * change:.2f}% (round {rounds})')
-        if change < avg_change or NEWTON['steps'] >= budget:
-            break
-        s, group0 = scaled_se(W * e), group
+    ws_ctx = ST.WeightedSquare(X) if ST.is_sparse(X) else contextlib.nullcontext()
+    with ws_ctx as ws:
+        while True:
+            rounds += 1
+            left = budget - NEWTON['steps']
+            lam, e, status = _newton(X, t, p, penalty_variance(s), lam, max(left, 0), tol, soft=soft, square=ws)
+            if status != 'converged' or not is_avg[free].any() or rounds >= 3:
+                break
+            group = _group_weight(W * e, member, extra)
+            change = float(np.nanmax(np.abs(group / group0 - 1)))
+            notes.append(f'average groups moved by up to {100 * change:.2f}% (round {rounds})')
+            if change < avg_change or NEWTON['steps'] >= budget:
+                break
+            s, group0 = scaled_se(W * e), group
     converged = status == 'converged'
     w1 = W * e
     g = X.T @ e - t + penalty_variance(s) * lam

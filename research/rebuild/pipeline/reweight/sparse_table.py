@@ -17,11 +17,20 @@ in full at a time.
 The functions that read the table (column, block, reached) also accept an ordinary numpy array, for the small tables
 that are built in full.
 """
+import os
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import scipy.sparse as sp
 
 # The number of entries in a block of records that is written out in full (2 ** 25 entries take 256 MB).
 BLOCK_ENTRIES = 2 ** 25
+# Minimum sparse Hessian multiply-adds (sum_i nnz_i^2) before splitting rows into chunks across threads.
+SPARSE_THREAD_MIN_WORK = 500_000
+# Fixed number of row chunks used for parallel sparse products, so 4-CPU and 8-CPU runs add chunks in the same order.
+SPARSE_CHUNKS = 8
+# Use sparse X' diag(e) X when its multiply-adds are below this share of dense n * m^2.
+SPARSE_WORK_RATIO = 0.015
 
 
 def is_sparse(F):
@@ -66,6 +75,8 @@ class Columns:
 def with_columns(F, new):
     """A copy of the sparse table F in which each column j in the dict new is replaced by new[j] (one value per
     record). Returned in the layout by column."""
+    if not new:
+        return sp.csc_matrix(F, copy=True)
     F = sp.csc_matrix(F)
     cols = Columns(*F.shape)
     for j in range(F.shape[1]):
@@ -138,14 +149,90 @@ def record_blocks(X):
         yield r0, r1, X[r0:r1].toarray(order='C')
 
 
-def weighted_square(X, e):
-    """X' diag(e) X for the sparse table X (in the layout by row) and one weight e per record, as a full matrix of
-    targets by targets. Each block of records is multiplied by the square roots of its weights, and its product with
-    itself is added to the result."""
-    m = X.shape[1]
-    H = np.zeros((m, m))
-    root = np.sqrt(e)
-    for r0, r1, B in record_blocks(X):
-        B *= root[r0:r1, None]
-        H += B.T @ B
-    return H
+def _n_threads():
+    for key in ('REBUILD_THREADS', 'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'SLURM_CPUS_PER_TASK'):
+        val = os.environ.get(key)
+        if val:
+            try:
+                return max(1, int(val))
+            except ValueError:
+                pass
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except AttributeError:
+        return max(1, os.cpu_count() or 1)
+
+
+def _eval_sparse_chunk(args):
+    Xc, Xc_T, ridx, e = args
+    data_e = Xc.data * e[ridx]
+    Xe = sp.csr_matrix((data_e, Xc.indices, Xc.indptr), shape=Xc.shape, copy=False)
+    return (Xc_T @ Xe).toarray()
+
+
+class WeightedSquare:
+    """Computes X' diag(e) X for a row-layout sparse table X across Newton steps.
+
+    Measures the sparse multiply-add count (sum of squared nonzeros per row) once up front. When that count is below
+    SPARSE_WORK_RATIO times the dense count n * m^2, it splits the rows into SPARSE_CHUNKS equal-work chunks, caches
+    each chunk's transpose, and multiplies the chunks in parallel across worker threads before adding them in fixed
+    order. Otherwise it falls back to dense blocks of records using numpy's B' B."""
+
+    def __init__(self, X):
+        assert sp.isspmatrix_csr(X)
+        self.X = X
+        n, m = X.shape
+        self.n, self.m = n, m
+        row_nnz = np.diff(X.indptr).astype(np.int64)
+        work = int(np.sum(row_nnz * row_nnz))
+        dense_work = int(n) * int(m) * int(m)
+        self.use_sparse = (m > 0) and (n > 0) and (work < SPARSE_WORK_RATIO * dense_work)
+        self._chunks = []
+        self._pool = None
+        if self.use_sparse:
+            n_chunks = SPARSE_CHUNKS if work >= SPARSE_THREAD_MIN_WORK else 1
+            if n_chunks <= 1 or work == 0:
+                bounds = [(0, n)]
+            else:
+                cum = np.cumsum(row_nnz * row_nnz)
+                cuts = np.searchsorted(cum, np.linspace(0, work, n_chunks + 1)[1:-1])
+                pts = [0] + [int(c) for c in cuts] + [n]
+                bounds = [(a, b) for a, b in zip(pts[:-1], pts[1:]) if b > a]
+            for a, b in bounds:
+                Xc = X[a:b]
+                Xc_T = Xc.tocsc().T   # row-layout transpose of shape (m, b - a)
+                ridx = np.repeat(np.arange(a, b, dtype=np.int32), np.diff(Xc.indptr))
+                self._chunks.append((Xc, Xc_T, ridx))
+            n_workers = min(_n_threads(), len(self._chunks))
+            if n_workers > 1:
+                self._pool = ThreadPoolExecutor(max_workers=n_workers)
+
+    def __call__(self, e):
+        if self.m == 0 or self.n == 0:
+            return np.zeros((self.m, self.m), dtype=np.float64)
+        if self.use_sparse:
+            if self._pool is None:
+                parts = [_eval_sparse_chunk((*c, e)) for c in self._chunks]
+            else:
+                parts = list(self._pool.map(_eval_sparse_chunk, [(*c, e) for c in self._chunks]))
+            H = parts[0]
+            for p in parts[1:]:
+                H += p
+            return H
+        H = np.zeros((self.m, self.m), dtype=np.float64)
+        root = np.sqrt(e)
+        for r0, r1, B in record_blocks(self.X):
+            B *= root[r0:r1, None]
+            H += B.T @ B
+        return H
+
+    def close(self):
+        if self._pool is not None:
+            self._pool.shutdown(wait=True)
+            self._pool = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
