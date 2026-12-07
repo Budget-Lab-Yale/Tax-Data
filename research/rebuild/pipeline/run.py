@@ -229,7 +229,7 @@ class Run:
     def __init__(self, train, out, side):
         self.train, self.out, self.side = os.path.abspath(train), os.path.abspath(out), os.path.abspath(side)
         sw = json.load(open(f'{PIPELINE}/settings.json'))['state_weights']
-        self.soi_cv, self.lib = sw['soi_cv'], sw['lib']
+        self.lib = sw['lib']
 
     def past(self, y):
         return f'{self.out}/run/{y}'
@@ -241,8 +241,8 @@ class Run:
         getattr(self, 'step_' + name)(y)
 
     def step_prep(self, y):
-        """Make the past year's folder: links to the training data, the side files, the networks, SOI's errors and
-        the tax calculator, and a copy of the settings for the year. Then build the year's targets and dollar maps."""
+        """Make the past year's folder: links to the training data, the side files, the networks, SOI's errors (the
+        training folder's targets/soi_cv) and the tax calculator, and a copy of the settings for the year. Then build the year's targets and dollar maps."""
         R = self.past(y)
         assert not os.path.exists(f'{R}/gen/y{y}'), f'{R} already holds a draw'
         for d in ('data/maps', 'targets', 'gen', 'tilt'):
@@ -253,7 +253,7 @@ class Run:
         for f in sorted(glob.glob(f'{self.side}/data/*_all.parquet')):
             link(f, f'{R}/data/{os.path.basename(f)}')
         link(f'{self.train}/model', f'{R}/model')
-        link(self.soi_cv.replace('{year}', str(y)), f'{R}/targets/soi_cv')
+        link(f'{self.train}/targets/soi_cv', f'{R}/targets/soi_cv')   # built by the training command's soi_cv stage
         link(self.lib, f'{R}/lib')
         run_settings(f'{self.train}/settings.json', f'{R}/settings.json', year=y)
         run_stages(R, ['soi', 'maps'], run=f'y{y}')
