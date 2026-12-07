@@ -65,6 +65,16 @@ describes all of it; its last section lists the known limitations.
 - The child credit moves in steps of up to 2.5% a year past 2035; cause not checked.
 - The series: the 2020-2021 files hold about 1,500 records above weight 5,000; non-filers jump in 2023 and miss their
   target in even years.
+- Consumption at the top. The network learns consumption only from the CEX, so it relates consumption to the
+  CEX's shared items (wages, Social Security, ages, family type, self-employment yes or no) and not to capital income
+  or wealth, and cannot go above the CEX's range. Plan (John, 7 December 2026, not started): (1) set the level of
+  consumption by income outside pretraining, against income without realized gains, from the CEX in the middle, the
+  2025 SCF's spending question (X7790) at the top and published evidence, with one fitted form above the data (in
+  the 2025 SCF and the CE, log spending rises about 0.5 with log income in the top 10%:
+  `explore/2026-12-07/scf_spending/RESULTS.md`); (2) learn each unit's deviation from that level in pretraining;
+  (3) learn the 8 category shares from the CEX given income and the deviation. Needs a retrain, and replaces the CEX
+  dollar targets in the reweighting. Until then the tariff paper adjusts levels itself
+  (`tariff-distribution-paper/background_research/consumption_level_adjustment.md`).
 - The known flaws in the draw (`FEATURES.md`, section 8): gains too flat by age, business wealth on low-income records,
   too few units aged 80 and over.
 
