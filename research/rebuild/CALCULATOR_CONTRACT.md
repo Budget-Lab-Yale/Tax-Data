@@ -47,7 +47,7 @@ therefore cannot fall behind the pinned calculator without a run failing.
 | Wages | `wages` (box 1 wages of the unit, tips and overtime included), `wages1`, `wages2` (each person's; `wages2` is wages times the spouse's drawn wage share, held inside the range the earnings split code allows), `tips`, `tips1`, `tips2` (inside each person's wages), `tips_lh1`, `tips_lh2` (tips from leisure and hospitality), `ot`, `ot1`, `ot2` (overtime pay inside each person's wages; 0 if the file lacks them), `trad_contr_er1`, `trad_contr_er2` (traditional elective deferrals, outside box 1) |
 | Schedules C, E and F | `sole_prop`, `farm`; `part_active`, `part_passive`, `scorp_active`, `scorp_passive` and their `_loss` columns (losses stored positive); `part_179`, `scorp_179`; `rent`, `rent_loss`, `estate`, `estate_loss` |
 | Other income | `txbl_int`, `exempt_int`, `div_ord` (ordinary dividends that are not qualified), `div_pref` (qualified dividends), `state_ref`, `txbl_ira_dist`, `txbl_pens_dist`, `gross_ss` (the calculator computes the taxable part), `ui`, `alimony`, `other_gains` (Form 4797) |
-| Capital gains | `kg_st` (PUF P22250), `kg_1250` (unrecaptured section 1250 gain), `kg_collect` (28 percent rate gain) |
+| Capital gains | `kg_st` (Schedule D line 7: this year's short-term net less the loss carried over from earlier years), `kg_1250` (unrecaptured section 1250 gain), `kg_collect` (28 percent rate gain) |
 | Adjustments | `ed_exp`, `hsa_contr`, `trad_contr_ira`, `keogh_contr`, `se_health`, `early_penalty`, `alimony_exp`, `tuition_ded`, `dpad`, `sl_int_ded`, `auto_int_exp` (deductible only from 2025) |
 | Schedule A | `med_exp` (before the AGI floor), `salt_inc_sales`, `salt_prop`, `first_mort_int` (PUF E19200, all deductible interest), `casualty_exp`, `job_exp`, `tax_prep_exp`, `other_misc_exp`, `other_item_exp`, `char_cash`, `char_noncash` |
 | Credits and other taxes | `ftc`, `amt_ftc`, `amt_nols`, `excess_ptc`, `net_ptc`, `care_exp` (the CPS's childcare spending; the calculator applies the law's caps), `aoc_exp`, `llc_exp`, `savers_cred`, `old_cred`, `res_energy_cred`, `gbc`, `prior_yr_cred`, `other_nonref`, `recapture_tax`, `ira_penalty` |
@@ -69,7 +69,7 @@ fees deduction (`tuition_ded`) after 2020. The reweighting stage sets both to ze
 | `part_se2`, `part_se1` | `part_se` x `spouse_se_share`; `part_se` less that | each person's Schedule SE earnings other than Schedules C and F |
 | `gross_pens_dist` | `txbl_pens_dist` + `nontxbl_pens_dist` | gross pensions and annuities (the non-taxable part is the PUF's E01500 less E01700, never below zero) |
 | `other_inc` | `other_agi_remainder` + `farm_rent` + `sche_other` | other income in AGI: AGI less every item the calculator gets in another column; farm rental and the unnamed rest of Schedule E have no column of their own |
-| `kg_lt` | `kg_lt` + `kg_dist` | long-term gain or loss (PUF P23250) plus capital gain distributions reported on Form 1040 (PUF E01100), which are long-term gains |
+| `kg_lt` | `kg_lt` + `kg_dist` | long-term gain or loss, Schedule D line 15 (this year's long-term net less the loss carried over from earlier years), plus capital gain distributions reported on Form 1040 (PUF E01100), which are long-term gains |
 | `basis.equities` | `value.equities` less `w_kg_other` | cost basis of equities (the SCF's unrealized gain on stocks and funds) |
 | `basis.pass_throughs` | `value.pass_throughs` less `w_kg_pass_throughs` | cost basis of businesses |
 | `basis.primary_home` | `value.primary_home` less `w_kg_primary_home` | cost basis of the home |
@@ -122,15 +122,21 @@ Always 0 (9), as production's Tax-Data writes them:
 ## The Tax-Simulator file
 
 `output/taxsim_file.py` writes `tax_units_<year>.csv` with production's 188 columns in production's order:
-the 165 above, with production's conventions for missing values, and 23 more. Where each of the 188 comes from is
-`TAXSIM_FILE_COLUMNS.csv`. What it changes from the calculator input:
+the 165 above, with production's conventions for missing values, and 23 more; and after `kg_lt`, two columns production
+does not have, `kg_st_carryover` and `kg_lt_carryover`. Where each column comes from is `TAXSIM_FILE_COLUMNS.csv`. What
+it changes from the calculator input:
+- `kg_st` and `kg_lt` are this year's short-term and long-term nets, before the losses carried over from earlier years
+  (`kg_st_this_year`; `kg_lt_this_year` + `kg_dist`), and the two carryovers are columns of their own, positive
+  amounts. Tax-Simulator subtracts each carryover from its own term before netting the two, as on Schedule D lines 6
+  and 14. The calculator input keeps Schedule D lines 7 and 15 because the pinned calculator does not subtract
+  carryovers; when `taxes.commit` moves to one that does, the calculator input changes the same way;
 - the spouse's age, sex, blindness and death probability are missing without a spouse; a dependent's age, Social
   Security number flag and child credit flag are missing where there is no such dependent;
 - `divorce_year` is 0 where alimony is paid or received and missing otherwise (production's rule). For the income tax
   this is the same as 0 everywhere; the two differ only in the capital gains module's chance of being a surviving
   spouse;
-- `kg_lt_years_held` and `kg_lt_basis` are missing where `kg_lt` is 0, and 0 where `kg_lt` is not 0 but the file has
-  no holding period (capital gain distributions alone);
+- `kg_lt_years_held` and `kg_lt_basis` are missing where `kg_lt` (this year's long-term net with distributions) is 0,
+  and 0 where `kg_lt` is not 0 but the file has no holding period (for example capital gain distributions alone);
 - the five `basis.*` columns are the non-microdata imputations' (value less unrealized gain, the gain first held to
   the value), not the formula above;
 - flags are written TRUE or FALSE where production writes them so;

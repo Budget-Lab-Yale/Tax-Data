@@ -78,8 +78,8 @@ ui,renamed,ui,unemployment compensation
 alimony,same,alimony,alimony received
 other_inc,computed,other_agi_remainder + farm_rent + sche_other,other income in AGI: AGI less every item the calculator gets in another column. The rebuild's remainder does not hold the adjustments (production's does); farm rental and the unnamed rest of Schedule E have no column of their own in the calculator
 other_gains,same,other_gains,Form 4797 gains and losses
-kg_st,same,kg_st,short-term gain or loss (PUF P22250)
-kg_lt,computed,kg_lt + kg_dist,"long-term gain or loss (PUF P23250) plus capital gain distributions reported on Form 1040 (PUF E01100), which are long-term gains"
+kg_st,same,kg_st,"short-term gain or loss, Schedule D line 7: this year's short-term net less the loss carried over from earlier years (on a PUF record, P22250 less kg_st_carryover)"
+kg_lt,computed,kg_lt + kg_dist,"long-term gain or loss, Schedule D line 15: this year's long-term net less the loss carried over from earlier years (on a PUF record, P23250 less kg_lt_carryover), plus capital gain distributions reported on Form 1040 (PUF E01100), which are long-term gains"
 kg_1250,same,kg_1250,unrecaptured section 1250 gain
 kg_collect,same,kg_collect,28 percent rate (collectibles) gain
 kg_lt_basis,zero,0,cost basis of long-term gains (indexing reforms only): basis from SOI's Sales of Capital Assets tables (NEXT_STEPS step 1)

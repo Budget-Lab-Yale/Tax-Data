@@ -51,6 +51,33 @@ PRODUCTION_COLUMNS = (
 ).split()
 assert len(PRODUCTION_COLUMNS) == 188 and len(set(PRODUCTION_COLUMNS)) == 188
 
+# Capital gains as Tax-Simulator reads them. kg_st and kg_lt are this year's short-term and long-term net gain or loss
+# (kg_lt with capital gain distributions), before the losses carried over from earlier years; the two carryovers are
+# columns of their own, positive amounts, placed after kg_lt. The calculator subtracts each carryover from its own term
+# before netting the two, as on Schedule D lines 6 and 14. Production's kg_st and kg_lt (the PUF's P22250 and P23250)
+# are also this year's nets; production has no carryover columns. The calculator converter keeps Schedule D lines 7
+# and 15 for the rebuild's own tax step, whose pinned calculator does not subtract carryovers (FEATURES.md, "6. Output").
+CARRYOVERS = ['kg_st_carryover', 'kg_lt_carryover']
+_after_kg_lt = PRODUCTION_COLUMNS.index('kg_lt') + 1
+FILE_COLUMNS = PRODUCTION_COLUMNS[:_after_kg_lt] + CARRYOVERS + PRODUCTION_COLUMNS[_after_kg_lt:]
+# The year file's columns the four capital gains columns are made from.
+KG_FROM_FILE = ['kg_st_this_year', 'kg_lt_this_year', 'kg_dist', *CARRYOVERS]
+# Each capital gains column's status, where it comes from in the year file, and what it is.
+KG_COLUMNS = {
+    'kg_st': ('renamed', 'kg_st_this_year (kg_st + kg_st_carryover) [converter, for the rebuild\'s own tax step: kg_st, '
+              'Schedule D line 7]',
+              'this year\'s short-term net gain or loss, before the loss carried over from earlier years (on a PUF '
+              'record, P22250)'),
+    'kg_lt': ('computed', 'kg_lt_this_year + kg_dist (kg_lt + kg_lt_carryover + kg_dist) [converter, for the rebuild\'s '
+              'own tax step: kg_lt + kg_dist, Schedule D line 15 with distributions]',
+              'this year\'s long-term net gain or loss, before the loss carried over from earlier years (on a PUF '
+              'record, P23250), plus capital gain distributions reported on Form 1040 (E01100), which are long-term'),
+    'kg_st_carryover': ('same', 'kg_st_carryover (prep/loss_carryover.py)',
+                        'short-term capital loss carried over from earlier years, zero or positive'),
+    'kg_lt_carryover': ('same', 'kg_lt_carryover (prep/loss_carryover.py)',
+                        'long-term capital loss carried over from earlier years, zero or positive'),
+}
+
 # Production columns that Tax-Simulator's R model (main, 145a80eb1) never names in its code. It reads every other
 # column, and checks by name the columns each calculation requires.
 NOT_READ_BY_R = set(
@@ -106,10 +133,10 @@ RULES = {
     'dep_ctc2': 'as dep_ctc1', 'dep_ctc3': 'as dep_ctc1',
     'divorce_year': '0 where alimony is received or paid, else missing (production\'s rule). Tax-Simulator counts '
                     'alimony only with a divorce year before 2019',
-    'kg_lt_years_held': 'kg_lt_years_held; missing where kg_lt (with capital gain distributions) is 0, as '
-                        'production; 0 where kg_lt is not 0 but the file has no holding period (capital gain '
-                        'distributions alone): Tax-Simulator then makes no indexing adjustment, which current law '
-                        'does not have',
+    'kg_lt_years_held': 'kg_lt_years_held; missing where kg_lt (this year\'s long-term net with capital gain '
+                        'distributions) is 0, as production; 0 where kg_lt is not 0 but the file has no holding period '
+                        '(for example capital gain distributions alone): Tax-Simulator then makes no indexing '
+                        'adjustment, which current law does not have',
     'kg_lt_basis': 'kg_lt_basis; missing where kg_lt is 0; 0 where the holding period is set to 0 (above)',
 }
 
@@ -184,13 +211,28 @@ def build(f, unread_nulls=None, col_order=None):
     out['divorce_year'] = np.where(al, 0.0, np.nan)
     notes.append(f'divorce_year 0 (alimony received or paid): {wm(al)}')
 
-    # 6. Long-term gains' holding period and basis are missing where the long-term gain is 0, as in production.
+    # 6. Capital gains: this year's short-term and long-term nets in place of the converter's Schedule D lines 7 and
+    #    15, and the two carryovers. Each net less its carryover must give the converter's line. Long-term gains'
+    #    holding period and basis are then missing where the long-term gain is 0, as in production.
+    sched_d = {'st': out['kg_st'], 'lt': out['kg_lt']}
+    out['kg_st'] = x('kg_st_this_year')
+    out['kg_lt'] = x('kg_lt_this_year') + x('kg_dist')
+    for t in ('st', 'lt'):
+        co = x(f'kg_{t}_carryover')
+        assert (co >= 0).all(), f'kg_{t}_carryover below zero on {int((co < 0).sum()):,} records'
+        out[f'kg_{t}_carryover'] = co
+        gap = np.abs(out[f'kg_{t}'] - co - sched_d[t])
+        assert gap.max() <= 1e-6 * max(1.0, np.abs(sched_d[t]).max()), f'kg_{t} less its carryover is not line ' \
+            f'{7 if t == "st" else 15} (largest gap ${gap.max():.2e})'
+        notes.append(f'kg_{t}: this year\'s net; carryover above 0 on {wm(co > 0)}, ${(w * co).sum() / 1e9:,.2f} '
+                     f'billion; net less carryover against Schedule D, largest gap ${gap.max():.2e}; zero on one and '
+                     f'not the other: {wm((out[f"kg_{t}"] == 0) != (sched_d[t] == 0))}')
     kg_lt = out['kg_lt']
     yrs, basis = x('kg_lt_years_held'), x('kg_lt_basis')
     none = (kg_lt != 0) & (yrs < 0)
     notes.append(f'kg_lt not 0 but no holding period in the file (holding period and basis set to 0): {wm(none)}, '
                  f'${(w * kg_lt)[none].sum() / 1e9:,.2f} billion of kg_lt; of these with kg_dist alone '
-                 f'{int((none & (x("kg_lt") == 0)).sum()):,} records')
+                 f'{int((none & (x("kg_lt_this_year") == 0)).sum()):,} records')
     stray = (kg_lt == 0) & (yrs >= 0)
     notes.append(f'kg_lt 0 but a holding period in the file (made missing): {wm(stray)}')
     out['kg_lt_years_held'] = np.where(kg_lt == 0, np.nan, np.where(none, 0.0, yrs))
@@ -233,7 +275,7 @@ def build(f, unread_nulls=None, col_order=None):
                      f'{wm(np.abs(out[c] - x(c)) > 0.5)}')
         out[c] = x(c)
 
-    g = pd.DataFrame({c: out[c] for c in PRODUCTION_COLUMNS})
+    g = pd.DataFrame({c: out[c] for c in FILE_COLUMNS})
     return g, notes
 
 
@@ -346,11 +388,13 @@ C_FROM_FILE = {
 
 
 def column_table():
-    """One row per production column: where it comes from in the rebuild's file, and whether Tax-Simulator reads it."""
+    """One row per column of the file: where it comes from in the rebuild's file, and whether Tax-Simulator reads it."""
     contract = {c[0]: c for c in C.CONTRACT}
     rows = []
-    for c in PRODUCTION_COLUMNS:
-        if c in contract:
+    for c in FILE_COLUMNS:
+        if c in KG_COLUMNS:
+            status, source, what = KG_COLUMNS[c]
+        elif c in contract:
             _, status, source, what = contract[c]
             if status == C.ZERO and c in C_FROM_FILE:
                 status, source = 'same', f'{c} (made in the file: {C_FROM_FILE[c]})'
@@ -385,7 +429,7 @@ def _read_live(path):
     nulls on any unread column using parquet metadata (subtracting dropped rows when needed)."""
     pf = pq.ParquetFile(path)
     names = pf.schema_arrow.names
-    need = C.needed_columns(names) | {
+    need = C.needed_columns(names) | set(KG_FROM_FILE) | {
         'sex_spouse', 'blind2', 'q_death1', 'q_death2', 'n_dep_ctc', 'n_dep_eitc', 'alimony', 'alimony_exp',
         'kg_lt_years_held', 'kg_lt_basis', 'parent_rank', 'part_se', 'value.primary_mortgage', 'value.other_mortgage',
         'billionaire', 'billionaire_rank', 'forbes_uri', 'net_worth', 'synthetic_top', 'calc_agi',

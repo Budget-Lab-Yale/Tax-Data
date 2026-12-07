@@ -120,10 +120,14 @@ CONTRACT = [
      'does not hold the adjustments (production\'s does); farm rental and the unnamed rest of Schedule E have no '
      'column of their own in the calculator'),
     ('other_gains', SAME, 'other_gains', 'Form 4797 gains and losses'),
-    # capital gains
-    ('kg_st', SAME, 'kg_st', 'short-term gain or loss (PUF P22250)'),
-    ('kg_lt', COMPUTED, 'kg_lt + kg_dist', 'long-term gain or loss (PUF P23250) plus capital gain distributions '
-     'reported on Form 1040 (PUF E01100), which are long-term gains'),
+    # capital gains, as Schedule D lines 7 and 15 have them, with the losses carried over from earlier years already
+    # subtracted: the pinned calculator (settings taxes.commit) does not subtract carryovers. The Tax-Simulator file
+    # has this year's nets and the two carryovers instead (output/taxsim_file.py).
+    ('kg_st', SAME, 'kg_st', 'short-term gain or loss, Schedule D line 7: this year\'s short-term net less the loss '
+     'carried over from earlier years (on a PUF record, P22250 less kg_st_carryover)'),
+    ('kg_lt', COMPUTED, 'kg_lt + kg_dist', 'long-term gain or loss, Schedule D line 15: this year\'s long-term net less '
+     'the loss carried over from earlier years (on a PUF record, P23250 less kg_lt_carryover), plus capital gain '
+     'distributions reported on Form 1040 (PUF E01100), which are long-term gains'),
     ('kg_1250', SAME, 'kg_1250', 'unrecaptured section 1250 gain'),
     ('kg_collect', SAME, 'kg_collect', '28 percent rate (collectibles) gain'),
     ('kg_lt_basis', ZERO, '0', 'cost basis of long-term gains (indexing reforms only): the non-microdata '

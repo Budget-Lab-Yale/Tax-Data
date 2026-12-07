@@ -1380,9 +1380,20 @@ column, the non-microdata columns and the `calc_*` columns; for past years after
 **The Tax-Simulator file** (`output/taxsim_file.py`, stage `taxsim_file`): reads only the needed columns from the year
 file (checking Parquet metadata null counts for unread columns) and writes Tax-Simulator's
 `tax_units_<year>.csv` (written with PyArrow's multi-threaded CSV writer) and `.parquet`, production's 188 columns in
-its order with its conventions for missing values,
+its order with its conventions for missing values, and two columns production does not have,
 in `taxsim/y<year>/`. Where each column comes from is `TAXSIM_FILE_COLUMNS.csv`, written beside the output and copied to
-`research/rebuild/`. The record id is written as `id`; Tax-Simulator's `kg_lt` includes distributions.
+`research/rebuild/`. The record id is written as `id`.
+
+Capital gains in the Tax-Simulator file are this year's nets (John, 7 December 2026): `kg_st` is `kg_st_this_year`,
+`kg_lt` is `kg_lt_this_year` plus distributions (`kg_dist`), and the two columns production does not have,
+`kg_st_carryover` and `kg_lt_carryover`, follow `kg_lt`: the short-term and long-term losses carried over from earlier
+years, zero or positive. Both Tax-Simulators subtract each carryover from its own term before netting the two, as on
+Schedule D lines 6 and 14, and read a file without the columns (production's) as having no carryovers. Every income
+measure that adds `kg_st` and `kg_lt` (expanded income, for example) therefore counts this year's gains, not this year's
+gains less earlier years' losses. Production's `kg_st` and `kg_lt` (the PUF's P22250 and P23250) were always this
+year's nets. The calculator converter keeps Schedule D lines 7 and 15 (`kg_st`; `kg_lt` + `kg_dist`), because the
+calculator pinned in `taxes.commit` does not subtract carryovers; when `taxes.commit` moves to one that does, the
+converter changes the same way, and the taxes inside the reweighting do not change.
 
 **The package for a PUF holder** (`output/package.py`, stage `package`, only with `generation.filers` `real_puf`):
 per year, in `<out>/package/<run>/` (permissions 700), the files that turn a holder's own 2015 PUF into the year's
