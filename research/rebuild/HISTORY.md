@@ -1463,7 +1463,8 @@ against a control run of the unmodified base commit (`explore/2026-12-07/ni_pipe
 - 2019 and 2015 integrated step, and 2024-2027 in order: the weights and all 555-557 earlier columns identical to the
   control's, the state weights and the fit identical, the national income columns equal on every record to the
   `ni-divs` code run on the same file, and every check passed. Against the installed files the weights differ by at
-  most 1.8e-9 of a unit per record, the known difference between the solvers of `606ac39` and `3213b72`.
+  most 1.8e-9 of a unit per record. A few hundred other columns differ by up to 3e-8 relative. The control shows the
+  same differences, so they lie between `606ac39` and `3213b72`, not in this branch.
 - 2019: the Forbes records' rate is 19.40% and their pre-tax national income $98.13 billion, against the memo's 19.12%
   and $98.08 billion. The memo's numbers come back exactly from the old code on the file of 13 November that it used;
   the difference is the newer file.
