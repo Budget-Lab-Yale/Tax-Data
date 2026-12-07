@@ -227,6 +227,14 @@ def step1(df, w, year, s):
 
 # ---- Step 2: one growth factor for each dollar item ----
 
+# The losses of kg_st and kg_lt (Schedule D lines 7 and 15 where negative, loss carryovers included) do not grow with
+# the column's own series, which is set for gains. They grow as the loss carryover each holds, by the carryover's row
+# of the items table (a file series of kind per_unit). So on every record the loss and the carryover inside it get
+# exactly the same factor, and a record that holds only a carryover keeps a this-year net of zero (John, 7 December
+# 2026). The filing-season blend, a correction to CBO's capital gains line, applies to the gains only.
+LOSSES_GROW_AS = {'kg_st': 'kg_st_carryover', 'kg_lt': 'kg_lt_carryover'}
+
+
 @lru_cache(maxsize=None)
 def items_table():
     """The items table (settings tilt.projection.items_table), checked. One row per grown column, with its series
@@ -311,6 +319,17 @@ def series_growth(spec, s, t):
     return float(d.loc[t] / d.loc[s]), f'{path}: {col}, {s} to {t}'
 
 
+def per_unit_growth(col, s, t):
+    """The whole step 2 factor of a column of kind per_unit with a file series, from year s to year t: its series'
+    growth times its add factors. Returns the factor and a description."""
+    row = items_table().loc[col]
+    assert row['kind'] == 'per_unit' and row['series'].startswith('file:'), \
+        f'{col}: needs a file series of kind per_unit, not {row["series"]} ({row["kind"]})'
+    g, what = series_growth(row['series'], s, t)
+    A, _ = add_factor(col, s, t)
+    return (g * A, f'{what}; times add factors {A:.5f}') if A != 1.0 else (g, what)
+
+
 def step2_factor(col, x, fp_cur, fn_cur, series_cur, s, t):
     """Step 2's factors for column col (for positive values and for negative values), with x the column's amounts on
     the year-s file. The growth is the row's series, times the filing-season blend and the add factors where they
@@ -347,17 +366,22 @@ def step2_factor(col, x, fp_cur, fn_cur, series_cur, s, t):
         spans = ', '.join('%+g%% a year %d-%d' % (u['percent'], u['first_year'], u['last_year']) for u in used)
         what = f'{what}; times add factors {A:.5f} ({spans})'
         STATE['add_factors'] += used
+    kinds = (kind, kind)
+    if col in LOSSES_GROW_AS:   # the losses take the whole factor of the carryover they hold, blend and add factors left out
+        g_loss, w_loss = per_unit_growth(LOSSES_GROW_AS[col], s, t)
+        G, kinds = (G[0], g_loss), (kind, 'per_unit')
+        what = f'{what}; losses as {LOSSES_GROW_AS[col]} (per unit: {w_loss})'
     keep, w0, w1 = STATE['keep'], STATE['w_base'], STATE['w1']
-    rec = {'column': col, 'series': series, 'kind': kind, 'source': what, 'target': int(row['target']),
-           'error': row['error'], 'add factor': A, 'filing season factor': 1.0 if fsm is None else fsm[0],
-           'growth positive': G[0], 'growth negative': G[1]}
+    rec = {'column': col, 'series': series, 'kind': kind, 'kind negative': kinds[1], 'source': what,
+           'target': int(row['target']), 'error': row['error'], 'add factor': A,
+           'filing season factor': 1.0 if fsm is None else fsm[0], 'growth positive': G[0], 'growth negative': G[1]}
     fs = list(G)
     for i, (sign, nm) in enumerate(((1, 'positive'), (-1, 'negative'))):
         m = keep & (sign * x > 0)
         t23, t1 = float(w0[m] @ x[m]), float(w1[m] @ x[m])
         rec[f'2023 total {nm}'] = t23
         rec[f'records {nm}'] = int(m.sum())
-        if kind == 'total' and m.any() and t1 != 0:
+        if kinds[i] == 'total' and m.any() and t1 != 0:
             fs[i] = G[i] * t23 / t1
         rec[f'factor {nm}'] = fs[i]
     assert all(np.isfinite(f_) and f_ > 0 for f_ in fs), f'{col}: step 2 factors {fs}'
@@ -380,6 +404,15 @@ def check_add_factors_applied(t):
     assert not lost, f'{_path(P["add_factors_table"])}: add factors in force for {t} on columns step 2 did not grow: {lost}'
 
 
+def check_loss_carryovers():
+    """A check after step 2: the losses of kg_st and kg_lt got exactly the factor of the carryover each holds
+    (LOSSES_GROW_AS), so a record that holds only a carryover still has a this-year net of zero."""
+    for col, carry in LOSSES_GROW_AS.items():
+        assert col in STATE['items'] and carry in STATE['items'], f'{col} and {carry}: step 2 grew one and not the other'
+        f_loss, f_carry = STATE['items'][col]['factor negative'], STATE['items'][carry]['factor positive']
+        assert f_loss == f_carry, f'{col}: losses grown by {f_loss!r}, the carryover {carry} by {f_carry!r}'
+
+
 def same_as_add_factor(col, s, t):
     """A same_as column's own add factor, applied on top of the other column's factors (which already carry the other
     column's add factors). Returns the factor and records the rows in force."""
@@ -399,7 +432,8 @@ def record_same_as(col, other, x, A=1.0):
     if A != 1.0:
         src += f'; times its own add factors {A:.5f}'
     r.update(column=col, series=f'same_as:{other}', kind='per_unit', target=int(items_table().loc[col, 'target']),
-             error=items_table().loc[col, 'error'], source=src, **{'add factor': r['add factor'] * A},
+             error=items_table().loc[col, 'error'], source=src, **{'kind negative': 'per_unit'},
+             **{'add factor': r['add factor'] * A},
              **{'growth positive': r['factor positive'] * A, 'growth negative': r['factor negative'] * A})
     for sign, nm in ((1, 'positive'), (-1, 'negative')):
         m = keep & (sign * x > 0)
@@ -528,16 +562,21 @@ def outside_rows(src, year):
         mn_rec, mn_usd = int(P['item_min_records']), float(P['item_min_dollars'])
         replaced = fs_replaced_columns(year)
         for col, r in STATE['items'].items():
-            if not r['target'] or col in replaced:
-                continue   # replaced by the item's filing-season targets by AGI group
+            if not r['target']:
+                continue
             for nm, pre in (('positive', 'item_pos'), ('negative', 'item_neg')):
+                # A column with filing-season targets by AGI group has no national total. The losses of kg_st and
+                # kg_lt keep theirs: they do not follow the blend, and those targets see them only up to the limit.
+                if col in replaced and not (nm == 'negative' and col in LOSSES_GROW_AS):
+                    continue
                 if r[f'records {nm}'] < mn_rec or abs(r[f'2023 total {nm}']) < mn_usd:
                     continue
                 v = f'{PREFIX[pre]}{col}'
                 x = record_value(df, v)
                 val = float(w @ x)
                 lp = float((w[lst] * x[lst]).sum())
-                if r['kind'] == 'total':   # without the list, the start's total must equal its series' growth (step 2)
+                if r['kind' if nm == 'positive' else 'kind negative'] == 'total':
+                    # without the list, the start's total must equal its series' growth (step 2)
                     expect = abs(r[f'2023 total {nm}']) * r[f'growth {nm}']
                     assert abs((val - lp) / expect - 1) < 1e-6, \
                         f'{col} {nm}: the start {val - lp:,.0f} is not the 2023 total times its growth {expect:,.0f}'

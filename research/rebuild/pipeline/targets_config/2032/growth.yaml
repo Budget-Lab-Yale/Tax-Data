@@ -37,13 +37,13 @@ items:
   kg_st:
     source: {series: soi 1.4, item: sch_d_net_gain}
     negative: {series: soi 1.4A, item: net short term capital loss}
-    measure: 'gains: dollars per return with a Schedule D net gain (SOI Table 1.4); losses: net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
-    reason: 'gains grow with Schedule D net gain per return with one. Losses are Schedule D line 7 where negative, loss carryovers included and before the $3,000 limit; they grow with their own Table 1.4A line, which does not move with gains (2015-2023 long-term losses $295-450 billion while net gains ran $640 billion to $1.9 trillion; issue 33). Past Table 1.4A they grow with CBO capital gains per return, keeping the last year ratio of losses to gains (John, 12 November 2026). The limit, nominal and not indexed, is applied where AGI is made (common.allowed_capital_gain) and by the calculator'
+    measure: 'gains: dollars per return with a Schedule D net gain (SOI Table 1.4); losses: net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO adjusted gross income per return'
+    reason: 'gains grow with Schedule D net gain per return with one. Losses are Schedule D line 7 where negative, loss carryovers included and before the $3,000 limit; they grow with their own Table 1.4A line, which does not move with gains (2015-2023 long-term losses $295-450 billion while net gains ran $640 billion to $1.9 trillion; issue 33). Past Table 1.4A they grow with CBO adjusted gross income per return, not with gains (John, 7 December 2026; from 12 November with CBO capital gains per return). The limit, nominal and not indexed, is applied where AGI is made (common.allowed_capital_gain) and by the calculator'
   kg_lt:
     source: {series: soi 1.4, item: sch_d_net_gain}
     negative: {series: soi 1.4A, item: net long term capital loss}
-    measure: 'gains: dollars per return with a Schedule D net gain (SOI Table 1.4); losses: net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
-    reason: 'gains grow with Schedule D net gain per return with one. Losses are Schedule D line 15 where negative, loss carryovers included and before the $3,000 limit; they grow with their own Table 1.4A line, which does not move with gains (2015-2023 long-term losses $295-450 billion while net gains ran $640 billion to $1.9 trillion; issue 33). Past Table 1.4A they grow with CBO capital gains per return, keeping the last year ratio of losses to gains (John, 12 November 2026). The limit, nominal and not indexed, is applied where AGI is made (common.allowed_capital_gain) and by the calculator'
+    measure: 'gains: dollars per return with a Schedule D net gain (SOI Table 1.4); losses: net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO adjusted gross income per return'
+    reason: 'gains grow with Schedule D net gain per return with one. Losses are Schedule D line 15 where negative, loss carryovers included and before the $3,000 limit; they grow with their own Table 1.4A line, which does not move with gains (2015-2023 long-term losses $295-450 billion while net gains ran $640 billion to $1.9 trillion; issue 33). Past Table 1.4A they grow with CBO adjusted gross income per return, not with gains (John, 7 December 2026; from 12 November with CBO capital gains per return). The limit, nominal and not indexed, is applied where AGI is made (common.allowed_capital_gain) and by the calculator'
   kg_dist:
     source: {series: soi 1.4, item: kg_dist}
     negative: 'none: capital gain distributions are not negative'
@@ -52,12 +52,12 @@ items:
   kg_st_carryover:
     source: {series: soi 1.4A, item: net short term capital loss}
     negative: 'none: a loss carryover is stored as a positive amount and is never negative'
-    measure: 'net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return: the factor that grows kg_st''s losses'
+    measure: 'net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO adjusted gross income per return: the factor that grows kg_st''s losses'
     reason: 'the short-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts. It grows with the same factor as the kg_st loss that holds it, so the loss and the carryover inside it move together and a record whose net is zero in 2015 stays at zero. Grown with Table 1.4A''s own carryover line instead, 2.1 million filers with a carryover and nothing else had a this-year loss in 2018 (explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md; 20 November 2026)'
   kg_lt_carryover:
     source: {series: soi 1.4A, item: net long term capital loss}
     negative: 'none: a loss carryover is stored as a positive amount and is never negative'
-    measure: 'net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return: the factor that grows kg_lt''s losses'
+    measure: 'net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO adjusted gross income per return: the factor that grows kg_lt''s losses'
     reason: 'the long-term capital loss carried over from earlier years (prep/loss_carryover.py), kept as an item of its own so that this year''s net gain or loss can be computed from the parts. It grows with the same factor as the kg_lt loss that holds it, so the loss and the carryover inside it move together and a record whose net is zero in 2015 stays at zero. Grown with Table 1.4A''s own carryover line instead, 2.1 million filers with a carryover and nothing else had a this-year loss in 2018 (explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md; 20 November 2026)'
   capital_gains_this_year:
     source: {series: soi 1.4, item: sch_d_net_gain}
@@ -67,12 +67,12 @@ items:
   kg_st_this_year:
     source: {series: soi 1.4, item: sch_d_net_gain}
     negative: {series: soi 1.4A, item: net short term capital loss}
-    measure: 'as kg_st: gains with Schedule D net gain per return (SOI Table 1.4), losses with net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    measure: 'as kg_st: gains with Schedule D net gain per return (SOI Table 1.4), losses with net short-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO adjusted gross income per return'
     reason: 'this year''s short-term net gain or loss (the PUF''s P22250), the part generation draws for kg_st (option (d), John, 30 November 2026). On a real record it is never grown: it is the grown kg_st plus the grown short-term carryover. This line grows only its band cut points and the filled values of the dollar map''s empty bands'
   kg_lt_this_year:
     source: {series: soi 1.4, item: sch_d_net_gain}
     negative: {series: soi 1.4A, item: net long term capital loss}
-    measure: 'as kg_lt: gains with Schedule D net gain per return (SOI Table 1.4), losses with net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO capital gain or loss per return'
+    measure: 'as kg_lt: gains with Schedule D net gain per return (SOI Table 1.4), losses with net long-term capital loss per return with one (SOI Table 1.4A), past its last year with CBO adjusted gross income per return'
     reason: 'this year''s long-term net gain or loss (the PUF''s P23250), the part generation draws for kg_lt (option (d), John, 30 November 2026). On a real record it is never grown: it is the grown kg_lt plus the grown long-term carryover. This line grows only its band cut points and the filled values of the dollar map''s empty bands'
   business_income:
     source: {series: soi 1.4, item: business_income}

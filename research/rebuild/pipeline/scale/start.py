@@ -178,7 +178,8 @@ def grow_dollars(df, s, t, mode='per_return_growth'):
                      GR.describe(v))
 
     # 6. In a projection year, grow each column that takes another column's factors, times its own add factor (1 if it
-    #    has none). Then check that every add factor of the year was applied.
+    #    has none). Then check that every add factor of the year was applied, and that the losses of kg_st and kg_lt got
+    #    exactly the factor of the carryover each holds.
     if item_mode:
         for col in deferred:
             other = PS.same_as(col)
@@ -194,6 +195,7 @@ def grow_dollars(df, s, t, mode='per_return_growth'):
             rows.append({'column': col, 'factor, positive values': fp, 'factor, negative values': fn,
                          'series': f'same as {other}', 'records with a value': int((x != 0).sum())})
         PS.check_add_factors_applied(t)
+        PS.check_loss_carryovers()
 
     # 7. Recompute the computed columns from the grown parts. Short- and long-term gains (kg_st, kg_lt) are grown
     #    before the $3,000 limit on a net capital loss, and recombine applies the limit again in year t.

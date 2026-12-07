@@ -486,8 +486,8 @@ def all_returns(y):
 # ---- Table 1.4A: net short-term and long-term capital losses ----
 # Schedule D's net short-term and long-term losses (lines 7 and 15 where negative, loss carryovers included) are
 # grown with their own dollars per return with the loss, from Table 1.4A's all-returns totals. Past the table's last
-# year they grow with CBO's capital gain or loss per return, so the last year's ratio of losses to gains is kept. The
-# loss carryovers inside them (kg_st_carryover, kg_lt_carryover) grow with the same factor as their term's loss.
+# year they grow with CBO's adjusted gross income per return, not with gains (John, 7 December 2026). The loss
+# carryovers inside them (kg_st_carryover, kg_lt_carryover) grow with the same factor as their term's loss.
 T14A_ITEMS = ('net short term capital loss', 'net long term capital loss')
 _T14A = None   # Table 1.4A's all-returns totals, read once
 
@@ -510,7 +510,7 @@ def loss_growth(item, year):
     last = max(y for y, n in t if n == item + ' > amount')
     if year <= last:
         return per(year) / per(common.PUF_YEAR)
-    return per(last) / per(common.PUF_YEAR) * cbo_growth('Capital gain or loss', last, year)
+    return per(last) / per(common.PUF_YEAR) * cbo_growth('Adjusted gross income', last, year)
 
 
 # ---- Table 1.6: returns by filing status and the primary filer's age ----
