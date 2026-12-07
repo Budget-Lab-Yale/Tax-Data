@@ -1446,3 +1446,18 @@ and trims applied and re-verified at production Slurm settings; full log in
     `check` `39s`; exact column order across `file_2025` (557 cols, weight `1.08e-12`), `fit.csv` (flags exact,
     `3.64e-15`), `taxes_output_final` (127 cols, max abs `$1.9e-6`), and `tax_units_2025` (188 cols, `<= 2.6e-12`
     relative, `$4.7e-10` max on zero-basis entries).
+
+**7 December: capital gains in the Tax-Simulator file as this year's nets (branch `kg-this-year`; John approved the
+design 7 December; not merged).** The Tax-Simulator file's `kg_st` and `kg_lt` had been Schedule D lines 7 and 15
+since issue 33, with the loss carryovers already subtracted. Both Tax-Simulators net them correctly for tax, but every
+income measure that adds the two (expanded income, realized gains) subtracted earlier years' losses: in the 1 December
+install $396 billion in 2019 and -$86 billion in 2026, against this year's realized net of $864 billion and $1,394
+billion. The file's `kg_st` and `kg_lt` are now this year's nets (`kg_lt` with distributions), and two new columns
+after `kg_lt`, `kg_st_carryover` and `kg_lt_carryover`, carry the losses; tax-simulator-gpu and the R Tax-Simulator
+(branches `kg-this-year`, landing together) subtract each carryover from its own term on Schedule D and read a file
+without the columns as having none. The rebuild's own tax step is unchanged, because its pinned calculator does not
+subtract carryovers. Checks on the installed 2019 and 2026 files: every other column of the file is the same except the
+holding period and basis on 6,664 records in 2019 (6 in 2026) whose long-term gain changes between zero and not; each
+net less its carryover equals the old column; taxes and AGI in tax-simulator-gpu equal to within $3e-8 a record;
+expanded income higher by exactly the carryovers ($14,156 to $14,624 billion in 2019, $20,810 to $22,290 billion in
+2026); Haig-Simons income unchanged. Notes and results: `explore/2026-12-07/kg_this_year/RESULTS.md`.
