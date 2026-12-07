@@ -76,6 +76,20 @@ targets:
     error: {kind: soi_borrowed}
     key: {group: all, target: '{variable} {statistic}'}
 
+  # SOI Table 1.4A: the short-term and long-term capital loss carryover from earlier years (Schedule D lines 6 and
+  # 14), all returns, the number of returns and the amount (the file's kg_st_carryover and kg_lt_carryover). Lines 7
+  # and 15 above hold this year's loss and the carryover together; these totals set how the two divide (John, 7
+  # December 2026; explore/2026-12-07/st_losses/RESULTS.md).
+  - id: irs_capital_loss_carryovers
+    kind: IRS
+    statistic: [count, amount]
+    population: filers
+    variable: [short_term_loss_carryover, long_term_loss_carryover]
+    cells: all
+    value: {published: soi 1.4A}
+    error: {kind: soi_borrowed}
+    key: {group: all, target: '{variable} {statistic}'}
+
   # Joint returns (married filing jointly and surviving spouses), all AGI, from Table 1.2.
   - id: joint_returns
     kind: IRS
