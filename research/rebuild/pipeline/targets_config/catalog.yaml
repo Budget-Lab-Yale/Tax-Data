@@ -458,6 +458,20 @@ variables:
     soi 1.4A:
       count: net long term capital loss > number of returns
       amount: net long term capital loss > amount
+  # Schedule D lines 6 and 14, the short-term and long-term capital loss carried over from earlier years, stored
+  # positive (the file's kg_st_carryover and kg_lt_carryover): Table 1.4A's two loss carryover lines.
+  short_term_loss_carryover:
+    record: kg_st_carryover
+    short: short-term capital loss carryover
+    soi 1.4A:
+      count: short term loss carryover > number of returns
+      amount: short term loss carryover > amount
+  long_term_loss_carryover:
+    record: kg_lt_carryover
+    short: long-term capital loss carryover
+    soi 1.4A:
+      count: long term loss carryover > number of returns
+      amount: long term loss carryover > amount
   other_gains:
     record: other_gains
     short: other_gains

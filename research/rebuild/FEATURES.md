@@ -145,10 +145,11 @@ record's AGI is still the PUF's.
 
 Losses before the limit grow with their own line, not with gains: from the PUF year to each year through 2023 with
 Table 1.4A's net short-term or long-term loss per return with one (growth series `soi 1.4A`), and after 2023 with
-CBO's capital gains per return, which keeps 2023's ratio of losses to gains. Gains grow as before.
+CBO's AGI per return (John, 7 December 2026; until then with CBO's capital gains per return, which carried 2023's
+ratio of losses to gains forward and raised 2023's this-year short-term losses by 71% by 2026). Gains grow as before.
 
 The two carryovers grow with the factor of the loss that holds them: `kg_st_carryover` with `kg_st`'s loss factor
-(Table 1.4A's net short-term loss per return with one through 2023, CBO's capital gains per return after), and
+(Table 1.4A's net short-term loss per return with one through 2023, CBO's AGI per return after), and
 `kg_lt_carryover` with `kg_lt`'s. They do not follow Table 1.4A's own carryover lines. A carryover is part of a loss in
 `kg_st` or `kg_lt`, and grown by a different factor it would no longer cancel inside this year's net. Example: a record
 with a $50,000 short-term carryover and nothing else has `kg_st` = -$50,000 and a this-year net of zero. From 2015 to
@@ -157,8 +158,9 @@ record would have a this-year loss of $19,700 in 2021. Grown that way, 2.1 milli
 a this-year loss in 2018, and 4.36% of units held one against 2.82%
 (`explore/2026-11-19/gains_this_year/RESULTS_PRECHECK.md`). Grown with the loss factor, the tax data's this-year net
 matches the investigation's construction in every SCF income year (2018: 2.82% against 2.82% holding a loss, -$87.5
-billion against -$87.4 billion). The carryovers' totals against Table 1.4A's carryover lines (the tax data's filers,
-dependent filers left out; the file holds the number of returns with a carryover at 2015's share):
+billion against -$87.4 billion). The carryovers' totals against Table 1.4A's carryover lines before they were targeted
+(the tax data's filers, dependent filers left out; the file holds the number of returns with a carryover at 2015's
+share):
 
 | Year | 2012 | 2013 | 2014 | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -167,15 +169,28 @@ dependent filers left out; the file holds the number of returns with a carryover
 | Long-term, file ($bn) | 241.0 | 267.7 | 293.6 | 286.6 | 260.7 | 316.7 | 324.6 | 316.1 | 317.0 | 379.4 | 285.1 | 258.7 |
 | Long-term, Table 1.4A ($bn) | 369.5 | 346.2 | 320.0 | 291.7 | 288.1 | 309.3 | 289.1 | 277.0 | 278.0 | 304.4 | 279.4 | 349.9 |
 
-The largest miss is 2023's short-term carryover, 0.63 of the table's: the table's returns with one jump from 2.5 to 5.2
-million that year, and the file keeps 2.1 million. The carryovers are not targeted. In projection years they take
-`kg_st`'s series, as the losses do.
+The largest miss was 2023's short-term carryover, 0.63 of the table's: the table's returns with one jump from 2.5 to
+5.2 million that year, and the file kept 2.1 million. Since 7 December 2026 each past year targets the two carryover
+lines (entry `irs_capital_loss_carryovers`, below). In projection years they grow with CBO's AGI per return, the
+losses' series.
 
 Each past year
 2015-2023 also targets Table 1.4A's all-returns totals: the returns with a net short-term loss and the loss, and the
 same for long-term (entry `irs_capital_losses`; errors borrowed from the nearest Table 1.4 cells). Without them the
 reweighting, which sees only line 13, raised one rebuilt top return with a $4.25 billion short-term loss to a weight
-of 962 in 2023.
+of 962 in 2023. Since 7 December 2026 each past year also targets Table 1.4A's two carryover lines, lines 6 and 14:
+the returns with a short-term carryover and its amount, and the same for long-term (entry
+`irs_capital_loss_carryovers`; the same errors; every filer, dependent filers included, as in SOI's all returns).
+Lines 7 and 15 hold this year's loss and the carryover together, so without the carryover totals the reweighting could
+meet a line by trading one for the other. Tested on the installed draws of 2015, 2019 and 2021-2023
+(`explore/2026-12-07/kg_carryover_targets/RESULTS.md`): every year converged within the 200-step budget (85 to 165
+steps), the four totals are met within half a standard error, and no other target's miss grew by more than 0.14
+standard error. This year's short-term and long-term losses are inside SOI's ranges in every tested year (before,
+the short-term losses were outside in four of the five years, and the long-term losses in 2019, 2022 and 2023). 2022's
+short-term losses were $140 billion before and are $390 billion after, against $389-406 billion; 2023's were $239
+billion and are $134 billion, against $131-156 billion. The returns with a short-term carryover in 2023 rose from 2.3
+to 5.1 million and those with a long-term one fell from 6.9 to 5.6 million; AGI and income tax moved by less than $1
+billion.
 
 **Self-employment earnings other than Schedules C and F (`part_se`)** (`prep/earn_split.part_se_from_schedule_se`;
 the same rule in `generate/top_hidden.py` and in both merge scripts). E30400 is the lesser of a person's Schedule SE
@@ -925,7 +940,7 @@ pipeline stops if an item has none. Sources must be exogenous to tax policy.
 - **PUF items**: each band's real 2015 values, grown by SOI's growth in dollars per return holding the item where Table
   1.4 has it (qualified dividends; ordinary dividends for `div_ord`; each adjustment; Schedule D net gain for the gain
   pieces; for `kg_st` and `kg_lt` where negative, Table 1.4A's net short-term or long-term loss per return with one,
-  and after 2023 CBO's capital gains per return; partnership and S corporation income for `part_se`; total less taxable pensions for the
+  and after 2023 CBO's AGI per return; partnership and S corporation income for `part_se`; total less taxable pensions for the
   non-taxable rest). Capital losses held at the allowed loss stay there after growth. This year's short-term and
   long-term nets are not grown: each real record's value in the year's map is its grown `kg_st` or `kg_lt` plus its
   grown carryover, kept in the record's 2015 band (`scale/maps.puf_target_map`); their growth lines only grow their cut
@@ -1006,6 +1021,18 @@ A year's `targets.yaml` sets `start_scaling: {weights: persons, dollars: item_fa
    their own; `per_unit`: the series multiplies each record), whether its total is targeted, and its error. Series are
    CBO's February 2026 projections and Macro-Projections; gross Social Security follows SSA's benefits paid for 2024-2025
    and CBO's Social Security outlays after. Taxable Social Security is not grown (the worksheet recomputes it).
+   Capital gains (John, 7 December 2026): the gains of `kg_st`, `kg_lt` and `kg_dist` follow CBO's capital gains line
+   (kind `total`). The losses of `kg_st` and `kg_lt` and the two loss carryovers follow CBO's AGI per return
+   (`agi_per_return`, nominal GDP per unit past 2035), the series of the dollar items with no line of their own, as one
+   factor on each record (kind `per_unit`). A loss takes exactly the factor of the carryover it holds
+   (`projection_steps.LOSSES_GROW_AS`; the run stops otherwise), so `kg_st` = `kg_st_this_year` - `kg_st_carryover`
+   holds on every grown record and a record holding only a carryover keeps a this-year net of zero. Example: a 2023
+   record with a $10,000 short-term carryover and nothing else has `kg_st` = -$10,000; in 2024 both grow by 1.0716,
+   to -$10,716 and $10,716, and this year's net stays zero. Before, each had its own total factor and the 2024 blend
+   multiplied only the loss (1.319 against 1.289), which gave such a record a this-year loss of $300. Grown from the
+   2023 file with the carryover targets, this year's short-term losses are $151 billion in 2024, $170 billion in 2026
+   and $237 billion in 2035, against $342, $444 and $475 billion before
+   (`explore/2026-12-07/kg_carryover_targets/RESULTS.md`).
 3. **The reweighting.** Targets: the step 1 people (exact); returns in each group of the primary's age band (settings
    `tilt.projection.return_age_edges`) and marital status, and of the dependent filers' ranges, at the start file's
    filing share times the group's units after step 1 (exact); every targeted item's total, gains and losses
@@ -1048,14 +1075,16 @@ yearly decline. `resources_build/build_long_run.py` writes the extended series. 
 - An item's growth in AGI group g is w x (the November tables' growth in g) + (1 - w) x (its national series' growth).
 - Step 2 gives each column one more national factor so its total grows at the blended national rate; the factor stays
   in every later year. Non-qualified dividends get the factor that makes ordinary dividends grow at their blend; the
-  gain pieces by the ratio of the blended Form 1040 net gain or loss to CBO's capital gains line; Schedule E's parts by
+  gains of the three capital gains pieces by the ratio of the blended Form 1040 net gain or loss to CBO's capital gains
+  line, and not their losses or the loss carryovers, which do not follow that line; Schedule E's parts by
   one common factor.
 - Step 3 in 2024 replaces each trusted item's national total with its blended total in each 2024 AGI group on filers
   (for full-trust items also the number of returns with the item; the number of returns as shares across groups). Each
   value is the 2023 file's own group total (the Forbes list left out) times the blended growth, plus the year's list.
   Groups: the standard grid with no AGI and $1-10,000 merged and $1 million and over as the top; for Schedule E every
   group below $75,000 is one. Errors: the backtest's root mean square miss for the item and group
-  (`targets_config/filing_season_errors.csv`), at least 1%. 149 group targets in 2024.
+  (`targets_config/filing_season_errors.csv`), at least 1%. 149 group targets in 2024. The losses of `kg_st` and
+  `kg_lt` keep their national totals beside them: the November line sees a loss only up to the $3,000 limit.
 - The blend is applied only to the year after the last final SOI year. When SOI publishes final tables for 2024, 2024
   becomes a past year, `base_year` and `year` move to 2024 and 2025, and 2025 becomes the jump-off year.
 
@@ -1190,12 +1219,12 @@ coefficients of variation for Tables 1.4, 2.1 and 3.3; errors borrowed from neig
 difference replication); a judgment number with a reason otherwise. `TARGETS.md` describes the configuration, the
 errors and the principles.
 
-A past year has 1,235-1,347 targets (2019: 1,329); a projection year about 305 (2024: 427, with the filing-season
+A past year has 1,239-1,351 targets (2019: 1,333); a projection year about 305 (2024: 427, with the filing-season
 groups). The families in a past year, with 2019's counts:
 
 | Kind | Targets (2019) | What |
 |---|---:|---|
-| IRS | 226 | SOI Table 1.4 by AGI bracket (the five top brackets, $1M-1.5M to $10M+, separate): returns and the count and amount of wages, interest, dividends and capital gains; the other income items on a broad grid; Table 1.2 joint returns; state refunds, other Table 1.4 lines, alimony; Table 1.4A net short-term and long-term loss before the limit, all returns |
+| IRS | 230 | SOI Table 1.4 by AGI bracket (the five top brackets, $1M-1.5M to $10M+, separate): returns and the count and amount of wages, interest, dividends and capital gains; the other income items on a broad grid; Table 1.2 joint returns; state refunds, other Table 1.4 lines, alimony; Table 1.4A net short-term and long-term loss before the limit and the short-term and long-term loss carryover, all returns |
 | business | 128 | net income and loss, returns and dollars: Schedule C and partnership and S corporation in 10 AGI groups, rent and royalty, farm and farm rental, estates and trusts, Form 4797, in 6; cells SOI combined are merged; 2021 on, partnerships and S corporations separately |
 | soi 1.3 | 86 | Table 1.3: returns and AGI in each filing status, income items for single, joint and head of household returns; capital loss measured as the loss allowed on the return |
 | soi 4.3 | 72 | Table 4.3: returns, AGI and 8 income items in the top 0.001%, 0.01%, 0.1% and 1% of AGI, returns other than dependent filers' |
@@ -1503,9 +1532,10 @@ after another on one machine with one GPU it would be roughly 20 hours.
 ## 8. Known limitations
 
 **Data and translation.**
-- The capital loss carryovers grow with their loss's factor, not with Table 1.4A's carryover lines ("Loss
-  carryovers"), and are not targeted: their totals miss the table's by up to a third (2012 long-term 0.65 of the
-  table's; 2023 short-term 0.63).
+- The capital loss carryovers are targeted only in past years (2015-2023); after 2023 they grow with CBO's AGI per
+  return, and no series of carryovers exists to check them against. Almost no return in the file holds both a
+  short-term and a long-term carryover (0.01 million in 2023), because each PUF holder's carryover is drawn all
+  short-term or all long-term ("Loss carryovers").
 - Capital gains at generation (option (d), 30 November 2026). Generation draws this year's two nets and the two
   carryovers and computes `kg_st` and `kg_lt` from them, so this year's net no longer depends on a carryover cancelling
   a loss read from another band (before, 31% of the 2015 returns with a carryover held a this-year loss when read that
