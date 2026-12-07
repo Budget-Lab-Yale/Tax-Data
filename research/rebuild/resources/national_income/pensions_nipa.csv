@@ -1,0 +1,56 @@
+year,item,value_bn,source
+2015,si_contrib,854.7343,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2015,si_benefits_ss,871.793,NIPA 3.12 line 5 (W823RC)
+2015,si_benefits_ui,32.545,NIPA 3.12 line 7 (A1589C)
+2015,pension_contrib_household,380.165,NIPA 7.20 line 7 (Y208RC)
+2015,pension_benefits,1160.526,NIPA 7.20 line 21 (Y235RC)
+2016,si_contrib,873.6129,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2016,si_benefits_ss,896.472,NIPA 3.12 line 5 (W823RC)
+2016,si_benefits_ui,32.038,NIPA 3.12 line 7 (A1589C)
+2016,pension_contrib_household,400.55,NIPA 7.20 line 7 (Y208RC)
+2016,pension_benefits,1176.519,NIPA 7.20 line 21 (Y235RC)
+2017,si_contrib,914.7034,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2017,si_benefits_ss,926.072,NIPA 3.12 line 5 (W823RC)
+2017,si_benefits_ui,30.186,NIPA 3.12 line 7 (A1589C)
+2017,pension_contrib_household,428.281,NIPA 7.20 line 7 (Y208RC)
+2017,pension_benefits,1248.876,NIPA 7.20 line 21 (Y235RC)
+2018,si_contrib,952.3203,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2018,si_benefits_ss,972.412,NIPA 3.12 line 5 (W823RC)
+2018,si_benefits_ui,27.618,NIPA 3.12 line 7 (A1589C)
+2018,pension_contrib_household,459.911,NIPA 7.20 line 7 (Y208RC)
+2018,pension_benefits,1328.558,NIPA 7.20 line 21 (Y235RC)
+2019,si_contrib,994.6256,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2019,si_benefits_ss,1030.743,NIPA 3.12 line 5 (W823RC)
+2019,si_benefits_ui,27.477,NIPA 3.12 line 7 (A1589C)
+2019,pension_contrib_household,491.678,NIPA 7.20 line 7 (Y208RC)
+2019,pension_benefits,1414.142,NIPA 7.20 line 21 (Y235RC)
+2020,si_contrib,1007.1965,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2020,si_benefits_ss,1077.928,NIPA 3.12 line 5 (W823RC)
+2020,si_benefits_ui,527.988,NIPA 3.12 line 7 (A1589C)
+2020,pension_contrib_household,512.867,NIPA 7.20 line 7 (Y208RC)
+2020,pension_benefits,1543.684,NIPA 7.20 line 21 (Y235RC)
+2021,si_contrib,1081.2091,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2021,si_benefits_ss,1114.6,NIPA 3.12 line 5 (W823RC)
+2021,si_benefits_ui,314.217,NIPA 3.12 line 7 (A1589C)
+2021,pension_contrib_household,574.988,NIPA 7.20 line 7 (Y208RC)
+2021,pension_benefits,1667.091,NIPA 7.20 line 21 (Y235RC)
+2022,si_contrib,1181.7859,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2022,si_benefits_ss,1211.504,NIPA 3.12 line 5 (W823RC)
+2022,si_benefits_ui,23.952,NIPA 3.12 line 7 (A1589C)
+2022,pension_contrib_household,611.448,NIPA 7.20 line 7 (Y208RC)
+2022,pension_benefits,1633.708,NIPA 7.20 line 21 (Y235RC)
+2023,si_contrib,1256.7674,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2023,si_benefits_ss,1356.973,NIPA 3.12 line 5 (W823RC)
+2023,si_benefits_ui,33.058,NIPA 3.12 line 7 (A1589C)
+2023,pension_contrib_household,659.636,NIPA 7.20 line 7 (Y208RC)
+2023,pension_benefits,1724.161,NIPA 7.20 line 21 (Y235RC)
+2024,si_contrib,1324.6111,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2024,si_benefits_ss,1447.994,NIPA 3.12 line 5 (W823RC)
+2024,si_benefits_ui,36.237,NIPA 3.12 line 7 (A1589C)
+2024,pension_contrib_household,704.475,NIPA 7.20 line 7 (Y208RC)
+2024,pension_benefits,1815.406,NIPA 7.20 line 21 (Y235RC)
+2025,si_contrib,1371.962,"NIPA 3.6 lines 5, 7, 24, 28 and 26 x 12.4/15.3 (L30605 + A1581C + L30622 + CON544 + CON520 x 0.8105)"
+2025,si_benefits_ss,1569.966,NIPA 3.12 line 5 (W823RC)
+2025,si_benefits_ui,36.862,NIPA 3.12 line 7 (A1589C)
+2025,pension_contrib_household,744.685,NIPA 7.20 line 7 (Y208RC)
+2025,pension_benefits,1925.81,NIPA 7.20 line 21 (Y235RC)

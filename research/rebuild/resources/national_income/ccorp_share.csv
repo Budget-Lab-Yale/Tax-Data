@@ -1,0 +1,7 @@
+version,net_worth_group_lo,net_worth_group_hi,ccorp_share,ccorp_share_se,ccorp_share_rest_by_mix,ccorp_share_2016,ccorp_share_2019,ccorp_share_2022,households_pooled,group_unit
+national,0.00000,100.00000,0.12133,0.01258,0.12451,0.12395,0.11739,0.12265,16620,percentile of SCF tax units ranked by net worth
+by_wealth,0.00000,90.00000,0.04267,0.01143,0.04267,0.07557,0.02784,0.02461,12227,percentile of SCF tax units ranked by net worth
+by_wealth,90.00000,99.00000,0.12761,0.02055,0.12932,0.12240,0.10854,0.15189,3042,percentile of SCF tax units ranked by net worth
+by_wealth,99.00000,99.90000,0.14225,0.02641,0.14603,0.16459,0.17450,0.08766,1242,percentile of SCF tax units ranked by net worth
+by_wealth,99.90000,99.99000,0.11381,0.03193,0.11705,0.11187,0.09226,0.13732,773,percentile of SCF tax units ranked by net worth
+by_wealth,99.99000,100.00000,0.10358,0.03257,0.10869,0.07008,0.07832,0.16235,323,percentile of SCF tax units ranked by net worth

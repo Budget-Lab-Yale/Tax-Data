@@ -1446,3 +1446,27 @@ and trims applied and re-verified at production Slurm settings; full log in
     `check` `39s`; exact column order across `file_2025` (557 cols, weight `1.08e-12`), `fit.csv` (flags exact,
     `3.64e-15`), `taxes_output_final` (127 cols, max abs `$1.9e-6`), and `tax_units_2025` (188 cols, `<= 2.6e-12`
     relative, `$4.7e-10` max on zero-basis entries).
+
+**7 December: national income inside the pipeline (branch `rebuild-ni-pipeline`; John approved the plan 7 December;
+not merged).** The national income code of branch `ni-divs` is merged and moved into `pipeline/national_income/`.
+The year file now carries national income allocated to tax units as 27 `ni_` columns (26 outside 2019, which alone
+has estate tax inputs), computed with the final weights in the two functions that write a final year file:
+`state_joint.write_year_files` for past years and `tilt.solve_and_write` for projection years. The file is written
+once. Only the final configuration of 20 November is computed (`national_income/final.py`); the alternative columns
+are gone from the pipeline code, and `national_income/switches.py` stays a research tool on finished files, with a
+preset `final` that reproduces `final.py`. A projection year drops its start file's columns and computes its own.
+Years after 2025 read the 2025 file (pension benefits) and years after 2026 the 2026 file (the wage base), so
+`run.py --slurm` now runs 2024, 2025 and 2026 one after another before 2027-2075. Nothing in the final configuration
+reads 2019 (the Forbes overlay is off). The Tax-Simulator file carries the columns after production's 188; both tax
+models find their columns by name and read none beginning `ni_`. Tests on the installed run of 1 December, each
+against a control run of the unmodified base commit (`explore/2026-12-07/ni_pipeline/RESULTS.md`):
+- 2019 and 2015 integrated step, and 2024-2027 in order: the weights and all 555-557 earlier columns identical to the
+  control's, the state weights and the fit identical, the national income columns equal on every record to the
+  `ni-divs` code run on the same file, and every check passed. Against the installed files the weights differ by at
+  most 1.8e-9 of a unit per record. A few hundred other columns differ by up to 3e-8 relative. The control shows the
+  same differences, so they lie between `606ac39` and `3213b72`, not in this branch.
+- 2019: the Forbes records' rate is 19.40% and their pre-tax national income $98.13 billion, against the memo's 19.12%
+  and $98.08 billion. The memo's numbers come back exactly from the old code on the file of 13 November that it used;
+  the difference is the newer file.
+- Cost: no change in run time beyond the usual variation; the same peak memory in past years (the solve sets it);
+  1.1-3.0 GB more in projection years (11.0-11.6 GB, of the 24 GB the step asks for).

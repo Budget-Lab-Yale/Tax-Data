@@ -60,6 +60,7 @@ import scipy.linalg as sl
 import scipy.sparse as sp
 
 from shared import common
+from national_income import final as NIF
 from reweight import solver as SV
 from reweight import sparse_table
 from reweight import state_targets as ST
@@ -1215,12 +1216,22 @@ def state_fit(df, filer, w1, wis, specs, fit, Q, ht2, areas, tgn, od):
 
 
 def write_year_files(a, year, od, df, w1, Q, areas, info, within_near):
-    """The year's file with the new national weights; the state weights file (one row per record and area: id, state,
-    weight); each record's shares in full, for the projection years; and the check of the state weights file."""
+    """The year's file with the new national weights and the national income columns; the state weights file (one
+    row per record and area: id, state, weight); each record's shares in full, for the projection years; and the
+    check of the state weights file."""
+    # 1. The inputs step's file with the final weights.
     tb = pq.read_table(f'{a.run}/{year}/tilt/y{year}/file_{year}.parquet')
     tb = tb.set_column(tb.schema.get_field_index('weight'), 'weight', pa.array(w1))
+    # 2. The national income columns, computed on the records in hand with the final weights (national_income/
+    #    final.py), appended after the file's own columns. Their checks stop the run on a failure. A past year reads
+    #    no other year's file; the folder of final files is passed for the rule that a projection year needs.
     fd = f'{od}/tilt/y{year}'
     os.makedirs(fd, exist_ok=True)
+    ni, ni_checks = NIF.add_columns(tb.select(NIF.READ).to_pandas(), year, f'{a.out}/final')
+    for name, values in ni.items():
+        tb = tb.append_column(name, pa.array(values))
+    ni_checks.to_csv(f'{fd}/national_income_checks.csv', index=False)
+    # 3. Write the year's file, once.
     pq.write_table(tb, f'{fd}/file_{year}.parquet', compression='zstd')
     del tb
     ids = df['record_id'].to_numpy()

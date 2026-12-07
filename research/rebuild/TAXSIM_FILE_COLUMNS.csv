@@ -187,3 +187,30 @@ forbes_rank_group,default,"production's value for an ordinary record (missing); 
 forbes_donor_id,default,"production's value for an ordinary record (missing); on the Forbes list's records (billionaire = 1, only in a year with a list) missing. Tax-Simulator does not read it",,no
 forbes_net_worth,default,"production's value for an ordinary record (missing); on the Forbes list's records (billionaire = 1, only in a year with a list) net_worth. Tax-Simulator does not read it",,no
 forbes_fiscal_income,default,"production's value for an ordinary record (missing); on the Forbes list's records (billionaire = 1, only in a year with a list) missing. Tax-Simulator does not read it",,no
+ni_wages,national income,ni_wages (national_income/final.py),wages and salaries,no
+ni_employer_health,national income,ni_employer_health (national_income/final.py),employer contributions for health insurance,no
+ni_employer_pension,national income,ni_employer_pension (national_income/final.py),employer contributions to pension plans,no
+ni_employer_other_insurance,national income,ni_employer_other_insurance (national_income/final.py),"employer contributions for life insurance, workers' compensation and the like",no
+ni_employer_payroll_tax,national income,ni_employer_payroll_tax (national_income/final.py),employer contributions for government social insurance,no
+ni_proprietors,national income,ni_proprietors (national_income/final.py),"proprietors' income (sole proprietors, farms, partnerships)",no
+ni_rent_owner,national income,ni_rent_owner (national_income/final.py),rental income of owner-occupied homes,no
+ni_rent_tenant,national income,ni_rent_tenant (national_income/final.py),other rental income of persons,no
+ni_corp_dividends,national income,ni_corp_dividends (national_income/final.py),dividends of C corporations,no
+ni_corp_retained,national income,ni_corp_retained (national_income/final.py),undistributed profits of C corporations,no
+ni_corp_tax,national income,ni_corp_tax (national_income/final.py),"the corporate tax (federal, state and local, and foreign)",no
+ni_scorp,national income,ni_scorp (national_income/final.py),S corporation profits,no
+ni_interest,national income,ni_interest (national_income/final.py),net interest,no
+ni_government_dividends,national income,ni_government_dividends (national_income/final.py),net dividends received by government,no
+ni_other,national income,ni_other (national_income/final.py),business current transfers and the surplus of government enterprises,no
+ni_production_taxes,national income,ni_production_taxes (national_income/final.py),"taxes on production and imports less subsidies (federal, state and local)",no
+ni_pension_contributions,national income,ni_pension_contributions (national_income/final.py),private pension contributions taken out (negative),no
+ni_pension_benefits,national income,ni_pension_benefits (national_income/final.py),private pension benefits put in,no
+ni_pension_surplus,national income,ni_pension_surplus (national_income/final.py),the private pension systems' primary surplus,no
+ni_social_insurance_contributions,national income,ni_social_insurance_contributions (national_income/final.py),Social Security and unemployment insurance contributions taken out (negative),no
+ni_social_insurance_benefits,national income,ni_social_insurance_benefits (national_income/final.py),Social Security and unemployment benefits put in,no
+ni_social_insurance_surplus,national income,ni_social_insurance_surplus (national_income/final.py),the social insurance systems' primary surplus,no
+ni_pretax,national income,ni_pretax (national_income/final.py),pre-tax national income: the sum of the columns above,no
+ni_corp_tax_federal,national income,ni_corp_tax_federal (national_income/final.py),the federal part of ni_corp_tax,no
+ni_production_taxes_federal,national income,ni_production_taxes_federal (national_income/final.py),"the federal taxes on production, before subsidies, with the record shares of ni_production_taxes",no
+ni_payroll_addback,national income,ni_payroll_addback (national_income/final.py),"the Social Security contributions inside ni_social_insurance_contributions, as a positive amount (a tax rate that counts payroll tax adds them back to pre-tax income)",no
+ni_estate_tax,national income,ni_estate_tax (national_income/final.py),the federal estate tax borne as an heir (only in years with inputs in estate_tax.csv),no

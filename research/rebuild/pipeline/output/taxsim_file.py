@@ -1,6 +1,7 @@
 """The year file written as the file Tax-Simulator reads: tax_units_<year>.csv (and .parquet). "Production" is the
 Tax-Data pipeline that Tax-Simulator reads today; this file has production's 188 columns, in its order and with its
-conventions for missing values. Most columns come from the tax calculator's input converter
+conventions for missing values, followed by the year file's national income columns (national_income/final.py), which
+Tax-Simulator does not read. Most columns come from the tax calculator's input converter
 (shared/calculator_input.py); the rest are made here, and a few rules follow production's conventions. Records with a
 weight of 0 or less are left out, as in production. Reads <tilt>/file_<year>.parquet and writes <out>/taxsim/<run>/,
 with TAXSIM_FILE_COLUMNS.csv (where each column comes from) and taxsim_file_notes.txt (how many records each rule
@@ -16,6 +17,7 @@ import pyarrow.compute as pc
 import pyarrow.csv as pcsv
 import pyarrow.parquet as pq
 
+from national_income import final as NIF
 from shared import calculator_input as C
 from shared import common
 
@@ -366,6 +368,10 @@ def column_table():
             source = RULES[c] + (f' [converter: {source}]' if c not in ('divorce_year', 'age1', 'male1') else '')
         rows.append({'column': c, 'status': status, 'from the rebuild': source, 'what it is': what,
                      'read by Tax-Simulator (R, main)': 'no' if c in NOT_READ_BY_R else 'yes'})
+    # The national income columns follow production's 188, as the year file holds them.
+    for c, what in NIF.COLUMNS.items():
+        rows.append({'column': c, 'status': 'national income', 'from the rebuild': f'{c} (national_income/final.py)',
+                     'what it is': what, 'read by Tax-Simulator (R, main)': 'no'})
     return pd.DataFrame(rows)
 
 
@@ -390,6 +396,7 @@ def _read_live(path):
         'kg_lt_years_held', 'kg_lt_basis', 'parent_rank', 'part_se', 'value.primary_mortgage', 'value.other_mortgage',
         'billionaire', 'billionaire_rank', 'forbes_uri', 'net_worth', 'synthetic_top', 'calc_agi',
         *CONSUMPTION, *BASIS_FROM_FILE, *(f'dep_{p}{k}' for p in ('ssn', 'ctc') for k in (1, 2, 3)),
+        *NIF.COLUMNS,
     }
     tbl = pf.read(columns=[c for c in names if c in need])
     w = tbl['weight'].to_numpy(zero_copy_only=False).astype(float)
@@ -439,8 +446,12 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     common.say(f'taxsim file: input {INPUT}\noutput {OUT}')
     f, head, unread_nulls, col_order = _read_live(INPUT)
-    # 2. Build the frame and check it.
+    # 2. Build the frame and check it. The year file's national income columns follow production's 188.
     g, notes = build(f, unread_nulls=unread_nulls, col_order=col_order)
+    ni = [c for c in NIF.COLUMNS if c in f.columns]
+    assert ni, f'{INPUT} has no national income columns'
+    g = pd.concat([g, pd.DataFrame({c: f[c].to_numpy(float) for c in ni}, index=g.index)], axis=1)
+    notes.append(f'national income columns after production\'s 188: {len(ni)} ({", ".join(ni)})')
     del f
     notes = head + notes
     notes += check(g)

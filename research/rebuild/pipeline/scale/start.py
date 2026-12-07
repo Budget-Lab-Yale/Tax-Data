@@ -12,6 +12,7 @@ import pandas as pd
 
 from shared import common
 from shared import dollars as D
+from national_income import final as NIF
 from scale import non_micro_imputations as NMI
 from reweight import target_list as TLS
 from shared.common import TARGET_YEAR as Y
@@ -218,6 +219,8 @@ def start_from_year(spec):
                                            f'built {"on the real PUF" if real_start else "on synthetic filers"}')
     w = df['weight'].to_numpy(float)
     df = df.drop(columns=['weight_start']).rename(columns={'weight': f'weight_{s}'})
+    # The start's national income columns are dropped: the year computes its own after its weights are final.
+    df = NIF.drop_columns(df)
     # 2. Drop the columns of the non-microdata imputations and put back the drawn values of the columns they
     #    overwrote. The imputations are made again on this start.
     df = NMI.as_drawn(df)

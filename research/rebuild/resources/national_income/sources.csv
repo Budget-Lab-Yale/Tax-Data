@@ -1,0 +1,23 @@
+component,published_source,published_url,projection_series,projection_rule,downloaded
+wages,"NIPA Table 1.12 line 3, A034RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_wages,value = 0.99815 (the 2025 ratio) x gdp_wages,2026-11-10
+employer_health,"NIPA Table 6.11 line 32, B4923C",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_supplements,value = 0.37053 (the 2025 ratio) x gdp_supplements,2026-11-10
+employer_pension,"NIPA Table 6.11 line 23, B4934C",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_supplements,value = 0.25037 (the 2025 ratio) x gdp_supplements,2026-11-10
+employer_other_insurance,NIPA Table 6.11 lines 30 - 32 + 36,https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_supplements,value = 0.03940 (the 2025 ratio) x gdp_supplements,2026-11-10
+employer_payroll_tax,"NIPA Table 1.12 line 8, B039RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_supplements,value = 0.32014 (the 2025 ratio) x gdp_supplements,2026-11-10
+proprietors,"NIPA Table 1.12 line 9, A041RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_proprietors,value = 0.94987 (the 2025 ratio) x gdp_proprietors,2026-11-10
+rent_owner,NIPA Table 7.9 lines 9 + 12,https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_rent,value = 0.81347 (the 2025 ratio) x gdp_rent,2026-11-10
+rent_tenant,NIPA Table 1.12 line 12 less rent_owner,https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_rent,value = 0.20196 (the 2025 ratio) x gdp_rent,2026-11-10
+scorp,BEA S corporation prototype Table 4 line 11 less Table 2 line 29 (2015-2020); 2021-2025 NIPA 1.12 line 15 times 0.3396,https://www.bea.gov/sites/default/files/2022-02/prototype-nipa-estimates-of-profits-for-s-corporations-updates.pdf ; https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_corp,value = 0.28806 (the 2025 ratio) x gdp_corp,2026-11-10
+dividends_c,"NIPA 1.12 line 16 less 7.10 line 13 less S corporation distributions (prototype Table 2 line 39, 2015-2020; 0.8018 of scorp after 2020)",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_div,value = 0.53869 (the 2025 ratio) x gdp_div,2026-11-10
+dividends_gov,"NIPA Table 7.10 line 13, W065RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_div,value = 0.00348 (the 2025 ratio) x gdp_div,2026-11-10
+retained_c,NIPA Table 1.12 line 17 less S corporation undistributed profits,https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_corp,"corporate profits = 1.00829 x gdp_corp (the 2025 ratio); retained_c = that less scorp, dividends and the corporate taxes",2026-11-10
+corp_tax_federal,"NIPA Table 3.2 line 8, B075RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,rev_corp_cy,value = 1.01409 (the 2025 ratio) x rev_corp_cy,2026-11-10
+corp_tax_state,"NIPA Table 3.3 line 11, B102RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_corp,value = 0.04435 (the 2025 ratio) x gdp_corp,2026-11-10
+corp_tax_foreign,NIPA Table 1.12 line 14 less Tables 3.2 line 8 and 3.3 line 11,https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_corp,value = 0.00389 (the 2025 ratio) x gdp_corp,2026-11-10
+interest,"NIPA Table 1.12 line 18, W255RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp_interest,value = 0.30143 (the 2025 ratio) x gdp_interest,2026-11-10
+production_tax_federal,"NIPA Table 3.2 line 4, W007RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,rev_excise_customs_cy,value = 1.04219 (the 2025 ratio) x rev_excise_customs_cy,2026-11-10
+production_tax_state,"NIPA Table 3.3 line 6, W072RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp,value = 0.06060 (the 2025 ratio) x gdp,2026-11-10
+subsidies,"minus NIPA Table 1.12 line 20, A107RC (federal Table 3.2 line 36 plus state and local 3.3 line 31)",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp,value = -0.00397 (the 2025 ratio) x gdp,2026-11-10
+other,NIPA Table 1.12 lines 21 + 25,https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,gdp,value = 0.00764 (the 2025 ratio) x gdp,2026-11-10
+national_income,"NIPA Table 1.12 line 1, A032RC",https://apps.bea.gov/national/Release/TXT/NipaDataA.txt,(sum of the components),sum of the components,2026-11-10
+equity_ownership.csv,"Federal Reserve Z.1 (release of 10-11 September 2026), tables L.223, L.224, L.227 and the nonprofit table",https://www.federalreserve.gov/datadownload/Output.aspx?rel=Z1&filetype=zip,(none),shares held at 2025,2026-11-10
