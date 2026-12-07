@@ -1446,3 +1446,24 @@ and trims applied and re-verified at production Slurm settings; full log in
     `check` `39s`; exact column order across `file_2025` (557 cols, weight `1.08e-12`), `fit.csv` (flags exact,
     `3.64e-15`), `taxes_output_final` (127 cols, max abs `$1.9e-6`), and `tax_units_2025` (188 cols, `<= 2.6e-12`
     relative, `$4.7e-10` max on zero-basis entries).
+
+**7 December: capital loss carryovers targeted, and losses after 2023 grown with AGI (branch
+`rebuild-kg-carryover-targets`; John approved both fixes 7 December; not merged).** Two changes, tested on the installed
+draws without retraining (`explore/2026-12-07/kg_carryover_targets/RESULTS.md`):
+- Each past year 2015-2023 targets Table 1.4A's all-returns short-term and long-term loss carryovers (Schedule D lines
+  6 and 14), the number of returns and the amount (entry `irs_capital_loss_carryovers`; errors borrowed as for the
+  other Table 1.4A totals; every filer, dependent filers included). Before, the reweighting saw only lines 7 and 15,
+  which hold this year's loss and the carryover together, and divided them badly: 2023's this-year short-term losses
+  were $239 billion against SOI's range of $131-156 billion, and 2022's $140 billion against $389-406 billion. With
+  the targets every tested year (2015, 2019, 2021-2023) converged within the 200-step budget (85-165 steps), the four
+  totals are met within half a standard error, no other target's miss grew by more than 0.14 standard error, and this
+  year's short-term and long-term losses are inside SOI's ranges in every tested year.
+- After 2023 the losses of `kg_st` and `kg_lt` and the two carryovers grow with CBO's AGI per return
+  (`agi_per_return`), one factor per record, and the loss of each line gets exactly its carryover's factor
+  (`projection_steps.LOSSES_GROW_AS`; the run stops otherwise). Gains keep CBO's capital gains line, and the 2024
+  filing-season blend now applies to gains only. Before, losses grew with CBO's capital gains per return, which raised
+  2023's this-year short-term losses by 71% by 2026, and the carryover and the loss got different total factors, so
+  all 6,095 short-term and 6,666 long-term records holding only a carryover had a this-year net other than zero in
+  2024 (as large as $1.57 million). Now none do. Grown from the new 2023, this year's short-term losses are $151
+  billion in 2024, $170 billion in 2026 and $237 billion in 2035 (before $342, $444 and $475 billion). Every projection
+  year tested converged (7-27 steps of 150) with no target past one standard error.

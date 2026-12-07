@@ -163,6 +163,11 @@ and sample households in each wave.
   $50,000-75,000 cells 2.21 million returns too high; in 2018 those two groups are one, $40,000-75,000, for every age,
   and the 26-34 cell is the row's total less its other columns. Any other row that does not add up stops the run.
 - Table 1.3's capital loss is the loss allowed on the return (at most $3,000, $1,500 if married filing separately).
+- Table 1.4A gives four all-returns totals, each a number of returns and an amount: the net short-term and net
+  long-term loss before the $3,000 limit (Schedule D lines 7 and 15 where negative, the carryover included; the file's
+  `kg_st` and `kg_lt`), and the short-term and long-term loss carryover (lines 6 and 14; `kg_st_carryover` and
+  `kg_lt_carryover`, since 7 December 2026). With both, the reweighting cannot meet a line's losses by trading this
+  year's loss against the carryover. The population is every filer, dependent filers included, as in SOI's all returns.
 - Table 2.1's taxes line is state and local taxes as limited, not total taxes paid. Its under-$25,000 and
   $25,000-50,000 groups are one group, under $50,000.
 - Cells with few returns are folded into coarser groups, defined as catalog groupings: the nonrefundable child credit
@@ -360,7 +365,9 @@ Each projection year's `targets.yaml` says `start: {from_year: 2023, run: y2023}
   the return that claims him; a married person under 18 is counted unmarried. The dependent filers' six cells (age
   range by married) are exact too, each grown with its population.
 - **Step 2, dollars.** Each dollar item is multiplied by one factor so that its total grows exactly at its series, or
-  per record for a per-unit series. Gains and losses get separate factors. The series, kind, whether the item is
+  per record for a per-unit series. Gains and losses get separate factors; the losses of `kg_st` and `kg_lt` and the
+  two loss carryovers grow per record with CBO's AGI per return, each loss by exactly its carryover's factor, and
+  the gains with CBO's capital gains line (7 December 2026). The series, kind, whether the item is
   targeted and its error are in `targets_config/projection_items.csv`; extra growth in percent a year, by item and
   range of years, is in `projection_add_factors.csv`, and every non-zero row carries a note saying who set it and why.
   After 2035 (settings `tilt.projection.cbo_last_year`) every series continues at the growth of its long-run
@@ -379,11 +386,11 @@ which sources exist.
 ### Past years (2015-2023)
 
 Every past year targets SOI's published tables, the surveys and the non-filer counts. About 1,300 targets after
-expansion (the installed files: 1,272 in 2015, 1,325 in 2019, 1,343 in 2023). In 2019:
+expansion (1,280 in 2015, 1,333 in 2019, 1,351 in 2023, with the loss carryovers of 7 December 2026). In 2019:
 
 | Kind | What | Targets |
 |---|---|---:|
-| `IRS` | Table 1.4 returns, income items and their holders by AGI group; Table 1.2 joint returns | 222 |
+| `IRS` | Table 1.4 returns, income items and their holders by AGI group; Table 1.2 joint returns; Table 1.4A's capital losses and loss carryovers | 230 |
 | `business` | business income and losses by AGI group, farm income overall | 128 |
 | `soi 1.3` | income items by filing status | 86 |
 | `soi 4.3` | the top 0.001%, 0.01%, 0.1% and 1% of returns | 72 |
@@ -421,7 +428,9 @@ The entries of every projection year's `targets.yaml`:
   growth by the item's trust: the weight on the November growth, 1, 2/3, 1/3 or 0 (`filing_season_trust.csv`). Items
   of full trust also target the returns with the item, and the number of returns is targeted as shares across the
   groups. These replace the items' national totals. The error is the root mean square miss of the November growth
-  against final SOI in past years (`filing_season_errors.csv`), at least 1%.
+  against final SOI in past years (`filing_season_errors.csv`), at least 1%. The losses of `kg_st` and `kg_lt` keep
+  their national totals: the November line counts a loss only up to the $3,000 limit, and the losses do not follow the
+  blend.
 - `amt_cbo`: the start file's number of AMT returns times CBO's growth in that number; none after 2035. 5%.
 - `net_worth_z1`: the start file's household net worth times the growth of the Financial Accounts' household net worth
   (after 2025 at a fixed ratio to GDP). 2%.
