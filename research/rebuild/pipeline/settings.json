@@ -1369,8 +1369,7 @@
  }
  },
  "state_weights": {
-  "_what": "State weights for every year: lib is the folder each past year links to (the pinned calculator; SOI's coefficients of variation come from the training folder's targets/soi_cv); tolerance and nonfiler_tolerance set the state targets' standard errors; tau is as in tilt.reweighting, and newton_budget is the integrated solve's Newton steps a year. See FEATURES.md, \"State weights\".",
-  "lib": "/nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/2026-11-03/pin1103/lib",
+  "_what": "State weights for every year: SOI's coefficients of variation come from the training folder's targets/soi_cv, and the calculator is checked out per year from taxes.repo at taxes.commit (reweight/taxes.pin); tolerance and nonfiler_tolerance set the state targets' standard errors; tau is as in tilt.reweighting, and newton_budget is the integrated solve's Newton steps a year. See FEATURES.md, \"State weights\".",
   "tolerance": 0.02,
   "tau": 1000,
   "nonfiler_tolerance": 0.02,
