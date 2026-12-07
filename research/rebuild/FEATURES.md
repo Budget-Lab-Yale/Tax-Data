@@ -1377,11 +1377,61 @@ its 2023 split.
 column, the non-microdata columns and the `calc_*` columns; for past years after the state solve, the file in
 `final/<year>/tilt/y<year>/`.
 
+**National income** (`national_income/final.py`, with the rules in `national_income/rules.py` and `estate_tax.py`
+and the settings in the `national_income` section of `settings.json`). Each year file carries national income
+allocated to tax units as 27 columns whose names begin `ni_`. They are computed with the final weights in the step
+that writes the year file, and the file is written once, with them:
+
+1. For a past year, in the integrated solve (`reweight/state_joint.py`, `write_year_files`).
+2. For a projection year, in the national solve (`reweight/tilt.py`, `solve_and_write`). A projection year starts
+   from the 2023 or 2024 file and drops that file's national income columns on reading (`scale/start.py`).
+
+These two functions are the only places a final year file is written. The columns are:
+
+- sixteen components of national income: wages; employer contributions for health insurance, pensions, other
+  insurance and social insurance; proprietors' income; owner-occupied and other rent; C corporation dividends,
+  retained earnings and corporate tax; S corporation profits; net interest; government dividends; business transfers
+  and government enterprises; taxes on production less subsidies;
+- six flows that move pension and social insurance money from workers to retirees (contributions taken out, benefits
+  put in, and each system's surplus);
+- `ni_pretax`, pre-tax national income, the sum of the twenty-two;
+- four taxes for effective tax rates: the federal corporate tax and the federal taxes on production (each with the
+  record shares of the component it belongs to), the Social Security contributions inside the flows, and the federal
+  estate tax borne as an heir.
+
+Each component is a national total for the year (`resources/national_income/controls.csv`) spread over the records
+by one rule. The rules are the final configuration John chose on 20 November 2026
+(`explore/2026-11-20/divs_by_holdings/`): income missing from returns split half by PSZ's rule and half by AS's audit
+stand-in; business losses erased before the gap is spread; C corporation profits split among retirement plans,
+nonprofits and government, and households, the households' part in proportion to stock held; the corporate tax a
+quarter by wages and three quarters over capital by AS's asset shares, household equity again by stock held; Forbes
+records under the same rules as everyone else; the estate tax spread over the year's largest inheritances, 2.8 heirs
+per taxable estate. The estate tax needs the year's net estate tax and number of taxable returns
+(`resources/national_income/estate_tax.csv`), which are in hand for 2019 only, so only the 2019 file has the column.
+
+Two inputs come from other years' files. A pension benefit total after 2025 keeps 2025's ratio of the national
+total to the file's own benefits, so a year after 2025 reads the 2025 file. The Social Security wage base after 2026
+grows with the file's average wage per worker since 2026, so a year after 2026 reads the 2026 file and takes its own
+records from memory. With `--slurm`, `run.py`
+runs 2024, then 2025, then 2026, and then 2027 to the last year. A settings file without a `national_income` section
+(any made before December 2026) gets the pipeline's own section when `run.py` copies it into a year's folder.
+
+Checks that stop the run: each component sums to its national total within `checks.dollars`; each system's three
+flows sum to zero; pre-tax national income equals national income in total and the sum of its parts on every record;
+the federal taxes equal their totals; no column has a missing value. The checks are written beside the year file as
+`national_income_checks.csv`.
+
+`national_income/switches.py` is a research tool that the pipeline does not call. It recomputes the columns on a
+finished file under other choices (the presets `ours`, `psz` and `as`, and single switches); its preset `final`
+checks, record by record, that it gives the same columns as `final.py`.
+
 **The Tax-Simulator file** (`output/taxsim_file.py`, stage `taxsim_file`): reads only the needed columns from the year
 file (checking Parquet metadata null counts for unread columns) and writes Tax-Simulator's
 `tax_units_<year>.csv` (written with PyArrow's multi-threaded CSV writer) and `.parquet`, production's 188 columns in
-its order with its conventions for missing values,
-in `taxsim/y<year>/`. Where each column comes from is `TAXSIM_FILE_COLUMNS.csv`, written beside the output and copied to
+its order with its conventions for missing values, then the year file's national income columns,
+in `taxsim/y<year>/`. Both tax models find their columns by name: the R Tax-Simulator reads the whole file with
+`fread` and uses the columns it names; tax-simulator-gpu reads every numeric column and lists those it does not use.
+Neither reads a column beginning `ni_`. Where each column comes from is `TAXSIM_FILE_COLUMNS.csv`, written beside the output and copied to
 `research/rebuild/`. The record id is written as `id`; Tax-Simulator's `kg_lt` includes distributions.
 
 **The package for a PUF holder** (`output/package.py`, stage `package`, only with `generation.filers` `real_puf`):
