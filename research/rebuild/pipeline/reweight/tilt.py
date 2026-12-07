@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from shared import common
+from national_income import final as NIF
 from scale import non_micro_imputations as NMI
 from scale import start as START
 from reweight import solver as SV
@@ -594,7 +595,14 @@ def solve_and_write(P, t_start):
     starts = start_outputs(P)
     fit = SV.fit_table(w0, w1, P['F'], P['T'], P['se'], P['averages'], P['rows'], P['identity'])
     fit.to_csv(f'{common.TILT}/fit.csv', index=False)
-    with_weights(g19, w0, w1).to_parquet(f'{common.TILT}/file_{Y}.parquet', index=False)
+    # The national income columns, computed on the records in hand with the final weights (national_income/final.py)
+    # and appended after the file's own columns; their checks stop the run on a failure. A projection year after 2025
+    # reads two other years' final files, in the run's folder of final files (the parent of this year's folder).
+    out = with_weights(g19, w0, w1)
+    ni, ni_checks = NIF.add_columns(out[NIF.READ], Y, os.path.dirname(common.OUT))
+    ni_checks.to_csv(f'{common.TILT}/national_income_checks.csv', index=False)
+    pd.concat([out, pd.DataFrame(ni, index=out.index)], axis=1).to_parquet(f'{common.TILT}/file_{Y}.parquet', index=False)
+    del out, ni
     factors, tax_lines = weight_outputs(g19, w0, w1, fit, P['grp'], P['nmi_ctx'], P['tax_ctx'], P['calc_rows'])
     write_summary(g19, P['top'], w0, w1, P['w_plain'], P['w_status'], g19['net_worth'].to_numpy(float), len(P['T']), P['fixed'],
                   info, P['feas'], fit, factors, P['prescaled'], P['precheck_lines'], starts, tax_lines, P['nmi_ctx'],

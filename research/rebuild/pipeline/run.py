@@ -165,8 +165,13 @@ def link(src, dst):
 
 def run_settings(src, dest, out=None, year=None):
     """Copy the settings file src to dest with paths.out set to out, or with years.target set to year. A bare PCE file
-    name is made a full path, which the R stages need."""
+    name is made a full path, which the R stages need. A settings file without a national_income section (one made
+    before the national income columns were part of the pipeline, such as the settings of networks trained before
+    December 2026) gets the pipeline's own section, so every year's settings file records the rules its national
+    income columns used."""
     s = json.load(open(src))
+    if 'national_income' not in s:
+        s['national_income'] = json.load(open(f'{PIPELINE}/settings.json'))['national_income']
     if out is not None:
         s['paths']['out'] = out
         pce = s['paths']['raw']['pce']
@@ -183,6 +188,19 @@ def training_settings(train):
     if not os.path.exists(f'{train}/settings.json'):
         os.makedirs(train, exist_ok=True)
         run_settings(f'{PIPELINE}/settings.json', f'{train}/settings.json', out=os.path.abspath(train))
+
+
+def national_income_read_years(train):
+    """The years whose final files a later year's national income columns read (national_income/rules.py): the last
+    year of the pension table (every later year reads its pension benefits) and the last year with a published
+    Social Security wage base (every later year reads its average wage). Both are projection years, so the projection
+    years run in order up to the later of them before the rest start. The settings are the training folder's
+    national_income section, or the pipeline's when it has none (run_settings)."""
+    s = json.load(open(f'{train}/settings.json'))
+    ni = s['national_income'] if 'national_income' in s else json.load(open(f'{PIPELINE}/settings.json'))['national_income']
+    with open(f'research/rebuild/resources/national_income/{ni["tables"]["pensions"]}') as fh:
+        pension_last = max(int(line.split(',')[0]) for line in list(fh)[1:] if line.strip())
+    return sorted({pension_last, max(int(y) for y in ni['payroll']['wage_base'])})
 
 
 def years_from(text):
@@ -287,6 +305,7 @@ class Run:
                 else:
                     link(f, f'{T}/{os.path.basename(f)}')
             link(f'{I}/tilt/y{y}/file_{y}.parquet', f'{T}/file_{y}.parquet')
+            link(f'{I}/tilt/y{y}/national_income_checks.csv', f'{T}/national_income_checks.csv')
             link(f'{I}/fit.csv', f'{T}/fit.csv')
             link(f'{I}/solve_info.json', f'{T}/solve_info.json')
             link(f'{I}/state_weights_{y}.parquet', f'{self.out}/files/state_weights_{y}.parquet')
@@ -440,7 +459,9 @@ def years(a):
         return
 
     # 3. With --slurm: one job array per past-year step, each year's task waiting for the same year's previous step;
-    #    then 2024 (after 2023), the later years (after 2024), the check (after everything) and the Tax-Simulator files.
+    #    then 2024 (after 2023); then, one after another, the projection years whose final files later years' national
+    #    income columns read (2025 for pension benefits, 2026 for the wage base: national_income_read_years); then the
+    #    other projection years (after the last of those); the check (after everything) and the Tax-Simulator files.
     sl = Slurm(run.out, a.gpu_partition)
     base = ['year-step', run.train, run.out, '--side', run.side]
     arr = ','.join(str(y) for y in past)
@@ -449,11 +470,17 @@ def years(a):
         job = sl.submit(s, s, base + [s], array=arr, after=job)
     done = [job]
     if future:
-        j24 = sl.submit('2024', 'future', base + ['future'], array=str(FUTURE_FIRST), after=f'{job}_{BASE_YEAR}', kind='afterok')
-        done.append(j24)
-        if a.last_year > FUTURE_FIRST:
-            done.append(sl.submit('future', 'future', base + ['future'], array=f'{FUTURE_FIRST + 1}-{a.last_year}',
-                                  after=j24, kind='afterok'))
+        prev = sl.submit('2024', 'future', base + ['future'], array=str(FUTURE_FIRST), after=f'{job}_{BASE_YEAR}', kind='afterok')
+        done.append(prev)
+        read = [y for y in national_income_read_years(run.train) if FUTURE_FIRST < y <= a.last_year]
+        for y in read:
+            prev = sl.submit(str(y), 'future', base + ['future'], array=str(y), after=prev, kind='afterok')
+            done.append(prev)
+        rest = [y for y in future if y > FUTURE_FIRST and y not in read]
+        assert not read or not rest or min(rest) > max(read), 'a projection year before a year that later years read'
+        if rest:
+            done.append(sl.submit('future', 'future', base + ['future'], array=f'{min(rest)}-{max(rest)}',
+                                  after=prev, kind='afterok'))
     check = sl.submit('check', 'check', base + ['check'], after=':'.join(done), kind='afterany')
     if a.taxsim:
         sl.submit('taxsim', 'taxsim', base + ['taxsim'], array=','.join(str(y) for y in every), after=check, kind='afterok')

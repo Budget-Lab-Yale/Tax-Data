@@ -1,39 +1,25 @@
-"""National income allocated to tax units: the minimum version.
+"""National income allocated to tax units: the rules and tables that the pipeline's national income columns use.
 
-This module adds to a finished year file one column for each component of national income, named ni_<component>,
-and the tax columns that an effective tax rate needs. Each component is a published national total for the year
-(the table resources/national_income/controls.csv) spread over the records by a rule that uses items the networks
-drew. Every column sums over the file, with the file's weights, to its control total, and the components sum to
-national income. The weights do not move.
+Each component of national income is a published national total for the year (the table
+resources/national_income/controls.csv) spread over the records by a rule that uses items the networks drew. This
+module holds the tables, the record items the rules read, and the rules that the final configuration
+(national_income/final.py, which the reweighting step calls) and the research tool national_income/switches.py both
+use. The method follows Piketty, Saez and Zucman (PSZ) and Auten and Splinter (AS). Pre-tax national income moves the
+pension and social insurance flows from workers to retirees, as in PSZ's programs: contributions are taken out,
+benefits are put in, and the difference between them (the systems' primary surplus) is spread so that the total does
+not change.
 
-The method follows Piketty, Saez and Zucman (PSZ) and Auten and Splinter (AS), with three additions. The Forbes
-records get their business and corporate income from the yields that Balkir, Saez, Yagan and Zucman (BSYZ) measured,
-and their dollars are taken off each control total before the rest is spread. Retained earnings and the corporate tax
-also reach the owners of private C corporations, through business equity times a C corporation share. Where a choice
-is open, the module writes one column for each way of making it: pass-through losses erased or kept, production
-taxes spread by factor income or by consumption or left out (and taxes on products treated apart from the rest),
-two C corporation shares, and six rules for the corporate tax. Each corporate tax column is also split into its
-federal, state and local, and foreign parts, so that an effective tax rate on federal taxes can leave the other
-parts out of both its numerator and its denominator.
-
-Pre-tax national income then moves the pension and social insurance flows from workers to retirees, as in PSZ's
-programs: contributions are taken out, benefits are put in, and the difference between them (the systems' primary
-surplus) is spread so that the total does not change. A second total follows AS's concept: social insurance
-benefits are left out, and private pensions follow AS's distribution approach.
-
-The module runs on finished files with --run. It is not called by the reweighting step. The settings are the
-section "national_income" of settings.json. The output columns are described in the run folder's README.md
-(for the first runs, /nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/2026-11-09/national_income/runs/README.md).
+The settings are the section "national_income" of settings.json. FEATURES.md, "6. Output", describes the columns.
 """
-import argparse
 import os
-import time
 
 import numpy as np
 import pandas as pd
 
 from shared import common
 
+assert 'national_income' in common.SETTINGS, \
+    'the settings file has no national_income section; run.py run_settings adds the pipeline\'s own section'
 S = common.SETTINGS['national_income']
 RES = os.path.join(common.RESOURCES, 'national_income')
 BN = 1e9
@@ -47,14 +33,8 @@ COMPONENTS = ['wages', 'employer_health', 'employer_pension', 'employer_other_in
 CORP_TAX_ROWS = ['corp_tax_federal', 'corp_tax_state', 'corp_tax_foreign']
 PRODUCTION_ROWS = ['production_tax_federal', 'production_tax_state', 'subsidies']   # subsidies are negative
 
-# The two ways of treating reported pass-through losses (decision D1), and the ways of treating production taxes:
-# the three of decision D3 (factor income, consumption, left out) and two that treat taxes on products apart
-# (production_taxes).
-LOSS_WAYS = ['erase', 'keep']
-PRODUCTION_WAYS = ['factor', 'consumption', 'none', 'basic', 'mixed']
-
-# The items read from the year file. Those in CARRIED are also written to the output, so that a report can group
-# and rank the records without reading the year file again.
+# The items the research tool switches.py reads from the year file. Those in CARRIED are also written to its
+# output, so that a report can group and rank the records without reading the year file again.
 CARRIED = ['record_id', 'weight', 'billionaire', 'married', 'n_dep', 'age_range', 'age1', 'age2', 'filer', 'calc_agi',
            'net_worth', 'calc_liab_iit_net', 'calc_liab_pr', 'wages', 'capital_gains', 'dividends', 'txbl_int',
            'exempt_int', 'gross_ss', 'gross_pens_dist']
@@ -151,22 +131,33 @@ def weighted_percentile(x, w):
     return p
 
 
-def wage_base(year, run):
+def wage_base(year, run, df):
     """The Social Security wage base of the year. Published bases are in the settings. A later year's base is the
-    last published base grown as the average wage per worker grows in the files."""
+    last published base grown as the average wage per worker grows in the files: the year's own records (df, the
+    data frame in hand) against the file of the last published year, read from the run's folder of final files."""
     bases = {int(k): float(v) for k, v in S['payroll']['wage_base'].items()}
     if year in bases:
         return bases[year]
     last = max(bases)
-    return bases[last] * average_wage(year, run) / average_wage(last, run)
+    assert df is not None, f'the wage base of {year} needs the year\'s own records'
+    then = read_year(run, last, ['weight', 'wages1', 'wages2'])
+    return bases[last] * average_wage(df) / average_wage(then)
 
 
-def average_wage(year, run):
-    """The average wage per worker in a year's file: wages over the weighted count of people with wages."""
-    d = pd.read_parquet(FOLDER_FILE.format(run=run, year=year), columns=['weight', 'wages1', 'wages2'])
+def average_wage(d):
+    """The average wage per worker in a file: wages over the weighted count of people with wages."""
     w = d['weight'].to_numpy(float)
     pay = d[['wages1', 'wages2']].to_numpy(float)
     return float((w[:, None] * pay).sum() / (w[:, None] * (pay > 0)).sum())
+
+
+def read_year(run, year, columns):
+    """Another year's final file, read from the run's folder of final files (<run>/<year>/tilt/y<year>/). The
+    national income columns of a projection year read two such files: the last year of the pension table (for
+    benefits) and the last year with a published wage base. run.py makes those years finish first."""
+    path = FOLDER_FILE.format(run=run, year=year)
+    assert os.path.exists(path), f'national income for a later year needs {year}\'s final file, {path}'
+    return pd.read_parquet(path, columns=columns)
 
 
 # ---- Functions every component uses ----
@@ -336,8 +327,7 @@ def forbes_yield_scale(year, df, w, C, run):
     base = int(S['forbes']['base_year'])
     if year == base:
         return 1.0, 1.0
-    d = pd.read_parquet(FOLDER_FILE.format(run=run, year=base), columns=['weight', 'value.equities',
-                                                                          'value.pass_throughs', 'value.re_fund'])
+    d = read_year(run, base, ['weight', 'value.equities', 'value.pass_throughs', 'value.re_fund'])
     pub0, priv0 = yield_ratios(d, item(d, 'weight'), control_totals(base)[0])
     pub, priv = yield_ratios(df, w, C)
     return pub / pub0, priv / priv0
@@ -488,34 +478,6 @@ def losses_two_ways(parts, total, w, forbes, what):
     return erased, kept
 
 
-def proprietors(df, w, C, ctx):
-    """Proprietors' income with the inventory and depreciation adjustments: Schedule C, Schedule F and
-    partnership income, each type's losses treated separately, in the two ways of decision D1. The Forbes records
-    get the overlay's pass-through profit. The columns ending in _ccnat use the overlay built with the national C
-    corporation share."""
-    parts = {'sole_prop': item(df, 'sole_prop'), 'farm': item(df, 'farm'), 'partnership': partnership_net(df)}
-    out = {}
-    for suffix, fo in [('', ctx['forbes']), ('_ccnat', ctx['forbes_national'])]:
-        total = C['proprietors'] - float((w * fo['proprietors']).sum())
-        erased, kept = losses_two_ways(parts, total, w, fo['forbes'], 'proprietors')
-        out[f'ni_proprietors_erase{suffix}'] = erased + fo['proprietors']
-        out[f'ni_proprietors_keep{suffix}'] = kept + fo['proprietors']
-    return out
-
-
-def scorp(df, w, C, ctx):
-    """S corporation profits (BEA's prototype accounts): S corporation income, in the two ways of decision D1. The
-    Forbes records get the overlay's S corporation profit. The columns ending in _ccnat use the overlay built with the
-    national C corporation share."""
-    out = {}
-    for suffix, fo in [('', ctx['forbes']), ('_ccnat', ctx['forbes_national'])]:
-        total = C['scorp'] - float((w * fo['scorp']).sum())
-        erased, kept = losses_two_ways({'scorp': scorp_net(df)}, total, w, fo['forbes'], 'S corporations')
-        out[f'ni_scorp_erase{suffix}'] = erased + fo['scorp']
-        out[f'ni_scorp_keep{suffix}'] = kept + fo['scorp']
-    return out
-
-
 # ---- Rental income ----
 
 def rent_owner(df, w, C, ctx):
@@ -539,109 +501,6 @@ def rent_tenant(df, w, C, ctx):
 
 
 # ---- Corporate income ----
-
-def ownership_legs(total, household_base, forbes_amount, w, ctx, what):
-    """A corporate amount split among owners by the Financial Accounts ownership shares of the year (AS's rule):
-    retirement accounts, nonprofits and government, and households. The household part goes first to the Forbes
-    records (the overlay's dollars) and the rest in proportion to household_base. Returns the column and its three
-    parts."""
-    O = ctx['ownership']
-    retirement = O['retirement'] * total * ctx['retirement']['equity']
-    nonprofit = O['nonprofit'] * total * ctx['nonprofit']
-    household = O['household'] * total - float((w * forbes_amount).sum())
-    assert household > 0, f'{what}: the Forbes records take more than the household part'
-    house = spread(household, household_base, w, what) + forbes_amount
-    return retirement + nonprofit + house, {'household': house, 'retirement': retirement, 'nonprofit': nonprofit}
-
-
-def dividends_c(df, w, C, ctx):
-    """Dividends of C corporations: split by the ownership shares; the household part in proportion to reported
-    dividends, the Forbes records keeping their drawn dividends."""
-    fo = ctx['forbes']
-    col, _ = ownership_legs(C['dividends_c'], item(df, 'dividends') * ~fo['forbes'], fo['dividends_c'], w, ctx,
-                            'dividends')
-    return {'ni_dividends_c': col}
-
-
-def retained_c(df, w, C, ctx):
-    """Undistributed profits of C corporations (decision 5: credited to shareholders): split by the ownership
-    shares; the household part in proportion to household corporate equity, public and private (decision 10).
-    Written for both versions of the C corporation share; each version has its own Forbes overlay."""
-    out = {}
-    for name, cc, fo in [('', ctx['cc'], ctx['forbes']), ('_ccnat', ctx['cc_national'], ctx['forbes_national'])]:
-        public, private_c = household_equity(df, cc, fo['forbes'])
-        col, legs = ownership_legs(C['retained_c'], public + private_c, fo['retained_c'], w, ctx, 'retained earnings')
-        out[f'ni_retained_c{name}'] = col
-        if not name:
-            for k, v in legs.items():
-                out[f'ni_retained_c_{k}'] = v
-    return out
-
-
-def corp_tax_as(df, w, total, ctx, cc, fo, equity_rule, db_rule):
-    """The corporate tax by AS's rule (decision 6).
-
-    1. A quarter by wages.
-    2. Three quarters by ownership of corporate capital, in four groups: household equity, household bonds (by
-       taxable interest), retirement accounts, and nonprofits and government (half per person, half by wages). The
-       groups take the year's equity ownership shares, with a fixed part of the household share (settings ownership
-       corp_tax household_bond_share) moved to bonds.
-    3. Retirement accounts: defined contribution accounts by their stock, and defined benefit claims by AS's earned
-       income if db_rule is 'as', or by PSZ's stand-in if it is 'psz' (retirement_shares).
-    4. Household equity: the Forbes records first get the overlay fo's worldwide tax. The rest is split between
-       public stock and private C corporations in proportion to the two holdings. The public part follows AS's own
-       proxies (three quarters by dividends, one quarter by realized gains on Schedule D and Form 4797) if
-       equity_rule is 'proxies', or the holdings if it is 'holdings'. The private C corporation part follows the C
-       corporation share cc of business equity."""
-    O, T = ctx['ownership'], S['ownership']['corp_tax']
-    capital = (1 - float(T['wage_share'])) * total
-    bonds = float(T['household_bond_share']) * O['household']
-    retirement = ctx['retirement']['equity_as' if db_rule == 'as' else 'equity']
-    out = spread(float(T['wage_share']) * total, ctx['pay'].sum(1), w, 'corporate tax: wages')
-    out = out + O['retirement'] * capital * retirement
-    out = out + O['nonprofit'] * capital * ctx['nonprofit']
-    out = out + spread(bonds * capital, item(df, 'txbl_int'), w, 'corporate tax: bonds')
-    equity = (O['household'] - bonds) * capital - float((w * fo['corp_tax']).sum())
-    assert equity > 0, 'corporate tax: the Forbes records take more than the household equity part'
-    public, private_c = household_equity(df, cc, fo['forbes'])
-    hp, hc = float((w * public).sum()), float((w * private_c).sum())
-    if equity_rule == 'proxies':
-        free = ~fo['forbes']
-        gains = positive(item(df, 'capital_gains') + item(df, 'other_gains')) * free
-        public_base = 0.75 * share(item(df, 'dividends') * free, w, 'dividends') + 0.25 * share(gains, w, 'gains')
-    else:
-        public_base = public
-    out = out + spread(equity * hp / (hp + hc), public_base, w, 'corporate tax: public equity')
-    out = out + spread(equity * hc / (hp + hc), private_c, w, 'corporate tax: private C corporations')
-    return out + fo['corp_tax']
-
-
-def corp_tax_tsg(df, w, total, foreign_share):
-    """The corporate tax by tax-simulator-gpu's convention for its distribution tables (years/corporate/burden_jax.py,
-    the capital_income spread, with config economy corp.yaml and distribution.yaml).
-
-    1. Labor income is wages plus 80% of business income; capital income is interest, dividends and realized gains
-       plus 20% of business income. Business income is Schedule C and F income plus the positive part of net
-       partnership and S corporation income. Both are held at zero or above.
-    2. Dependent filers get none of the tax: tax-simulator-gpu totals the bases over the units its distribution
-       tables count, which leave out returns filed by dependents (reporting/corporate_spread.py).
-    3. A share of the tax (the normal-return share, 0.375) falls on the normal return and splits half to labor
-       income, half to capital income. The rest falls on above-normal returns, over capital income.
-    4. The foreign share (0.40) of the two capital parts is dropped. With it the column sums to less than the
-       control; it is written for the numerator comparison only.
-    The Forbes overlay is not applied, so the column is the convention as tax-simulator-gpu applies it."""
-    T = S['corp_tax_tsg']
-    s = float(T['normal_return_share'])
-    counted = ~np.isin(item(df, 'age_range'), common.DEPENDENT_RANGES)
-    business = item(df, 'sole_prop') + item(df, 'farm') + positive(partnership_net(df) + scorp_net(df))
-    financial = sum(item(df, c) for c in ['txbl_int', 'exempt_int', 'div_ord', 'div_pref', 'kg_st', 'kg_lt'])
-    labor = positive(item(df, 'wages') + (1 - float(T['pass_through_capital_share'])) * business) * counted
-    capital = positive(float(T['pass_through_capital_share']) * business + financial) * counted
-    above = spread((1 - s) * total * (1 - foreign_share), capital, w, 'tsg above-normal')
-    on_labor = spread(s * total * 0.5, labor, w, 'tsg labor')
-    on_capital = spread(s * total * 0.5 * (1 - foreign_share), capital, w, 'tsg normal capital')
-    return above + on_labor + on_capital
-
 
 def corp_tax_by_government(col, w, C, fo):
     """Each record's corporate tax column split into the federal, the state and local, and the foreign part.
@@ -667,33 +526,6 @@ def corp_tax_by_government(col, w, C, fo):
     assert min(left.values()) >= 0, f'corporate tax: the Forbes records take more than a control row ({left})'
     rest_total = sum(left.values())
     return {g: rest * left[g] / rest_total + own[g] for g in rows}
-
-
-def corp_tax(df, w, C, ctx):
-    """The corporate tax, all three rows of the control (federal, state and local, foreign), in six versions, each
-    with its federal, state and local, and foreign parts (corp_tax_by_government).
-
-    - ni_corp_tax: AS's rule with AS's own proxies (defined benefit claims by AS's earned income, public equity by
-      dividends and gains), private C corporations by the C corporation share by net worth group.
-    - _ccnat: the same with the national C corporation share and its Forbes overlay.
-    - _holdings: the same with public equity by holdings.
-    - _pszdb: the same with defined benefit claims by PSZ's stand-in.
-    - _tsg and _tsg_foreign: tax-simulator-gpu's convention without and with its foreign share."""
-    total = sum(C[r] for r in CORP_TAX_ROWS)
-    T = S['corp_tax_tsg']
-    fo, fn = ctx['forbes'], ctx['forbes_national']
-    cols = {'ni_corp_tax': (corp_tax_as(df, w, total, ctx, ctx['cc'], fo, 'proxies', 'as'), fo),
-            'ni_corp_tax_ccnat': (corp_tax_as(df, w, total, ctx, ctx['cc_national'], fn, 'proxies', 'as'), fn),
-            'ni_corp_tax_holdings': (corp_tax_as(df, w, total, ctx, ctx['cc'], fo, 'holdings', 'as'), fo),
-            'ni_corp_tax_pszdb': (corp_tax_as(df, w, total, ctx, ctx['cc'], fo, 'proxies', 'psz'), fo),
-            'ni_corp_tax_tsg': (corp_tax_tsg(df, w, total, 0.0), None),
-            'ni_corp_tax_tsg_foreign': (corp_tax_tsg(df, w, total, float(T['foreign_share'])), None)}
-    out = {}
-    for k, (v, overlay) in cols.items():
-        out[k] = v
-        for g, part in corp_tax_by_government(v, w, C, overlay).items():
-            out[f'tax_corp_{g}' + k[len('ni_corp_tax'):]] = part
-    return out
 
 
 # ---- Interest ----
@@ -785,47 +617,6 @@ def products_taxes(year, C):
     return {g: float(have[f'products_{g}']) * BN for g in ['federal', 'state']}
 
 
-def production_taxes(df, w, C, ctx, cols):
-    """Taxes on production and imports less subsidies, federal and state, in the ways of decision D3 and two more
-    that treat taxes on products (sales taxes, excise taxes, customs duties) apart from the other taxes on
-    production (property taxes, licenses) and subsidies.
-
-    - factor (PSZ): all of them in proportion to factor income at factor cost, with losses erased, never below zero.
-    - consumption: all of them in proportion to the record's consumption (the CEX items drawn on every record).
-    - none: left out (a total without them).
-    - basic (BSYZ's basic prices): taxes on products left out; the other taxes on production less subsidies in
-      proportion to factor income.
-    - mixed (AS's split): taxes on products in proportion to consumption; the other taxes on production less
-      subsidies in proportion to factor income.
-    The income columns are net of subsidies. The tax columns are taxes before subsidies, with the same record shares:
-    all governments (tax_production_<way>) and federal only (tax_production_federal_<way>)."""
-    s_factor = share(positive(market_income(cols) + cols['ni_dividends_gov'] + cols['ni_other']), w,
-                     'production taxes by factor income')
-    s_cons = share(item(df, 'total_consumption'), w, 'production taxes by consumption')
-    P = ctx['products']
-    tax = {g: C[f'production_tax_{g}'] for g in ['federal', 'state']}
-    other = {g: tax[g] - P[g] for g in tax}
-    sub = C['subsidies']
-    net = sum(C[r] for r in PRODUCTION_ROWS)
-    # Each way: (income column, all-government taxes, federal taxes), each the sum of (amount, record shares) pieces.
-    ways = {'factor': ([(net, s_factor)], [(tax['federal'] + tax['state'], s_factor)], [(tax['federal'], s_factor)]),
-            'consumption': ([(net, s_cons)], [(tax['federal'] + tax['state'], s_cons)], [(tax['federal'], s_cons)]),
-            'basic': ([(other['federal'] + other['state'] + sub, s_factor)],
-                      [(other['federal'] + other['state'], s_factor)], [(other['federal'], s_factor)]),
-            'mixed': ([(P['federal'] + P['state'], s_cons), (other['federal'] + other['state'] + sub, s_factor)],
-                      [(P['federal'] + P['state'], s_cons), (other['federal'] + other['state'], s_factor)],
-                      [(P['federal'], s_cons), (other['federal'], s_factor)])}
-    out = {}
-    for way, (income, all_gov, federal) in ways.items():
-        out[f'ni_production_tax_{way}'] = sum(a * x for a, x in income)
-        out[f'tax_production_{way}'] = sum(a * x for a, x in all_gov)
-        out[f'tax_production_federal_{way}'] = sum(a * x for a, x in federal)
-    ctx['notes'].append(f'production taxes: taxes on products {(P["federal"] + P["state"]) / BN:,.1f} bn (federal '
-                        f'{P["federal"] / BN:,.1f}), other taxes on production {(other["federal"] + other["state"]) / BN:,.1f} bn, '
-                        f'subsidies {sub / BN:,.1f} bn')
-    return out
-
-
 # ---- Pensions and social insurance (pre-tax national income) ----
 
 def pension_bases(df, w):
@@ -856,7 +647,7 @@ def pension_totals(year, C, bases, w, run):
     C_last = None
     for k, rule in rules.items():
         if rule == 'file':
-            d = pd.read_parquet(FOLDER_FILE.format(run=run, year=last), columns=READ)
+            d = read_year(run, last, READ)
             wl = item(d, 'weight')
             b_last, _ = pension_bases(d, wl)
             out[k] = float(then[k]) / float((wl * b_last[k]).sum()) * float((w * bases[k]).sum())
@@ -923,292 +714,84 @@ def pension_identity(df, w, C, ctx, cols):
             'ni_pension_benefits_as': benefit_as, 'ni_pension_surplus_as': surplus_as}
 
 
-# ---- Totals and realized gains ----
+# ---- Income missing from returns: the yearly amounts and AS's audit stand-in ----
 
-FACTOR_COMMON = ['ni_wages', 'ni_employer_health', 'ni_employer_pension', 'ni_employer_other_insurance',
-                 'ni_employer_payroll_tax', 'ni_rent_owner', 'ni_dividends_c', 'ni_dividends_gov', 'ni_retained_c',
-                 'ni_corp_tax', 'ni_interest', 'ni_other']
-IDENTITY = ['ni_pension_contrib', 'ni_pension_benefits', 'ni_pension_surplus', 'ni_si_contrib', 'ni_si_benefits',
-            'ni_si_surplus']
-
-
-IDENTITY_AS = ['ni_pension_contrib', 'ni_pension_benefits_as', 'ni_pension_surplus_as']
-
-
-def parts_of(loss, production):
-    """The columns that add up to pre-tax national income, before the pension and social insurance flows, for one
-    way of treating losses and production taxes."""
-    parts = FACTOR_COMMON + [f'ni_proprietors_{loss}', f'ni_scorp_{loss}', f'ni_rent_tenant_{loss}']
-    if production != 'none':
-        parts.append(f'ni_production_tax_{production}')
-    return parts
-
-
-def totals(cols):
-    """The totals.
-
-    1. Factor national income (production taxes by factor income) for each loss treatment.
-    2. Pre-tax national income for each loss and production tax treatment. ni_pretax is losses erased and
-       production taxes by factor income, the PSZ treatment.
-    3. The AS-concept total (ni_pretax_as): losses kept, production taxes the mixed way, social insurance left as
-       factor income (contributions stay in, benefits are not added, as AS leave transfers out of pre-tax income),
-       and private pensions by AS's distribution approach.
-    4. The change in the business and retained earnings columns from using the national C corporation share in
-       place of the shares by net worth group, for each loss treatment (ni_ccnat_shift_<loss>). Pre-tax national
-       income with the national share is the total less ni_corp_tax, plus ni_corp_tax_ccnat and the change."""
-    identity = sum(cols[n] for n in IDENTITY)
+def yearly_amounts(year, C):
+    """The national amounts that the switches move, in dollars (switch_amounts.csv), among them AS's reporting gaps.
+    An amount the table does not have for the year takes the last year's ratio to a control component (settings
+    switches parameters amounts)."""
+    t = pd.read_csv(os.path.join(RES, S['switches']['tables']['amounts']))
     out = {}
-    for loss in LOSS_WAYS:
-        out[f'ni_factor_{loss}'] = sum(cols[n] for n in parts_of(loss, 'factor'))
-        for prod in PRODUCTION_WAYS:
-            out[f'ni_pretax_{loss}_{prod}'] = sum(cols[n] for n in parts_of(loss, prod)) + identity
-        out[f'ni_ccnat_shift_{loss}'] = sum(cols[f'{n}_ccnat'] - cols[n] for n in
-                                            [f'ni_proprietors_{loss}', f'ni_scorp_{loss}', 'ni_retained_c'])
-    out['ni_pretax'] = out['ni_pretax_erase_factor']
-    out['ni_pretax_as'] = sum(cols[n] for n in parts_of('keep', 'mixed') + IDENTITY_AS)
+    for name, reference in S['switches']['parameters']['amounts'].items():
+        if name.startswith('_'):
+            continue
+        rows = t[t['item'] == name].set_index('year')['value_bn']
+        assert len(rows), f'no amount {name}'
+        if year in rows.index:
+            out[name] = float(rows[year]) * BN
+        else:
+            last = int(rows.index.max())
+            out[name] = float(rows[last]) * BN / control_totals(last)[0][reference] * C[reference]
     return out
 
 
-def realized_gains(df, w, national_income):
-    """Realized gains for the effective tax rate's denominator (decision D5), from the positive part of Schedule D
-    gains: Saez and Zucman's gains above 3% of national income (each record's gains cut by one factor), and BSYZ's
-    half of gains."""
-    G = S['gains']
-    kg = positive(item(df, 'capital_gains'))
-    total = float((w * kg).sum())
-    factor = max(0.0, 1 - float(G['sz_share_of_national_income']) * national_income / total)
-    return {'ni_gains_sz': factor * kg, 'ni_gains_half': float(G['bsyz_share']) * kg}
+def as_ownership(year):
+    """AS's ownership shares for the year (as_ownership.csv, their 2024 workbook, 2015-2019). A later year has the
+    last year's shares."""
+    t = pd.read_csv(os.path.join(RES, S['switches']['tables']['as_ownership'])).set_index('year')
+    return t.loc[min(year, int(t.index.max()))].to_dict()
 
 
-# ---- Checks ----
-
-def checks(cols, w, C, published, year, products_tax):
-    """The stops: each component column equals its control to the dollar; the totals equal national income; and
-    every total equals the sum of its parts on every record. Returns a table of the comparisons."""
-    tol = float(S['checks']['dollars'])
-    rows = []
-
-    def compare(column, target, what):
-        got = float((w * cols[column]).sum())
-        rows.append({'year': year, 'column': column, 'control': what, 'control_bn': target / BN, 'file_bn': got / BN,
-                     'difference_dollars': got - target})
-
-    single = {'wages': 'ni_wages', 'employer_health': 'ni_employer_health', 'employer_pension': 'ni_employer_pension',
-              'employer_other_insurance': 'ni_employer_other_insurance',
-              'employer_payroll_tax': 'ni_employer_payroll_tax', 'rent_owner': 'ni_rent_owner',
-              'dividends_c': 'ni_dividends_c', 'dividends_gov': 'ni_dividends_gov', 'interest': 'ni_interest',
-              'other': 'ni_other', 'retained_c': 'ni_retained_c'}
-    for comp, column in single.items():
-        compare(column, C[comp], comp)
-    compare('ni_retained_c_ccnat', C['retained_c'], 'retained_c')
-    for loss in LOSS_WAYS:
-        for comp in ['proprietors', 'scorp']:
-            compare(f'ni_{comp}_{loss}', C[comp], comp)
-            compare(f'ni_{comp}_{loss}_ccnat', C[comp], comp)
-        compare(f'ni_rent_tenant_{loss}', C['rent_tenant'], 'rent_tenant')
-        compare(f'ni_ccnat_shift_{loss}', 0.0, 'zero')
-    corp = sum(C[r] for r in CORP_TAX_ROWS)
-    for v in ['', '_ccnat', '_holdings', '_pszdb', '_tsg']:
-        compare(f'ni_corp_tax{v}', corp, 'corp_tax (three rows)')
-        for g in ['federal', 'state', 'foreign']:
-            compare(f'tax_corp_{g}{v}', C[f'corp_tax_{g}'], f'corp_tax_{g}')
-    prod = sum(C[r] for r in PRODUCTION_ROWS)
-    products = sum(products_tax.values())
-    for way in ['factor', 'consumption', 'mixed']:
-        compare(f'ni_production_tax_{way}', prod, 'production_tax (two rows) plus subsidies')
-        compare(f'tax_production_federal_{way}', C['production_tax_federal'], 'production_tax_federal')
-    compare('ni_production_tax_basic', prod - products, 'production_tax less taxes on products, plus subsidies')
-    compare('tax_production_federal_basic', C['production_tax_federal'] - products_tax['federal'],
-            'production_tax_federal less federal taxes on products')
-    national = sum(C.values())
-    left_out = {'none': prod, 'basic': products}
-    for loss in LOSS_WAYS:
-        compare(f'ni_factor_{loss}', national, 'national income (sum of components)')
-        for p in PRODUCTION_WAYS:
-            compare(f'ni_pretax_{loss}_{p}', national - left_out.get(p, 0.0),
-                    'national income' + {'none': ' less production taxes and subsidies',
-                                         'basic': ' less taxes on products'}.get(p, ''))
-    compare('ni_pretax_as', national, 'national income')
-    rows_table = pd.DataFrame(rows)
-    rows_table['ok'] = rows_table['difference_dollars'].abs() <= tol
-    identity = {n: float((w * cols[n]).sum()) for n in IDENTITY + IDENTITY_AS}
-    pens = identity['ni_pension_contrib'] + identity['ni_pension_benefits'] + identity['ni_pension_surplus']
-    soc = identity['ni_si_contrib'] + identity['ni_si_benefits'] + identity['ni_si_surplus']
-    pens_as = sum(identity[n] for n in IDENTITY_AS)
-    extra = pd.DataFrame([{'year': year, 'column': 'pension columns', 'control': 'zero', 'control_bn': 0.0,
-                           'file_bn': pens / BN, 'difference_dollars': pens, 'ok': abs(pens) <= tol},
-                          {'year': year, 'column': 'social insurance columns', 'control': 'zero', 'control_bn': 0.0,
-                           'file_bn': soc / BN, 'difference_dollars': soc, 'ok': abs(soc) <= tol},
-                          {'year': year, 'column': 'pension columns, AS version', 'control': 'zero',
-                           'control_bn': 0.0, 'file_bn': pens_as / BN, 'difference_dollars': pens_as,
-                           'ok': abs(pens_as) <= tol},
-                          {'year': year, 'column': 'components', 'control': 'published national income',
-                           'control_bn': published / BN, 'file_bn': national / BN,
-                           'difference_dollars': national - published, 'ok': True}])
-    table = pd.concat([rows_table, extra], ignore_index=True)
-    # Every total equals the sum of its parts on every record. The parts are added again here in another order,
-    # so the two sums may differ by rounding: by at most a billionth of the sum of the parts' sizes.
-    for loss in LOSS_WAYS:
-        for p in PRODUCTION_WAYS:
-            parts = np.stack([cols[n] for n in parts_of(loss, p) + IDENTITY], 1)
-            gap = np.abs(cols[f'ni_pretax_{loss}_{p}'] - parts.sum(1))
-            size = np.abs(parts).sum(1)
-            assert (gap <= 1e-9 * size + 1e-6).all(), \
-                f'ni_pretax_{loss}_{p} differs from the sum of its parts by up to {gap.max()}'
-    parts = np.stack([cols[n] for n in parts_of('keep', 'mixed') + IDENTITY_AS], 1)
-    gap = np.abs(cols['ni_pretax_as'] - parts.sum(1))
-    assert (gap <= 1e-9 * np.abs(parts).sum(1) + 1e-6).all(), f'ni_pretax_as differs from its parts by {gap.max()}'
-    assert np.array_equal(cols['ni_pretax'], cols['ni_pretax_erase_factor'])
-    for c, v in cols.items():
-        assert np.isfinite(v).all(), f'{c}: a missing value'
-    bad = table[~table['ok']]
-    assert bad.empty, 'controls missed:\n' + bad.to_string()
-    return table
+def business_parts(df):
+    """Reported net business income by type: Schedule C, farm, partnership, S corporation."""
+    return {'sole_prop': item(df, 'sole_prop'), 'farm': item(df, 'farm'), 'partnership': partnership_net(df),
+            'scorp': scorp_net(df)}
 
 
-# ---- Summary ----
+def group_shares(key, units, w, cuts, shares, base, what):
+    """A total split among groups of units ranked by key, and within a group in proportion to base.
 
-def top_share(x, w, units, p):
-    """The share of the total of x going to the top fraction p of units ranked by x."""
-    o = np.argsort(-x, kind='stable')
-    cw = np.cumsum(units[o])
-    cut = p * units.sum()
-    inside = cw <= cut
-    # The unit that crosses the cut is counted for the part of its weight inside it.
-    k = int(inside.sum())
-    top = float((w[o][inside] * x[o][inside]).sum())
-    if k < len(o):
-        frac = (cut - (cw[k - 1] if k else 0.0)) / units[o][k]
-        top += frac * w[o][k] * x[o][k]
-    return top / float((w * x).sum())
-
-
-def summary(cols, df, w, year, ctx, kind):
-    """The year's short report: the notes, the top shares of pre-tax national income and the Forbes records."""
-    lines = [f'# National income on the {year} file', '', f'Control totals: {kind}. Records {len(w):,}; '
-             f'weighted units {w.sum() / 1e6:,.1f} million.', '', '## Notes', '']
-    lines += [f'- {n}' for n in ctx['notes']]
-    dep = np.isin(item(df, 'age_range'), common.DEPENDENT_RANGES)
-    adults = 1.0 + (item(df, 'married') == 1)
-    lines += ['', '## Top shares of pre-tax national income', '',
-              'Tax units other than dependent filers, ranked by the column; and adults in those units with the '
-              "unit's income split equally between spouses (PSZ's unit), ranked by income per adult.", '',
-              '| Column | Top 10% (units) | Top 1% (units) | Top 0.1% (units) | Top 1% (adults, equal split) |',
-              '|---|---:|---:|---:|---:|']
-    m = ~dep
-    for c in ['ni_pretax_erase_factor', 'ni_pretax_keep_factor', 'ni_pretax_erase_none', 'ni_pretax_keep_none',
-              'ni_pretax_erase_basic', 'ni_pretax_as', 'ni_factor_erase']:
-        x = cols[c][m]
-        ww = w[m]
-        per = x / adults[m]
-        sh = [top_share(x, ww, ww, p) for p in (0.1, 0.01, 0.001)] + [top_share(per, ww * adults[m], ww * adults[m], 0.01)]
-        lines.append(f'| {c} | ' + ' | '.join(f'{100 * s:.1f}%' for s in sh) + ' |')
-    rank = cols['ni_pretax'][m]
-    lines += ['', '## Each column: total and the shares of the top groups', '',
-              'Tax units other than dependent filers ranked by ni_pretax (dependent filers are in the total only). '
-              '"Forbes" is the Forbes records\' share.', '',
-              '| Column | Total ($ billion) | Top 1% | Top 0.1% | Forbes |', '|---|---:|---:|---:|---:|']
-    o = np.argsort(-rank, kind='stable')
-    cw = np.cumsum(w[m][o]) / w[m].sum()
-    fo = ctx['forbes']['forbes']
-    for c, v in cols.items():
-        if not c.startswith(('ni_', 'tax_')):
-            continue
-        tot = float((w * v).sum())
-        if abs(tot) < 1e6:
-            lines.append(f'| {c} | {tot / BN:,.1f} | | | |')
-            continue
-        vm = (w[m] * v[m])[o]
-        sh = [float(vm[cw <= p].sum()) / tot for p in (0.01, 0.001)]
-        lines.append(f'| {c} | {tot / BN:,.1f} | {100 * sh[0]:.1f}% | {100 * sh[1]:.1f}% | '
-                     f'{100 * float((w[fo] * v[fo]).sum()) / tot:.1f}% |')
-    lines += ['', '## Units with negative pre-tax national income', '']
-    for c in ['ni_pretax_erase_factor', 'ni_pretax_keep_factor']:
-        neg = cols[c] < 0
-        lines.append(f'- {c}: {w[neg].sum() / 1e6:.2f} million units, ${float((w[neg] * cols[c][neg]).sum()) / BN:,.1f} '
-                     'billion in all')
-    if fo.any():
-        nw = float((w[fo] * item(df, 'net_worth')[fo]).sum())
-        econ = float((w[fo] * cols['ni_factor_erase'][fo]).sum())
-        lines += ['', '## Forbes records', '',
-                  f'{int(fo.sum())} records, net worth ${nw / 1e12:,.2f} trillion; factor national income '
-                  f'${econ / BN:,.1f} billion, {100 * econ / nw:.2f}% of net worth (BSYZ: economic income 5.6% of '
-                  'wealth, which also counts half of realized gains).']
-    return '\n'.join(lines) + '\n'
+    1. Units (records with units > 0, counted by weight x units) are ranked by key, lowest first.
+    2. cuts are the upper ends of the groups as shares of the ranked units (0.5, 0.9, ... , 1); shares are the
+       groups' parts of the total.
+    3. Within a group each record gets its part in proportion to base.
+    A group whose base sums to zero stops the run. Returns record shares whose weighted sum is 1."""
+    inside = units > 0
+    pct = np.full(len(key), np.nan)
+    pct[inside] = weighted_percentile(key[inside], (w * units)[inside]) / 100.0
+    out = np.zeros(len(key))
+    lo = 0.0
+    total = float(sum(shares))
+    for hi, s in zip(cuts, shares):
+        m = inside & (pct >= lo) & (pct < (hi if hi < 1 else 2.0))
+        out[m] = (s / total) * share(base * m, w, f'{what}: group up to {hi}')[m]
+        lo = hi
+    return out
 
 
-# ---- Running a year ----
+def audit_shares(df, w):
+    """The stand-in for AS's allocation of underreported income (AS online appendix, pages 18-21).
 
-def build(df, year, C, memo, run):
-    """Every column for one year's records. Returns the columns and the context of notes."""
-    w = item(df, 'weight')
-    ctx = {'notes': [], 'earners': earners(df), 'wage_base': wage_base(year, run), 'memo': memo,
-           'ownership': ownership_shares(year), 'year': year, 'run': run}
-    ctx['cc'] = ccorp_share(df, w, 'by_wealth')
-    ctx['cc_national'] = ccorp_share(df, w, 'national')
-    ctx['products'] = products_taxes(year, C)
-    scale = forbes_yield_scale(year, df, w, C, run)
-    ctx['forbes'] = forbes_overlay(df, ctx['cc'], scale)
-    ctx['forbes_national'] = forbes_overlay(df, ctx['cc_national'], scale)
-    fo = ctx['forbes']
-    ctx['notes'].append(f'Forbes overlay: yields times {scale[0]:.3f} (public stock) and {scale[1]:.3f} (private holdings)')
-    for k in ['public_profit', 'ccorp_profit', 'pass_profit', 'corp_tax', 'corp_tax_us', 'corp_tax_abroad',
-              'retained_c', 'dividends_c']:
-        ctx['notes'].append(f'Forbes overlay {k}: {float((w * fo[k]).sum()) / BN:,.1f} bn')
-    ctx['retirement'] = retirement_shares(df, w, ctx)
-    cols = {}
-    # 1. Compensation of employees (the wage column sets the pay that later rules read).
-    for f in [wages_component, employer_health, employer_pension, employer_other_insurance, employer_payroll_tax]:
-        cols.update(f(df, w, C, ctx))
-    ctx['nonprofit'] = nonprofit_share(df, w, ctx['pay'].sum(1))
-    # 2. Business, rental, corporate and interest income.
-    for f in [proprietors, scorp, rent_owner, rent_tenant, dividends_c, retained_c, corp_tax]:
-        cols.update(f(df, w, C, ctx))
-    cols.update(interest(df, w, C, ctx, cols))
-    # 3. The items spread over the income built so far.
-    cols.update(other_items(df, w, C, ctx, cols))
-    cols.update(production_taxes(df, w, C, ctx, cols))
-    # 4. Pensions and social insurance, the totals and realized gains.
-    cols.update(pension_identity(df, w, C, ctx, cols))
-    cols.update(totals(cols))
-    cols.update(realized_gains(df, w, sum(C.values())))
-    return cols, ctx
-
-
-def run_year(run, year, out):
-    """Adds the columns to one year's file and writes them, with the checks and the summary, to <out>/<year>/."""
-    t0 = time.time()
-    path = FOLDER_FILE.format(run=run, year=year)
-    df = pd.read_parquet(path, columns=READ)
-    C, published, memo, kind = control_totals(year)
-    cols, ctx = build(df, year, C, memo, run)
-    w = item(df, 'weight')
-    table = checks(cols, w, C, published, year, ctx['products'])
-    folder = os.path.join(out, str(year))
-    os.makedirs(folder, exist_ok=True)
-    result = pd.concat([df[CARRIED].reset_index(drop=True), pd.DataFrame(cols)], axis=1)
-    result.insert(0, 'year', year)
-    result.to_parquet(os.path.join(folder, f'ni_{year}.parquet'), index=False)
-    table.to_csv(os.path.join(folder, f'checks_{year}.csv'), index=False)
-    with open(os.path.join(folder, f'summary_{year}.md'), 'w') as f:
-        f.write(summary(cols, df, w, year, ctx, kind))
-    say(f'{year}: {len(df):,} records, {len(cols)} columns, every check passed, {time.time() - t0:.0f} s; '
-        f'written to {folder}')
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--run', required=True, help='the folder of finished years: <run>/<year>/tilt/y<year>/file_<year>.parquet')
-    ap.add_argument('--out', required=True, help='the output folder; each year goes in <out>/<year>/')
-    ap.add_argument('--years', required=True, help='years, comma-separated, or a range such as 2015-2075')
-    a = ap.parse_args()
-    years = []
-    for part in a.years.split(','):
-        lo, _, hi = part.partition('-')
-        years += list(range(int(lo), int(hi or lo) + 1))
-    for y in years:
-        run_year(a.run, y, a.out)
-
-
-if __name__ == '__main__':
-    main()
+    AS spread underreported income with cells from the IRS random audits (reported income group by ratio of
+    underreporting to reported income). The cells are not public. This stand-in uses what AS publish.
+    1. 5% goes to non-filers (appendix page 20), an equal amount to each non-filing unit under 65 (AS 2025 update,
+       page 14).
+    2. The rest goes to filers by the group of reported AGI they are in. The groups' parts of underreported income
+       are Johns and Slemrod's for the 2001 audits (AS workbook sheet C20), which AS say their method reproduces
+       (appendix page 17). They are used in every year; AS use the 2012-2013 audits from 2012 on (appendix page 20,
+       footnote 35), whose cells are not public.
+    3. Within a group AS draw each return's underreporting at random from the audit cells. Here it goes in proportion
+       to the return's business and rental income in absolute value and its wages, each weighted by the audits'
+       underreported dollars per reported dollar for that type of income (appendix Table B3, all returns).
+    Returns record shares whose weighted sum is 1."""
+    A = S['switches']['parameters']['audit']
+    filer = item(df, 'filer') == 1
+    young_nonfiler = ~filer & (item(df, 'age1') < 65) & ~np.isin(item(df, 'age_range'), common.DEPENDENT_RANGES)
+    parts = business_parts(df)
+    rents = item(df, 'rent') - item(df, 'rent_loss') + item(df, 'farm_rent')
+    business = sum(np.abs(v) for v in parts.values()) + np.abs(rents)
+    base = float(A['weight_business']) * business + float(A['weight_wages']) * item(df, 'wages')
+    to_filers = group_shares(item(df, 'calc_agi'), filer.astype(float), w, A['agi_group_upper'], A['agi_group_share'],
+                             base, 'underreported income')
+    f = float(A['nonfiler_share'])
+    return f * share(young_nonfiler.astype(float), w, 'non-filers under 65') + (1 - f) * to_filers

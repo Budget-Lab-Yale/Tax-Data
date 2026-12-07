@@ -1378,7 +1378,7 @@
   "newton_budget": 200
  },
  "national_income": {
-  "_what": "National income allocated to tax units, the minimum version (national_income.py). Run on finished year files with --run; not called by the reweighting step. Each component of national income is a control total for the year (tables controls) spread over the records by the rule in components; every column sums to its control with the file's weights. Choices left open are written as separate columns; the README.md of the run folder lists them.",
+  "_what": "National income allocated to tax units. The reweighting step writes the columns of the final configuration (national_income/final.py) into every year file, after the final weights and before the file is written: a past year in the integrated solve (reweight/state_joint.py), a projection year in the national solve (reweight/tilt.py). Each component of national income is a control total for the year (tables controls) spread over the records by a rule; every column sums to its control with the file's final weights. The block switches holds the rules on which PSZ and AS differ, for the research tool national_income/switches.py, which runs on finished files; the final configuration's rules read some of its parameters (audit, amounts) and tables (amounts, as_ownership). FEATURES.md, \"6. Output\", describes the columns.",
   "tables": {
    "controls": "controls.csv",
    "sources": "sources.csv",
@@ -1399,237 +1399,6 @@
     "dividends_fed_reserve_to_treasury": "dividends_gov"
    },
    "_memo": "The memo rows the interest rule and the switch rules read, each with the component it is tied to in a projection year: the table publishes memo rows for 2015-2025 only, and a later year takes the last published year's ratio of the memo row to that component."
-  },
-  "components": {
-   "wages": {
-    "reads": [
-     "wages1",
-     "wages2",
-     "trad_contr_er1",
-     "trad_contr_er2"
-    ],
-    "rule": "each person's Social Security wages (W-2 box 1 plus traditional deferrals) times one factor",
-    "writes": [
-     "ni_wages"
-    ]
-   },
-   "employer_health": {
-    "reads": [
-     "the wage column's pay per person"
-    ],
-    "rule": "pay held to a cap per person (employer_health cap_quantile)",
-    "writes": [
-     "ni_employer_health"
-    ]
-   },
-   "employer_pension": {
-    "reads": [
-     "pay per person",
-     "elective1",
-     "elective2",
-     "value.dc",
-     "value.db"
-    ],
-    "rule": "PSZ: pay held to its 99th percentile, among people with a plan (elective deferrals, or retirement accounts and pay)",
-    "writes": [
-     "ni_employer_pension"
-    ]
-   },
-   "employer_other_insurance": {
-    "reads": [
-     "pay per person"
-    ],
-    "rule": "in proportion to pay (PSZ's rule for the residual supplements)",
-    "writes": [
-     "ni_employer_other_insurance"
-    ]
-   },
-   "employer_payroll_tax": {
-    "reads": [
-     "Social Security wages per person"
-    ],
-    "rule": "unemployment insurance (payroll ui_share) by pay held to its 90th percentile (PSZ); the rest by each person's statutory employer Social Security and Medicare tax",
-    "writes": [
-     "ni_employer_payroll_tax"
-    ]
-   },
-   "proprietors": {
-    "reads": [
-     "sole_prop",
-     "farm",
-     "the partnership items"
-    ],
-    "rule": "decision D1 both ways: erase (PSZ: the gap first erases reported losses, by business type, the rest in proportion to positive income) and keep (reported income kept, the gap in proportion to positive income); Forbes records by the overlay; the _ccnat columns use the overlay built with the national C corporation share",
-    "writes": [
-     "ni_proprietors_erase",
-     "ni_proprietors_keep",
-     "ni_proprietors_erase_ccnat",
-     "ni_proprietors_keep_ccnat"
-    ]
-   },
-   "scorp": {
-    "reads": [
-     "the S corporation items"
-    ],
-    "rule": "as proprietors",
-    "writes": [
-     "ni_scorp_erase",
-     "ni_scorp_keep",
-     "ni_scorp_erase_ccnat",
-     "ni_scorp_keep_ccnat"
-    ]
-   },
-   "rent_owner": {
-    "reads": [
-     "value.primary_home",
-     "value.primary_mortgage"
-    ],
-    "rule": "in proportion to home value less mortgage, never below zero",
-    "writes": [
-     "ni_rent_owner"
-    ]
-   },
-   "rent_tenant": {
-    "reads": [
-     "rent",
-     "rent_loss",
-     "farm_rent",
-     "value.other_home",
-     "value.re_fund"
-    ],
-    "rule": "reported rents (losses erased or kept, decision D1) plus the gap in proportion to other homes and other real estate; Forbes records keep reported rents and are left out of the gap",
-    "writes": [
-     "ni_rent_tenant_erase",
-     "ni_rent_tenant_keep"
-    ]
-   },
-   "dividends_c": {
-    "reads": [
-     "dividends",
-     "the retirement and nonprofit shares"
-    ],
-    "rule": "the year's equity ownership shares (equity_ownership.csv): retirement, nonprofits and government, households; the household part by reported dividends; Forbes records keep their drawn dividends",
-    "writes": [
-     "ni_dividends_c"
-    ]
-   },
-   "retained_c": {
-    "reads": [
-     "value.equities",
-     "value.trusts",
-     "value.pass_throughs",
-     "the C corporation share"
-    ],
-    "rule": "decision 5 and 10: the ownership shares; the household part in proportion to stocks, ownership trust_stock_share of trusts, and the C corporation share of business equity; Forbes records by the overlay. Both C corporation share versions",
-    "writes": [
-     "ni_retained_c",
-     "ni_retained_c_ccnat",
-     "ni_retained_c_household",
-     "ni_retained_c_retirement",
-     "ni_retained_c_nonprofit"
-    ]
-   },
-   "corp_tax": {
-    "reads": [
-     "pay",
-     "dividends",
-     "capital_gains",
-     "other_gains",
-     "txbl_int",
-     "the retirement shares (with AS's or PSZ's stand-in for defined benefit claims)",
-     "the holdings of retained_c",
-     "for tax-simulator-gpu's convention: wages, business income, interest, dividends, kg_st, kg_lt"
-    ],
-    "rule": "the three corporate tax rows together. AS (decision 6 and 12): a quarter by wages, three quarters by the ownership groups; AS's own proxies (defined benefit claims by AS's earned income, public equity by dividends and Schedule D and Form 4797 gains) in ni_corp_tax; the national C corporation share and its overlay (_ccnat); household equity by holdings (_holdings); defined benefit claims by PSZ's stand-in (_pszdb); tax-simulator-gpu's convention, dependent filers left out, without (_tsg) and with (_tsg_foreign) its foreign share. The Forbes records carry the overlay's worldwide tax. Each column is split into federal, state and local, and foreign parts",
-    "writes": [
-     "ni_corp_tax",
-     "ni_corp_tax_ccnat",
-     "ni_corp_tax_holdings",
-     "ni_corp_tax_pszdb",
-     "ni_corp_tax_tsg",
-     "ni_corp_tax_tsg_foreign",
-     "tax_corp_federal, tax_corp_state and tax_corp_foreign with the same suffixes"
-    ]
-   },
-   "interest": {
-    "reads": [
-     "txbl_int",
-     "exempt_int",
-     "value.cash",
-     "value.bonds",
-     "value.life_ins",
-     "value.annuities",
-     "the consumer debts",
-     "the retirement shares"
-    ],
-    "rule": "PSZ: interest received (pension plans by retirement assets other than stock, life insurance by life insurance and annuities, the rest by reported interest then deposits and bonds), less government interest by the post-tax income stand-in, less consumer interest by consumer debts",
-    "writes": [
-     "ni_interest"
-    ]
-   },
-   "dividends_gov": {
-    "reads": [
-     "the components above"
-    ],
-    "rule": "in proportion to positive factor income so far",
-    "writes": [
-     "ni_dividends_gov"
-    ]
-   },
-   "other": {
-    "reads": [
-     "the components above"
-    ],
-    "rule": "in proportion to positive factor income so far",
-    "writes": [
-     "ni_other"
-    ]
-   },
-   "production_tax": {
-    "reads": [
-     "the components above",
-     "total_consumption"
-    ],
-    "rule": "federal and state taxes less subsidies, decision D3: by factor income (PSZ) or by consumption; the third way (none) leaves them out of the totals. Two more ways treat taxes on products (tables products) apart: basic leaves them out and spreads the other production taxes less subsidies by factor income (BSYZ's basic prices); mixed spreads them by consumption and the rest by factor income (AS's split)",
-    "writes": [
-     "ni_production_tax_factor",
-     "ni_production_tax_consumption",
-     "ni_production_tax_basic",
-     "ni_production_tax_mixed",
-     "tax_production_<way>",
-     "tax_production_federal_<way>"
-    ]
-   },
-   "pensions_and_social_insurance": {
-    "reads": [
-     "ni_employer_pension",
-     "elective1",
-     "elective2",
-     "txbl_pens_dist",
-     "txbl_ira_dist",
-     "nontxbl_pens_dist",
-     "gross_ss",
-     "ui",
-     "se1",
-     "se2",
-     "part_se",
-     "spouse_se_share",
-     "calc_liab_iit_net",
-     "calc_liab_pr"
-    ],
-    "rule": "PSZ's pre-tax national income: contributions out, benefits in, each system's primary surplus spread (private by compensation, social insurance by the post-tax income stand-in), so each system's columns sum to zero. AS's private pensions for the AS-concept total: taxable pension and IRA distributions as reported, the rest of the contributions by retirement-held equity",
-    "writes": [
-     "ni_pension_contrib",
-     "ni_pension_benefits",
-     "ni_pension_surplus",
-     "ni_si_contrib",
-     "ni_si_benefits",
-     "ni_si_surplus",
-     "ni_payroll_addback",
-     "ni_pension_benefits_as",
-     "ni_pension_surplus_as"
-    ]
-   }
   },
   "payroll": {
    "wage_base": {
@@ -1690,12 +1459,6 @@
   "_base_year": "The year of BSYZ's yields. In another year each yield is multiplied by the economy's profit per dollar of holdings in the file in that year over the same in the base year (C corporation profits over stocks; pass-through profits over business equity and real estate).",
    "_why": "BSYZ (2025): pre-tax book income is about 5% of public stock (r_e) and 5.0% of private wealth in 2019; worldwide corporate tax rates of 18.2% (listed firms) and 17.7% (private C corporations); foreign taxes are 42% and 11% of those taxes. The worldwide tax is counted in income, as BSYZ count it, and split into the part paid to the United States (federal and state in the control rows' proportion) and the part paid abroad; retained earnings are profits after the worldwide tax less the record's dividends."
   },
-  "corp_tax_tsg": {
-   "normal_return_share": 0.375,
-   "pass_through_capital_share": 0.2,
-   "foreign_share": 0.4,
-   "_why": "tax-simulator-gpu's corporate.sigma_n, burden_jax.PASS_THROUGH_CAPITAL_SHARE and distribution.corp_foreign_share (config/scenarios/economy/default)."
-  },
   "pensions": {
    "projection": {
     "si_contrib": "employer_payroll_tax",
@@ -1708,12 +1471,8 @@
    "nontaxable_weight": 0.16666666666666666,
    "_nontaxable_weight": "PSZ (build_usdina.do): non-taxable pensions count as benefits at a weight that makes them one sixth of taxable pensions in total."
   },
-  "gains": {
-   "sz_share_of_national_income": 0.03,
-   "bsyz_share": 0.5
-  },
   "switches": {
-   "_what": "Each rule on which Piketty-Saez-Zucman (PSZ) and Auten-Splinter (AS) differ, as a named switch (national_income_switches.py). The inventory of the rules, with both papers' pages, is explore/2026-11-13/national_income/inventory/ASSUMPTIONS.md; SWITCHES.md in explore/2026-11-13/national_income/switches/ describes each switch. Page references: PSZ 2018 and AS 2024 by journal page; PSZ 2026, the PSZ update log, the AS appendix, the AS 2025 update and the AS 2026 reply by printed page.",
+   "_what": "Each rule on which Piketty-Saez-Zucman (PSZ) and Auten-Splinter (AS) differ, as a named switch (national_income/switches.py). The inventory of the rules, with both papers' pages, is explore/2026-11-13/national_income/inventory/ASSUMPTIONS.md; SWITCHES.md in explore/2026-11-13/national_income/switches/ describes each switch. Page references: PSZ 2018 and AS 2024 by journal page; PSZ 2026, the PSZ update log, the AS appendix, the AS 2025 update and the AS 2026 reply by printed page.",
    "tables": {
     "amounts": "switch_amounts.csv",
     "as_ownership": "as_ownership.csv",
@@ -1723,6 +1482,36 @@
     "_where": "resources/national_income/, built by resources_build/build_national_income_switches.py."
    },
    "presets": {
+    "final": {
+     "partnership_excess_depreciation": "with_the_gap",
+     "underreported_income": "blend_psz_as_50",
+     "consumption_taxes": "factor_income",
+     "scorp_exempt_income": "scorp_owners",
+     "passthrough_losses": "erase",
+     "retirement_income": "scf_accounts_mixed_standins",
+     "private_pension_surplus": "by_compensation",
+     "imputed_rent": "home_equity",
+     "social_insurance_in_pretax": "benefits_in",
+     "retained_earnings_owners": "holdings",
+     "household_dividends": "holdings",
+     "corporate_owner_shares": "financial_accounts",
+     "corporate_tax_incidence": "as_wages_and_capital",
+     "corporate_tax_capital_split": "as_asset_shares",
+     "corporate_tax_household_equity": "holdings",
+     "tax_exempt_partners": "none",
+     "top_tail_forbes": "none",
+     "nonprofit_and_small_items": "mixed",
+     "subsidies": "factor_income",
+     "fiduciary_retained_income": "inside_dividends",
+     "property_taxes": "factor_income",
+     "employer_health": "pay_up_to_median",
+     "employer_insurance_and_fsa": "in_proportion_to_pay",
+     "interest_flows": "psz_received_less_paid",
+     "nonfilers_in_business_gap": "share_the_gap",
+     "private_ccorp_share": "by_net_worth_group",
+     "business_types": "pooled",
+     "partnership_income_split": "positive_income"
+    },
     "ours": {
      "partnership_excess_depreciation": "with_the_gap",
      "underreported_income": "with_the_gap",
