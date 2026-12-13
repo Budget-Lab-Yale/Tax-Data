@@ -452,9 +452,11 @@ class SlotTransformer(nn.Module):
         g, loc, nc = _HEAD_LOC[j]
         return nn.functional.linear(h, self.head_w[g][loc, :nc], self.head_b[g][loc, :nc])
 
-    def _eval_encoder(self, x, mask):
+    def _eval_encoder(self, x, mask, read=None):
         """Evaluation-mode forward through self.encoder for bfloat16 inputs, using scaled dot-product attention
-        directly so both masked and unmasked bfloat16 calls stay fast."""
+        directly so both masked and unmasked bfloat16 calls stay fast. read, if given, is a tensor of positions. In the
+        last layer every position still takes part in attention, but the steps after it (the output projection, the
+        residual and the feed-forward block) work on those positions alone, and only they are returned."""
         B, L, D = x.shape
         H = self.settings['heads']
         dh = D // H
@@ -466,24 +468,26 @@ class SlotTransformer(nn.Module):
             q = q.view(B, L, H, dh).transpose(1, 2)
             k = k.view(B, L, H, dh).transpose(1, 2)
             v = v.view(B, L, H, dh).transpose(1, 2)
-            a = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_m)
-            x = x + ly.self_attn.out_proj(a.transpose(1, 2).contiguous().view(B, L, D))
+            a = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_m).transpose(1, 2)
+            if read is not None and ly is self.encoder.layers[-1]:
+                a, x = a[:, read], x[:, read]
+            x = x + ly.self_attn.out_proj(a.contiguous().view(x.shape))
             del h, qkv, q, k, v, a
             x = x + ly.linear2(nn.functional.relu(ly.linear1(ly.norm2(x))))
         return x
 
-    def last_layer(self, values, hidden, slots, no_pad=False):
+    def last_layer(self, values, hidden, slots, no_pad=False, read=None):
         """The network's last layer at each position: [records, len(slots), width]. When no_pad is True, the caller
-        guarantees no slot in values is absent (< 0), so no attention mask is built."""
+        guarantees no slot in values is absent (< 0), so no attention mask is built. read, if given, is a tuple of
+        positions in slots, and only those positions are returned [records, len(read), width]. In bfloat16 evaluation
+        the last layer's steps after attention then run on those positions alone."""
         x = self.token_embedding(token_ids(values, hidden, slots)) + self.slot_embedding[slot_tensor(slots, values.device)]
-        if no_pad:
-            if not self.training and x.dtype == torch.bfloat16:
-                return self.final_norm(self._eval_encoder(x, None))
-            return self.final_norm(self.encoder(x, src_key_padding_mask=None))
-        mask = values < 0
+        read = None if read is None else slot_tensor(read, values.device)
+        mask = None if no_pad else values < 0
         if not self.training and x.dtype == torch.bfloat16:
-            return self.final_norm(self._eval_encoder(x, mask))
-        return self.final_norm(self.encoder(x, src_key_padding_mask=mask))
+            return self.final_norm(self._eval_encoder(x, mask, read))
+        h = self.final_norm(self.encoder(x, src_key_padding_mask=mask))
+        return h if read is None else h[:, read]
 
     def head_log_probs(self, h, slots, target_js):
         """Log-probabilities for only the requested predicted slots target_js, running only those output layers in
@@ -526,6 +530,16 @@ class SlotTransformer(nn.Module):
         return W, b
 
 
+def read_log_probs(model, values, hidden, slots, target_js, no_pad=False):
+    """Log-probabilities of the predicted slots target_js for packed values and hidden on slots, {j: [records,
+    values of j]}. The last layer is finished only at the positions of target_js, and only their output layers run, in
+    32-bit arithmetic. The answers are meant to match head_log_probs on the full last layer bit for bit."""
+    pos = {j: len(CONTEXT) + k for k, j in enumerate(predicted_of(slots))}
+    target_js = list(dict.fromkeys(target_js))
+    hf = model.last_layer(values, hidden, slots, no_pad=no_pad, read=tuple(pos[j] for j in target_js)).float()
+    return {j: model.head_logits(hf[:, k], j).log_softmax(-1) for k, j in enumerate(target_js)}
+
+
 def log_probs_as(model, values, hidden, src, target_js, drop_slots=(), no_pad=False):
     """Runs the network on full-width records seen as source src (values [records, SLOTS] and hidden [records,
     PREDICTED], already in that source's view), running only the requested output heads target_js in float32 after
@@ -537,8 +551,7 @@ def log_probs_as(model, values, hidden, src, target_js, drop_slots=(), no_pad=Fa
         slots = tuple(s for s in slots if s not in drop)
         assert all((len(CONTEXT) + j) not in drop for j in target_js), 'requested slot dropped'
     pv, ph = pack(values, hidden, slots)
-    h = model.last_layer(pv, ph, slots, no_pad=no_pad)
-    out = model.head_log_probs(h, slots, target_js)
+    out = read_log_probs(model, pv, ph, slots, target_js, no_pad=no_pad)
     return lambda j: out[j]
 
 

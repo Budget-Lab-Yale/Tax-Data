@@ -116,16 +116,7 @@ def national_setup(w0, F, T, se, identity, averages, fixed, rho):
     if fixed.any():
         wf = w0[fixed]
         T_free = T - sparse_table.records(F, fixed).toarray(order='C').T @ wf   # the few fixed records, written out in full
-        offset, extra = np.zeros(m), np.full(m, np.nan)
-        av_free = [None] * m
-        for j, a in enumerate(averages):
-            if a is None:
-                continue
-            mem, v, mm = a
-            mem, v = np.asarray(mem, bool), np.asarray(v, float)
-            offset[j] = -float((wf * mem[fixed] * (v[fixed] - mm)).sum())
-            extra[j] = float(wf[mem[fixed]].sum())
-            av_free[j] = (mem[free], v[free], mm)
+        offset, extra, av_free = SV._fixed_averages(w0, fixed, averages, m, check=False)
         size_of = np.abs(T).astype(float)
     else:
         T_free, offset, extra, av_free, size_of = T, None, None, averages, None

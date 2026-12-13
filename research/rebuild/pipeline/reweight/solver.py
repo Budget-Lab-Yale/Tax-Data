@@ -96,6 +96,28 @@ def _group_weight(w, member, extra=None):
     return g if extra is None else g + extra
 
 
+def _fixed_averages(w0, fixed, averages, m, check):
+    """What the records held fixed (the mask fixed) put into the averages' conditions, for m targets. Returns offset,
+    the right-hand side of each average's condition on the free records (zero for a total), extra, the fixed records'
+    weight in each average's group (NaN for a total), and each average restricted to the free records (None for a
+    total). With check, an average with a missing value among its fixed members, or with no free member, is an error."""
+    wf, free = w0[fixed], ~fixed
+    offset, extra, av_free = np.zeros(m), np.full(m, np.nan), [None] * m
+    for j, a in enumerate(averages):
+        if a is None:
+            continue
+        mem, v, mm = a
+        mem, v = np.asarray(mem, bool), np.asarray(v, float)
+        if check:
+            assert np.isfinite(v[mem & fixed]).all(), f'target {j}: a missing value in an average (fixed records)'
+        offset[j] = -float((wf * mem[fixed] * (v[fixed] - mm)).sum())
+        extra[j] = float(wf[mem[fixed]].sum())
+        if check:
+            assert mem[free].any(), f'target {j}: an average whose group has only fixed records'
+        av_free[j] = (mem[free], v[free], mm)
+    return offset, extra, av_free
+
+
 # ---- The soft cap ----
 # Weights here are shares of the starting total: p is a record's starting share and e its new share. z is the record's
 # sum of contribution times multiplier. Without a cap, e = p exp(z). With the soft cap, a record above its cap U is
@@ -378,18 +400,7 @@ def solve(w0, F, T, se, identity, averages, settings, fixed=None):
         assert np.isfinite(w0[fixed]).all() and (w0[fixed] >= 0).all(), 'fixed records: weights finite and >= 0'
         wf, free_ = w0[fixed], ~fixed
         T_free = T - (F.T @ np.where(fixed, w0, 0.0) if sparse else F[fixed].T @ wf)
-        offset, extra = np.zeros(m), np.full(m, np.nan)
-        av_free = [None] * m
-        for j, a in enumerate(averages):
-            if a is None:
-                continue
-            mem, v, mm = a
-            mem, v = np.asarray(mem, bool), np.asarray(v, float)
-            assert np.isfinite(v[mem & fixed]).all(), f'target {j}: a missing value in an average (fixed records)'
-            offset[j] = -float((wf * mem[fixed] * (v[fixed] - mm)).sum())
-            extra[j] = float(wf[mem[fixed]].sum())
-            assert mem[free_].any(), f'target {j}: an average whose group has only fixed records'
-            av_free[j] = (mem[free_], v[free_], mm)
+        offset, extra, av_free = _fixed_averages(w0, fixed, averages, m, check=True)
         settings_free = settings
         sup = settings.get('solver_soft_upper')
         if sup is not None:
@@ -416,21 +427,36 @@ def fixed_feasibility(w0, F, T, se, identity, averages, fixed):
     F = F if ST.is_sparse(F) else np.asarray(F, float)
     fixed = np.asarray(fixed, bool)
     free = ~fixed
+    w_fixed = w0[fixed]
+    # A float64 sparse table by column whose entries in each column are sorted and distinct (the year's table) is read
+    # without writing each column out in full. The signs on the free records come from the column's stored entries. The
+    # fixed records' rows are written out in full once, and only when that copy holds at most ST.BLOCK_ENTRIES numbers.
+    # Each fixed contribution is then the same sum of the same numbers in the same order as on the general path. Any
+    # other table takes the general path.
+    quick = (sp.isspmatrix_csc(F) and F.dtype == np.float64 and F.has_canonical_format
+             and fixed.sum() * F.shape[1] <= ST.BLOCK_ENTRIES)
+    if quick:
+        F_fixed = ST.records(F, fixed).toarray(order='F')
     rows = []
     for j in range(len(T)):
         a = averages[j]
         if a is None:
-            col = ST.column(F, j)
-            f = col[free]
-            contrib = float(col[fixed] @ w0[fixed])
+            if quick:
+                lo, hi = F.indptr[j], F.indptr[j + 1]
+                f = F.data[lo:hi][free[F.indices[lo:hi]]]
+                contrib = float(F_fixed[:, j] @ w_fixed)
+            else:
+                col = ST.column(F, j)
+                f = col[free]
+                contrib = float(col[fixed] @ w_fixed)
             rem = float(T[j] - contrib)
             fixed_w = np.nan
         else:
             mem, v, m = a
             mem, v = np.asarray(mem, bool), np.asarray(v, float)
             f = np.where(mem[free], v[free] - m, 0.0)
-            contrib = float((w0[fixed] * mem[fixed] * (v[fixed] - m)).sum())
-            fixed_w = float(w0[fixed][mem[fixed]].sum())
+            contrib = float((w_fixed * mem[fixed] * (v[fixed] - m)).sum())
+            fixed_w = float(w_fixed[mem[fixed]].sum())
             rem = -contrib
         pos, neg = bool((f > 0).any()), bool((f < 0).any())
         reach = (pos and neg) or (pos and rem >= 0) or (neg and rem <= 0) or rem == 0
@@ -494,22 +520,21 @@ def thin_cells(w0, w1, F, averages, factors=True):
     n, m = F.shape
     eff, largest, records = np.zeros(m), np.full(m, np.nan), np.zeros(m, int)
     w1sq = w1 ** 2
-    factor = np.where(w0 > 0, w1 / np.where(w0 > 0, w0, 1.0), 0.0)
+    factor = np.where(w0 > 0, w1 / np.where(w0 > 0, w0, 1.0), 0.0) if factors else None
     if ST.is_sparse(F):
-        Fc = F if sp.isspmatrix_csc(F) else F.tocsc()
-        if not Fc.has_canonical_format:
+        # The table's own arrays are read in place when each column's entries are sorted, distinct and not zero.
+        # Otherwise a private copy is put in that form, and the caller's table is left unchanged.
+        Fc = F.tocsc()
+        if not Fc.has_canonical_format or np.count_nonzero(Fc.data) < len(Fc.data):
             Fc = Fc.copy()
             Fc.sum_duplicates()
-        nz = Fc.data != 0
-        cs = np.concatenate([[0], np.cumsum(nz, dtype=np.int64)])
-        starts, ends = cs[Fc.indptr[:-1]], cs[Fc.indptr[1:]]
-        counts = ends - starts
+            Fc.eliminate_zeros()
+        rows, vals = Fc.indices, Fc.data
+        counts = np.diff(Fc.indptr)
         records[:] = counts
         ne = np.flatnonzero(counts > 0)
         if len(ne):
-            rows = Fc.indices[nz]
-            vals = Fc.data[nz]
-            starts_ne = starts[ne]
+            starts_ne = Fc.indptr[:-1][ne]
             w_abs = w1[rows] * np.abs(vals)
             wa_ne = np.add.reduceat(w_abs, starts_ne)
             den_ne = np.add.reduceat(w1sq[rows] * (vals ** 2), starts_ne)

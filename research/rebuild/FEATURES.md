@@ -714,8 +714,9 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
   pass time 68.0 minutes — 51.3 minutes in the reporting forms and 16.3 minutes in the training batches, peak GPU memory
   13.35 GB; down from 74 minutes 49 seconds on 2 December and 135 minutes / 22.5 GB on 30 November 2026; and about 31%
   faster than 2 December on an H200). The forms step bypasses PyTorch's cuDNN attention planner on variable-length
-  deduplicated batches, asks the network once for each distinct combination of what a question shows, runs only the
-  needed output head, drops padding on complete PUF and CPS calls, runs the read-only encoder in bfloat16 with 32-bit
+  deduplicated batches, asks the network once for each distinct combination of what a question shows, finishes the
+  last layer after attention only at the slots a question reads (13 December 2026: refit about 12% faster, answers
+  identical to the last bit), runs only the needed output head, drops padding on complete PUF and CPS calls, runs the read-only encoder in bfloat16 with 32-bit
   output heads, groups identical records before single-parameter form fitting, and keeps the answers to questions later
   draws ask again. Before the 30 November reporting-form caching, a network took about 3 hours on a B200.
 

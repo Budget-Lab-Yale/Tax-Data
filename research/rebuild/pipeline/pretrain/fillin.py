@@ -1038,8 +1038,8 @@ class ReportingForms:
             lps = []
             for h in (h1, h2):
                 vv, hh = M.gate_shares(vals, h, slots)
-                last_h = ev.last_layer(vv, hh, slots, no_pad=not bool((vv < 0).any()))
-                lps.append(ev.head_log_probs(last_h, slots, [j_target])[j_target].double())
+                lps.append(M.read_log_probs(ev, vv, hh, slots, [j_target],
+                                            no_pad=not bool((vv < 0).any()))[j_target].double())
             out.append(lps[0] - lps[1])
         return torch.cat(out)
 
