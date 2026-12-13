@@ -357,6 +357,11 @@ RESOURCES = {
     'data': ['--cpus-per-task=4', '--mem=32G', '--time=08:00:00'],
 }
 GPU_STEPS = {'train', 'draw', 'chances'}
+# The amount by which the past years other than 2023 have their Slurm priority lowered (sbatch --nice), so that when
+# several years' tasks of a step wait for a GPU or for CPUs, 2023 is given the first free one. On Bouchet a task gains
+# about 1 point of priority for each minute it has waited (PriorityWeightAge 10000 over PriorityMaxAge 7 days), so 100
+# points keep 2023 ahead of another year whose task has been waiting up to about 100 minutes longer.
+NICE_OTHER_YEARS = 100
 
 
 class Slurm:
@@ -364,13 +369,15 @@ class Slurm:
         self.folder, self.gpu = folder, ['--partition=' + gpu_partition, '--gres=gpu:1']
         os.makedirs(f'{folder}/logs', exist_ok=True)
 
-    def submit(self, name, step, args, array=None, after=None, kind='aftercorr'):
+    def submit(self, name, step, args, array=None, after=None, kind='aftercorr', nice=None):
         """Submit one step as a Slurm job (an array of jobs, one per year, when array is given) that waits for the job
         after. kind is the kind of wait: 'aftercorr' waits for the same year's task, 'afterok' for the whole job to
-        succeed, 'afterany' for it to end. Returns the job id."""
+        succeed, 'afterany' for it to end. nice lowers the job's priority by that many points. Returns the job id."""
         cmd = ['sbatch', '--parsable', f'--job-name=rb_{name}', f'--output={self.folder}/logs/%x_%A_%a.log',
                '--kill-on-invalid-dep=yes', '--export=ALL,REBUILD_ROOT=' + os.getcwd()]
         cmd += (self.gpu if step in GPU_STEPS else CPU) + RESOURCES[step]
+        if nice:
+            cmd.append(f'--nice={nice}')
         if array:
             cmd.append(f'--array={array}')
         if after:
@@ -455,19 +462,28 @@ def years(a):
                 run.step('taxsim', y)
         return
 
-    # 3. With --slurm: one job array per past-year step, each year's task waiting for the same year's previous step;
-    #    then 2024 (after 2023); then, one after another, the projection years whose final files later years' national
-    #    income columns read (2025 for pension benefits, 2026 for the wage base: national_income_read_years); then the
-    #    other projection years (after the last of those); the check (after everything) and the Tax-Simulator files.
+    # 3. With --slurm: each past-year step is two jobs, each waiting for the same year's previous step. The first is
+    #    2023 alone, the year every projection year waits for; the second is an array of the other past years, with
+    #    its priority lowered by NICE_OTHER_YEARS, so that 2023 is given the first free GPU or CPUs. (Slurm starts the
+    #    tasks of one array in the order of their year, so 2023 is last in an array of 2015-2023.) Then 2024 (after
+    #    2023); then, one after another, the projection years whose final files later years' national income columns
+    #    read (2025 for pension benefits, 2026 for the wage base: national_income_read_years); then the other
+    #    projection years (after the last of those); the check (after everything) and the Tax-Simulator files.
     sl = Slurm(run.out, a.gpu_partition)
     base = ['year-step', run.train, run.out, '--side', run.side]
-    arr = ','.join(str(y) for y in past)
-    job = None
+    others = [y for y in past if y != BASE_YEAR]
+    # Each group: its job name's suffix, its years, and the amount its priority is lowered (only when 2023 is run).
+    groups = ([('_' + str(BASE_YEAR), [BASE_YEAR], None)] if BASE_YEAR in past else []) + \
+             ([('', others, NICE_OTHER_YEARS if BASE_YEAR in past else None)] if others else [])
+    last = {}
     for s in PAST_YEAR:
-        job = sl.submit(s, s, base + [s], array=arr, after=job)
-    done = [job]
+        for suffix, ys, nice in groups:
+            last[suffix] = sl.submit(s + suffix, s, base + [s], array=','.join(str(y) for y in ys),
+                                     after=last.get(suffix), nice=nice)
+    done = list(last.values())
     if future:
-        prev = sl.submit('2024', 'future', base + ['future'], array=str(FUTURE_FIRST), after=f'{job}_{BASE_YEAR}', kind='afterok')
+        prev = sl.submit('2024', 'future', base + ['future'], array=str(FUTURE_FIRST),
+                         after=f'{last["_" + str(BASE_YEAR)]}_{BASE_YEAR}', kind='afterok')
         done.append(prev)
         read = [y for y in national_income_read_years(run.train) if FUTURE_FIRST < y <= a.last_year]
         for y in read:

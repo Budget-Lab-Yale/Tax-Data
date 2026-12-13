@@ -28,7 +28,9 @@ files in the run folder.
 ## Running it
 
 From the repository root. On Bouchet each step is a Slurm job, submitted with dependencies so that a year's steps
-wait only for that year's earlier steps:
+wait only for that year's earlier steps. Each past-year step is submitted for 2023 first, as its own job, and then for
+the other past years with a slightly lower priority, so that 2023, which every projection year waits for, is given the
+first free GPU or CPUs:
 
     python3 research/rebuild/pipeline/run.py training <training folder> --slurm
     python3 research/rebuild/pipeline/run.py years <training folder> <output folder> --slurm
