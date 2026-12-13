@@ -18,8 +18,6 @@
     2022,
     2025
    ],
-   "scf_wave_dirs": {"2025": "/nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/2026-11-03/scf2025/raw/{wave}/historical"},
-   "_scf_wave_dirs": "The folder of an SCF wave whose files are not yet in the shared raw-data folder, used in place of the scf path.",
    "nonfiler_pool": "/nfs/roberts/project/pi_nrs36/shared/model_data/ASEC-Nonfilers/v1/2026091201/historical/nonfiler_pool_{year}.csv.gz",
    "soi_mirror": "/nfs/roberts/project/pi_nrs36/shared/raw_data/IRS-Ind/aligned",
    "soi_tables": "/nfs/roberts/project/pi_nrs36/jar335/Repositories/Tax-Data/inputs/IRS-Ind/aligned",

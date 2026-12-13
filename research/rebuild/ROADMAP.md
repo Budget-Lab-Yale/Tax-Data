@@ -50,7 +50,6 @@ describes all of it; its last section lists the known limitations.
   share; until then Tax-Simulator's heir data is turned off for the rebuild's files. Open with it: the top of the
   distribution (the SCF and the file have almost no heirs above $18 million), and the 2013 and 2022 waves' year
   weights.
-- Move the 2025 SCF files to the shared raw-data folder and drop the setting `paths.raw.scf_wave_dirs`.
 
 **Method.**
 - Translation: the fill-in can add holders a survey misses but not remove holders it has too many of; its PUF side

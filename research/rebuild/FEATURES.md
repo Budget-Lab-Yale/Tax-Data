@@ -397,7 +397,8 @@ partnership, LLP, LLC, S corporation); other corporations get no item.
 - `biz_industry_<group>`: the SCF industry group of the group's largest business by the household's share of value;
   8 for "no industry code", 0 with none.
 
-The 2025 wave's raw files are read from `paths.raw.scf_wave_dirs`. Its record ids are offset by 9e8.
+The 2025 wave's raw files are in the shared raw-data folder with the other waves' (since 13 December 2026; its
+summary file is the Federal Reserve's release of 17 November 2026). Its record ids are offset by 9e8.
 
 ### The CEX
 

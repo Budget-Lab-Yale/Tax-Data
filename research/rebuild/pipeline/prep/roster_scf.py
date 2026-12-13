@@ -64,9 +64,8 @@ def bracket(code):
 
 
 def scf_dir(wave):
-    """The folder of the wave's raw files: settings paths.raw.scf_wave_dirs for a wave that is not in the shared
-    folder, otherwise paths.raw.scf, with {wave} filled in."""
-    return common.RAW.get('scf_wave_dirs', {}).get(str(wave), common.RAW['scf']).replace('{wave}', str(wave))
+    """The folder of the wave's raw files: settings paths.raw.scf, with {wave} filled in."""
+    return common.RAW['scf'].replace('{wave}', str(wave))
 
 
 def read_raw(wave):

@@ -142,11 +142,9 @@ r_share = function(r, s) if_else(r + s == 0, 0.5, r / pmax(r + s, 1e-9))
 # Each wave
 #-------------------------------------------------------------------------------
 for (wave in settings$paths$raw$scf_waves) {
-  # 1. Read the wave's summary file and the raw items used. The wave's folder is settings paths.raw.scf_wave_dirs
-  #    for a wave that is not in the shared folder (the 2025 wave), and paths.raw.scf otherwise. Income items' -1
-  #    ("nothing") is read as 0.
-  own = settings$paths$raw$scf_wave_dirs[[as.character(wave)]]
-  dir = sub('{wave}', wave, if (is.null(own)) settings$paths$raw$scf else own, fixed = TRUE)
+  # 1. Read the wave's summary file and the raw items used, from the wave's folder (settings paths.raw.scf). Income
+  #    items' -1 ("nothing") is read as 0.
+  dir = sub('{wave}', wave, settings$paths$raw$scf, fixed = TRUE)
   raw_path = file.path(dir, sprintf('p%02di6.dta', wave %% 100))
   scfp = fread(file.path(dir, sprintf('SCFP%d.csv', wave))) %>% as_tibble()
   hh = read_dta(raw_path, col_select = all_of(c('y1', 'yy1', 'x42001', 'x3902', tolower(INCOME), BUSINESS_ITEMS, QBI_ITEMS,
