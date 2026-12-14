@@ -359,9 +359,11 @@ RESOURCES = {
 GPU_STEPS = {'train', 'draw', 'chances'}
 # The amount by which the past years other than 2023 have their Slurm priority lowered (sbatch --nice), so that when
 # several years' tasks of a step wait for a GPU or for CPUs, 2023 is given the first free one. On Bouchet a task gains
-# about 1 point of priority for each minute it has waited (PriorityWeightAge 10000 over PriorityMaxAge 7 days), so 100
-# points keep 2023 ahead of another year whose task has been waiting up to about 100 minutes longer.
-NICE_OTHER_YEARS = 100
+# about 1 point of priority for each minute it has waited (PriorityWeightAge 10000 over PriorityMaxAge 7 days), so 10
+# points keep 2023 ahead of another year whose task has been waiting up to about 10 minutes longer (the years' earlier
+# steps end within a few minutes of each other). The other years lose only 10 minutes' standing against other users'
+# jobs; 100 points would put them behind about 100 minutes of other users' waiting jobs (checked 13 December 2026).
+NICE_OTHER_YEARS = 10
 
 
 class Slurm:
