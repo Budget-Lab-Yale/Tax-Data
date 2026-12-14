@@ -711,13 +711,15 @@ adds the stage after function 2 from the trained network: `model/<run>/translati
 - **Outputs** in `model/<run>/`: `model.pt` (with its slot list), `train_log.csv`, `train_meta.json`, `fill_*.csv`,
   `var_log.csv`; and every 10 passes before the last a copy of the network and of its averaged copy
   (`model_pass<n>.pt`, `model_tax_side_pass<n>.pt`), so the reporting forms can be checked part way through.
-- **Time.** About 69 minutes a network on a B200 (80 passes; seed 20261017 on 3 December 2026: 68 minutes 52 seconds,
+- **Time.** About 59 minutes a network on a B200 at 961625c (80 passes; seeds 20261017-19 on 13 December 2026: 58.2-59.4
+  minutes, of which 41.6-42.6 in the reporting forms and 16.3-16.4 in the training batches). Before that, seed
+  20261017 on 3 December 2026: 68 minutes 52 seconds,
   pass time 68.0 minutes — 51.3 minutes in the reporting forms and 16.3 minutes in the training batches, peak GPU memory
   13.35 GB; down from 74 minutes 49 seconds on 2 December and 135 minutes / 22.5 GB on 30 November 2026; and about 31%
   faster than 2 December on an H200). The forms step bypasses PyTorch's cuDNN attention planner on variable-length
   deduplicated batches, asks the network once for each distinct combination of what a question shows, finishes the
-  last layer after attention only at the slots a question reads (13 December 2026: refit about 12% faster, answers
-  identical to the last bit), runs only the needed output head, drops padding on complete PUF and CPS calls, runs the read-only encoder in bfloat16 with 32-bit
+  last layer after attention only at the slots a question reads (13 December 2026: the refit 13% faster in a
+  four-pass test on an H100, answers identical to the last bit), runs only the needed output head, drops padding on complete PUF and CPS calls, runs the read-only encoder in bfloat16 with 32-bit
   output heads, groups identical records before single-parameter form fitting, and keeps the answers to questions later
   draws ask again. Before the 30 November reporting-form caching, a network took about 3 hours on a B200.
 
@@ -1498,7 +1500,7 @@ the translation report.
 | survey preparation (scf, cex, filing, cps, sipp) | CPU | 1-4 minutes each |
 | SOI tables, errors | CPU | under a minute |
 | training table, side files | CPU | about 5 minutes each |
-| training, per network (80 passes with reporting forms) | GPU (B200) | about 69 minutes (13.4 GB peak) |
+| training, per network (80 passes with reporting forms) | GPU (B200) | about 59 minutes (13.3-14.4 GB peak) |
 | a past year's folder, targets and dollar maps | CPU | about 3 minutes |
 | draw and top step | GPU (H200 / B200), 12 GB | 4.5-6 minutes (draw 2.5-3, top 2-3; down from 16 min / 32 GB) |
 | a past year's solve inputs (the start, prescaling, taxes, targets) | 4 CPUs, 6 GB | 2.5-3 minutes (down from 5 min R1 / 10 min base) |
