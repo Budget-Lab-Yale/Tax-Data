@@ -1118,7 +1118,51 @@
     "seed_shift": 2000
    }
   ],
-  "_models": "The trained models pooled into each year's file, each drawing an equal share with its own seeds (seed_shift added) and record ids from k x 10,000,000; null uses the run's own model alone."
+  "_models": "The trained models pooled into each year's file, each drawing an equal share with its own seeds (seed_shift added) and record ids from k x 10,000,000; null uses the run's own model alone.",
+  "survey_shift": {
+   "_what": "At generation, shifts each adult synthetic filer's presence/sign/category probabilities off the 2015 PUF prior by a reliability-weighted survey log-odds change from 2015 to the target year (generate/survey_shift.py). Does nothing in 2015, in real_puf mode, on non-filers, or on dependent filers. For each candidate, the pooled networks are scored on ref_records stratified adult 2015 PUF rows to measure seed agreement (ICC); noisy candidates below icc_floor are dropped; active candidates get alpha = cap x ICC x exp(-gap / gap_scale), where gap is the weighted distance in years to the survey's bracketing waves. Multiple active surveys on the same target variable are averaged in proportion to alpha with total strength max(alpha). Shift weights are logged to gen/<run>/shift_weights.csv.",
+   "enabled": true,
+   "icc_floor": 0.30,
+   "clip": 3.0,
+   "gap_scale": 2.0,
+   "ref_records": 5000,
+   "ref_seed": 20261216,
+   "candidates": [
+    {"target": "age_range", "survey": "cps", "query": "age_range", "mode": "adult_cats", "cap": 1.0},
+    {"target": "age_range", "survey": "scf", "query": "age_range", "mode": "adult_cats", "cap": 1.0},
+    {"target": "married", "survey": "cps", "query": "married", "mode": "presence_pos", "cap": 1.0},
+    {"target": "married", "survey": "scf", "query": "married", "mode": "presence_pos", "cap": 1.0},
+    {"target": "n_dep", "survey": "cps", "query": "n_dep", "mode": "cats", "cap": 1.0},
+    {"target": "n_dep", "survey": "scf", "query": "n_dep", "mode": "cats", "cap": 1.0},
+    {"target": "n_dep_ctc", "survey": "cps", "query": "n_dep_ctc", "mode": "cats", "cap": 1.0},
+    {"target": "n_dep_eitc", "survey": "cps", "query": "n_dep_eitc", "mode": "cats", "cap": 1.0},
+    {"target": "ui", "survey": "cps", "query": "ui", "mode": "presence_pos", "cap": 1.0},
+    {"target": "div_pref", "survey": "cps", "query": "div_pref", "mode": "presence_pos", "cap": 1.0},
+    {"target": "div_pref", "survey": "scf", "query": "dividends", "mode": "presence_pos", "cap": 0.5},
+    {"target": "div_pref", "survey": "sipp", "query": "dividends", "mode": "presence_pos", "cap": 0.5},
+    {"target": "txbl_int", "survey": "scf", "query": "txbl_int", "mode": "presence_pos", "cap": 1.0},
+    {"target": "exempt_int", "survey": "scf", "query": "exempt_int", "mode": "presence_pos", "cap": 1.0},
+    {"target": "sole_prop", "survey": "cps", "query": "sole_prop", "mode": "presence_sign", "cap": 1.0},
+    {"target": "sole_prop", "survey": "scf", "query": "sch_cf_income", "mode": "presence_sign", "cap": 0.5},
+    {"target": "sole_prop", "survey": "cex", "query": "sch_cf_any", "mode": "presence_pos", "cap": 0.5},
+    {"target": "gross_ss", "survey": "cps", "query": "gross_ss", "mode": "presence_pos", "cap": 1.0},
+    {"target": "gross_ss", "survey": "scf", "query": "gross_ss", "mode": "presence_pos", "cap": 1.0},
+    {"target": "gross_ss", "survey": "sipp", "query": "gross_ss", "mode": "presence_pos", "cap": 1.0},
+    {"target": "gross_ss", "survey": "cex", "query": "gross_ss", "mode": "presence_pos", "cap": 1.0},
+    {"target": "txbl_pens_dist", "survey": "sipp", "query": "txbl_pens_dist", "mode": "presence_pos", "cap": 1.0},
+    {"target": "rent", "survey": "cps", "query": "rent", "mode": "presence_pos", "cap": 1.0},
+    {"target": "rent_loss", "survey": "cps", "query": "rent_loss", "mode": "presence_pos", "cap": 1.0},
+    {"target": "kg_lt_this_year", "survey": "scf", "query": "capital_gains_this_year", "mode": "presence_sign", "cap": 0.5}
+   ],
+   "_excluded": {
+    "wages": "Function 1 (percentile_from_top) already remaps each survey year's wages onto tax-data ranks; low seed agreement and wrong-sign marginal shifts.",
+    "cps txbl_pens_dist / txbl_pens_ira_dist": "2019 CPS ASEC retirement questionnaire redesign caused an artificial +20% jump in 2019 while SOI fell; SIPP txbl_pens_dist has no break and remains included.",
+    "cps filing_status": "Dropped (John, 16 December 2026): head-of-household in CPS is constructed by CBO tax-unit rules rather than observed on Form 1040, Newton already targets exact SOI filing-status counts by AGI, and shifting it caused a small 2023 HoH dip on held-out Table 1.3.",
+    "cps estate / farm / div_ord / txbl_ira_dist / nontxbl_pens_dist": "Not measured by the CPS (items is empty in translation.table; identically zero on every CPS training row).",
+    "other_agi": "Residual item.",
+    "scf sch_e_income / k1_owner": "Maps to 14 separate partnership, S-corp, rent, royalty, and estate PUF parts with no single dominant part."
+   }
+  }
  },
  "top_hidden": {
   "_what": "The rebuild of the 2015 PUF's four aggregate records as synthetic returns made from generated records (top_hidden.py).",
