@@ -24,6 +24,7 @@ from shared.ages import uniform_by_id
 from pretrain import model as M
 from pretrain import qgroups as Q
 from prep import soi as TG
+from generate import survey_shift
 
 G = common.SETTINGS['generation']
 C = common.SETTINGS['consistency']
@@ -559,11 +560,12 @@ class Chunk:
     year), as an index into model.YEARS; survey_year gives the same for the CEX, CPS and SIPP phases."""
 
     def __init__(self, model, size, order, preset, start, factors, gen, scf_year, survey_year, label='puf', year=None,
-                 adult_only=False):
+                 adult_only=False, shift_plan=None):
         # 1. The settings of the chunk.
         device = order.device
         self.adult_only = adult_only                                 # an adult age range under any label (real PUF)
         self.model, self.order, self.factors, self.gen = model, order, factors, gen
+        self.shift_plan = shift_plan
         # In the redraw of balance sheets (top_billionaires.redraw_records), records holds each record's rows and its
         # own random generator, [(rows, generator)]; see take and force_picks.
         self.records = None
@@ -754,6 +756,8 @@ class Chunk:
             h = self.last_layer(self.values, hidden, self.label)
             col = self.column[self.label]
         probs = self.model.slot_probs(h[self.rows, col[NC + slot]], slot)
+        if self.shift_plan is not None and self.label == 'puf':
+            probs = survey_shift.apply_puf_shifts(self.model, self.values, self.filled, slot, probs, self.shift_plan)
         self.take(self.own_rules(slot, probs), slot)
         if not self._puf_no_se:
             self.gate_shares()
@@ -970,7 +974,8 @@ def draw_survey_phases(d, order, start_k, phases):
 
 @torch.no_grad()
 def generate(model, n, seed, preset=None, factors=None, chunk=50_000, label='puf', year=None, filer=1,
-             totals_preset=False, adult_only=False, cache=None, cache_key=None, scf_only=False, puf_only=False):
+             totals_preset=False, adult_only=False, cache=None, cache_key=None, scf_only=False, puf_only=False,
+             shift_plan=None):
     """Draws n PUF-style records from one network. Returns them as a table, and how many records each consistency
     rule applies to.
 
@@ -1029,7 +1034,8 @@ def generate(model, n, seed, preset=None, factors=None, chunk=50_000, label='puf
             else:
                 order = slot_orders(size, first, then, rest, late, cpu_gen, device)
                 d = Chunk(model, size, order, preset, start, factors, gpu_gen, scf_year[start:start + size],
-                          {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only)
+                          {src: y[start:start + size] for src, y in svy_year.items()}, label, year, adult_only,
+                          shift_plan=shift_plan)
                 for step in range(n_own):
                     d.puf_step(order[:, step])
                 cc = d.after_totals() if totals_preset else d.compute_totals()
@@ -1091,7 +1097,7 @@ def label_counts(n, records):
 
 
 def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cache=None, scf_only=False, puf_only=False,
-               check_labels=True):
+               check_labels=True, shift_plan=None):
     """Network k's share of the filer batch (one of n_models shares). Its share of label_records is split across the
     12 AGI groups in proportion to the PUF's records in each group. Each record's group is set in advance and
     everything else is drawn given it. A record's weight is its group's PUF-year returns divided by the records drawn
@@ -1110,7 +1116,8 @@ def label_part(model, mod, k, n_models, fac, group_records=None, seed=None, cach
     g_of = np.repeat(np.arange(len(rec)), n_g)
     seed = int(G['label_seed']) + mod['seed_shift'] if seed is None else int(seed)
     part, counts = generate(model, n_k, seed, preset={LABEL: torch.tensor(g_of)}, factors=fac,
-                            cache=cache, cache_key=(mod['run'], 'label', seed), scf_only=scf_only, puf_only=puf_only)
+                            cache=cache, cache_key=(mod['run'], 'label', seed), scf_only=scf_only, puf_only=puf_only,
+                            shift_plan=shift_plan)
     g = part[LABEL].to_numpy()
     assert (g == g_of).all()
     part['weight'] = ret[g] / n_g[g]
@@ -1416,7 +1423,7 @@ def assign_record_ids(s, k):
         assert s['record_id'].is_unique and (s.loc[~r, 'record_id'] < REAL_ID).all()
 
 
-def build_stack(models, factors, cache=None, scf_only=False):
+def build_stack(models, factors, cache=None, scf_only=False, shift_plan=None):
     """Draws the filer batch and the non-filer batch, each in equal shares from every network, and stacks them.
     factors holds each network's offset factors, by run. Returns the stack and the label check for each network and
     AGI group. Also logs how many records each consistency rule applied to."""
@@ -1431,7 +1438,8 @@ def build_stack(models, factors, cache=None, scf_only=False):
         if REAL_PUF:
             part, check, counts = real_puf_part(model, mod, k, len(models), fac, cache=cache, scf_only=scf_only)
         else:
-            part, check, counts = label_part(model, mod, k, len(models), fac, cache=cache, scf_only=scf_only)
+            part, check, counts = label_part(model, mod, k, len(models), fac, cache=cache, scf_only=scf_only,
+                                             shift_plan=shift_plan)
         part['weight'] *= LABEL_RECORDS / len(models) / part['weight'].sum()
         part['stratifier'] = 'label'
         checks.append(check)
@@ -1517,6 +1525,8 @@ def main():
     torch.manual_seed(common.SEED)
     models = load_models(device)
     os.makedirs(common.GEN, exist_ok=True)
+    shift_plan = survey_shift.build_plan(models, common.TARGET_YEAR, G.get('survey_shift'), common.GEN,
+                                         eval_ctx=eval_context)
     common.say('survey years: ' + '; '.join(f"{src} " + ', '.join(f'{y} {100 * s:.2f}%' for y, s in m)
                                            for src, m in SURVEY_YEARS.items()))
     common.say('SCF waves of the balance sheet: ' + ', '.join(f'{w} wave (income year {y}) {100 * s:.2f}%'
@@ -1528,7 +1538,7 @@ def main():
     runs = int(C['offset_generations'])
     factors, report, cache = {m['run']: {} for m in models}, [], ({} if runs > 1 else None)
     for run in range(1, runs + 1):
-        stack, check = build_stack(models, factors, cache=cache, scf_only=(run < runs))
+        stack, check = build_stack(models, factors, cache=cache, scf_only=(run < runs), shift_plan=shift_plan)
         check.insert(0, 'run', run)
         check.to_csv(os.path.join(common.GEN, 'label_check.csv'), index=False)
         nxt = {}

@@ -165,13 +165,17 @@ def link(src, dst):
 
 def run_settings(src, dest, out=None, year=None):
     """Copy the settings file src to dest with paths.out set to out, or with years.target set to year. A bare PCE file
-    name is made a full path, which the R stages need. A settings file without a national_income section (one made
-    before the national income columns were part of the pipeline, such as the settings of networks trained before
-    December 2026) gets the pipeline's own section, so every year's settings file records the rules its national
-    income columns used."""
+    name is made a full path, which the R stages need. A settings file without a national_income section or a
+    generation.survey_shift section (such as the settings of networks trained before those features were added) gets
+    the pipeline's own section, so every year's settings file records the rules it used."""
     s = json.load(open(src))
+    pipe = None
     if 'national_income' not in s:
-        s['national_income'] = json.load(open(f'{PIPELINE}/settings.json'))['national_income']
+        pipe = json.load(open(f'{PIPELINE}/settings.json'))
+        s['national_income'] = pipe['national_income']
+    if 'survey_shift' not in s.get('generation', {}):
+        pipe = pipe or json.load(open(f'{PIPELINE}/settings.json'))
+        s['generation']['survey_shift'] = pipe['generation']['survey_shift']
     if out is not None:
         s['paths']['out'] = out
         pce = s['paths']['raw']['pce']
