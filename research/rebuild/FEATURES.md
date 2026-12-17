@@ -814,10 +814,43 @@ packed slot is below zero). The last run is kept; `gen/<run>/consistency.csv` re
 33.15%, 2016 12.20%; each other survey's 2019 year 73.11% and 2017 26.89%. The stack carries `scf_wave`, `scf_year`,
 `cex_year`, `cps_year`, `sipp_year`. Generation refuses a year the training table lacks.
 
+**Survey growth benchmarking** (`generate/survey_shift.py`; settings `generation.survey_shift`). Outside 2015, the
+synthetic filer batch's PUF items (`label = 'puf'`) are drawn on adult filers (`age_range < 6`) with their
+presence/sign/category probabilities shifted off the 2015 PUF prior by what the already-trained pooled networks learned
+from multi-year surveys (CPS, SCF, SIPP, CEX). Right after `load_models()`, `build_plan()` scores 25 configured
+`(survey, query -> target)` candidates across all three networks on a fixed stratified sample of 5,000 adult 2015 PUF
+rows (`~11s` on GPU, isolated NumPy RNG) without peeking at SOI targets:
+
+- **Wave selection and decay.** Each survey's available training years are read from `table.parquet`. An exact match to
+  the target year gets weight 1 (`gap = 0`); an in-between year linearly interpolates its bracketing waves with
+  weighted distance `gap`; proximity decay is `exp(-gap / gap_scale)` (`gap_scale = 2.0`).
+- **Seed reliability and blending.** For each candidate, the three networks' clipped log-odds or centered log-ratio
+  shift vectors (`clip = 3.0`) give the weighted between-seed intraclass correlation (`ICC`). Candidates below
+  `icc_floor = 0.30` are dropped (zero generation queries); active candidates get `alpha = cap x ICC x proximity`, with
+  `cap = 1.0` for 1-to-1 slots (`age_range`, `married`, `n_dep`, `n_dep_ctc`, `n_dep_eitc`, `ui`, `div_pref`,
+  `txbl_int`, `exempt_int`, `sole_prop`, `gross_ss`, `txbl_pens_dist`, `rent`, `rent_loss`) and `cap = 0.5` for
+  survey-total cousins (`scf capital_gains_this_year -> kg_lt_this_year`, `scf`/`sipp dividends -> div_pref`,
+  `scf sch_cf_income` and `cex sch_cf_any -> sole_prop`). Multiple active surveys on the same target variable are
+  averaged in proportion to `alpha`, with total effective strength `alpha_eff = max(alpha)` so surveys never
+  double-count.
+- **Presence/sign/category only.** Dollar amounts shift only presence (`{zero, nonzero}`) or sign (`{zero, loss, gain}`)
+  odds, leaving conditional distributions within positive and loss bands untouched so inflation-grown round-dollar cut
+  points never cause band-hopping blowups. `age_range` shifts strictly within the six adult ranges `0-5`, preserving
+  dependent-filer mass. Leak families, `other_agi`, `agi_group`, and unasked gated shares are hidden during survey
+  queries; CPS queries condition on `filer = 1`.
+- **Guards and exclusions.** Short-circuits completely (bit-for-bit no-op) in `2015`, when `enabled` is `false`, and in
+  `real_puf` mode; never touches `nonfiler_part` (already drawn at the CPS target year), `top_hidden`,
+  `top_billionaires`, dependent filers, or the existing random drawing order. Explicitly excludes `wages` (rank-mapped
+  by Function 1), CPS pensions (2019 questionnaire redesign; SIPP pensions remain included), CPS `filing_status`
+  (CBO-constructed HoH), unmeasured zero-only CPS slots (`estate`, `farm`, etc.; enforced by a runtime assertion),
+  `other_agi`, and broad Schedule E aggregates (`sch_e_income`, `k1_owner`). `run.py:run_settings` backfills
+  `generation.survey_shift` from the pipeline's `settings.json` when running against an older training folder.
+
 **Stored picks.** For each record and amount the stack stores one uniform number (`u_<variable>`) that picks the real
 dollar amount within its band, so every step that turns bands into dollars gives a record the same amounts.
 
-**Outputs** in `gen/y<year>/`: `stack.parquet`, `label_check.csv`, `consistency.csv`.
+**Outputs** in `gen/y<year>/`: `stack.parquet`, `label_check.csv`, `consistency.csv`, and (for shifted years outside
+2015) `shift_weights.csv`.
 
 ### The real PUF as the filers
 
@@ -1502,7 +1535,7 @@ the translation report.
 | training table, side files | CPU | about 5 minutes each |
 | training, per network (80 passes with reporting forms) | GPU (B200) | about 59 minutes (13.3-14.4 GB peak) |
 | a past year's folder, targets and dollar maps | CPU | about 3 minutes |
-| draw and top step | GPU (H200 / B200), 12 GB | 4.5-6 minutes (draw 2.5-3, top 2-3; down from 16 min / 32 GB) |
+| draw and top step | GPU (H200 / B200), 12 GB | 5.5-7.5 minutes (draw 3.0-3.8 including ~11s survey-shift scoring, top 2-3; down from 16 min / 32 GB) |
 | a past year's solve inputs (the start, prescaling, taxes, targets) | 4 CPUs, 6 GB | 2.5-3 minutes (down from 5 min R1 / 10 min base) |
 | state chances | GPU | under a minute (42s on H200) |
 | integrated state solve, with the outputs and the report | 16 CPUs, 10 GB | 4-13 minutes (solve 2.4-7.2 min across 2015-2023) |

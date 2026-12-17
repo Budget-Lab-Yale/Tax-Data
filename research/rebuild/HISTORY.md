@@ -1245,6 +1245,8 @@ married people under 18 were counted as unmarried (ede6f65).
 | Weight decay of 0.05 or 0.1 in place of 0.01 (4 November) | Worse on every source; at 0.1 about 51,000 returns with AGI of $10 million or more against the PUF's 18,000 |
 | The Muon optimizer (4 November) | Worse on average and less stable: one seed drew too many top returns and too much wealth |
 | 105 dollar bands with finer bands at the top (4 November) | Worse on both seeds (0.1275 against 0.1205) |
+| Full 84-band log-probability shift at generation (16 December) | Inflation-grown round-dollar low band edges caused heaped survey answers to hop bands (`cps div_pref` +48% in 2017, `cps rent` +42% in 2019, `scf gross_ss` +16% in 2018); replaced by presence/sign/category shifts (`explore/2026-12-16/survey_shift_diag/`) |
+| Shared-first drawing order at generation (16 December) | Slightly worsened 2021 baseline KL (`0.488` to `0.500`), AGI-group drift (`10.9%` to `11.8%`), and unshifted held-out Table 1.3 (`4.87` to `5.34` SE); original random drawing order kept (`explore/2026-12-16/survey_shift_step2/`) |
 
 **4-5 November: autoresearch version A (branch `autoresearch-llm`).** An automated loop compared run3's 2019 and 2023
 files with SOI lines that were not targets and added targets or rules for the largest differences, four rounds kept.
@@ -1506,3 +1508,41 @@ draws without retraining (`explore/2026-12-07/kg_carryover_targets/RESULTS.md`):
   2024 (as large as $1.57 million). Now none do. Grown from the new 2023, this year's short-term losses are $151
   billion in 2024, $170 billion in 2026 and $237 billion in 2035 (before $342, $444 and $475 billion). Every projection
   year tested converged (7-27 steps of 150) with no target past one standard error.
+
+**16 December: automated survey growth benchmarking at generation (branch `rebuild-survey-shift`; John approved the
+design and merge 16 December; merged 16 December).** Uses the already-trained pooled networks at generation time (no
+retraining, no peeking at SOI targets, no change to non-filers or reweighting) to shift each adult synthetic filer's
+presence/sign/category probabilities off the frozen 2015 PUF prior using multi-year survey shifts (`generate/survey_shift.py`,
+settings `generation.survey_shift`; `run.py:run_settings` backfills the block for older training folders). Before the
+draw (~11s on GPU), 25 measured `(survey, query -> target)` candidates are scored on 5,000 stratified adult 2015 PUF
+rows across all three networks to compute between-seed reliability (`ICC`); noisy candidates below `0.30` drop out, and
+active candidates receive `alpha = cap x ICC x exp(-gap / 2)` (`cap = 1.0` for 1-to-1 slots, `0.5` for survey-total
+cousins; averaged across surveys covering the same variable with `alpha_eff = max(alpha)`). Excludes `wages`, CPS
+pensions (2019 redesign), CPS `filing_status`, unmeasured zero-only CPS slots (`estate`, `farm`), `other_agi`, and
+`sch_e_income`/`k1_owner`. Development lineage and validation reports live under `explore/2026-12-16/survey_shift_{diag,step2,auto,branch}/`:
+- **Invariance and determinism (Test A):** `2015` enabled vs. disabled (`457,184 x 312`) and `2021` enabled double-run
+  (`450,709 x 312`) are bit-for-bit identical; non-filer core slots (`50,709` rows) are bit-for-bit identical; H200
+  draw time `2.94 -> 3.83` min (`+53s` including scoring).
+- **Full end-to-end 2015-2030 integrated validation (Test B vs. installed `fullrun_1207`):** all 16 years converged
+  (past years `86-168` of 200 steps, projections `9-18` of 150) and passed `state_weights --check` (`share sum error
+  8.74e-16`, `item total error 4.44e-16`). Reweighting effort dropped across shock years (`2020`: KL `0.465 -> 0.442`
+  `-5.0%`, ESS `36.0% -> 37.6%`, >10x up `2,895 -> 2,636`, max weight `18,463 -> 11,306`; `2021`: KL `0.495 -> 0.458`
+  `-7.6%`, ESS `34.7% -> 36.4%`, weights >5,000 `2,505 -> 2,171`, steps `165 -> 137`; `2023`: KL `0.300 -> 0.286`
+  `-4.4%`, ESS `54.2% -> 55.0%`, >10x up `1,990 -> 1,690` `-15%`) and in all 7 projection years (`2024-2030`: KL
+  `-0.2%` to `-9.9%`, fewer weights >5,000 every year, zero misses >1 SE). Quiet years `2015-2019` and `2022` were flat
+  (`2017` `-0.9%`, `2022` `-0.7%`, `2018` `+1.6%` KL `0.1288 -> 0.1309`); AGI-group drift stayed `10.83-11.23%` vs.
+  `10.92%` baseline.
+- **Untargeted joint distributions across 2015-2030 (Test C):** final reweighted files move cleanly toward external
+  survey benchmarks and transition smoothly across `2023 -> 2024 -> 2030` with no cliff: under-35 realized long-term
+  capital gains `4.68% -> 5.33%` (`2021`), `2.65% -> 2.87%` (`2023`), `2.89%` (`2030`) vs. SCF tripling (`1.38% ->
+  4.19% -> 4.00%`); zero-wage UI `6.34% -> 8.75%` (`2020`) and `4.49% -> 8.74%` (`2021`), snapping cleanly back to
+  `1.03%` (`2023`) and `0.98%` (`2030`) vs. CPS (`0.63% -> 3.42% -> 0.45%`); under-35 qualified dividends `8.03% ->
+  9.68%` (`2021`), `7.47% -> 8.70%` (`2023`), `8.88%` (`2030`) while 65+ eases `40.98% -> 38.38%` (matching CPS and
+  SIPP doubling under-35 with flat 65+); `$150k+` taxable interest `69.72% -> 70.07%` (`2023`) and `61.34% -> 62.05%`
+  (`2030`). Aggregate wealth, consumption, and effective tax rates remain within `±0.1%` / `±0.05 pp` below `$1M`
+  (untargeted 2021 ARPA CTC moved `$212.1B -> $206.6B` with shifted `n_dep`; all other years match within `0.05%`).
+- **Held-out SOI Table 1.3 across 2016-2023 (Test D, `filing_status` excluded):** improved in `2016` (`5.47 -> 5.43%`),
+  `2017` (`5.69 -> 5.41%`), and `2020` (`6.42 -> 6.33%`), flat in `2019` (`5.30 -> 5.65%`), `2022` (`6.24 -> 6.36%`),
+  and `2023` (`5.74 -> 5.99%`), and higher in `2018` (`5.45 -> 6.06%`) and `2021` (`7.09 -> 9.31%`, concentrated in HoH
+  `12.15 -> 18.72%` when Table 1.3 is dropped under ARPA's `2.5x` `$20k-30k` EITC overshoot; production files retain
+  Table 1.3).
