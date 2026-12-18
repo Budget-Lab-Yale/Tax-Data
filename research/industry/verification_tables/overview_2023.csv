@@ -1,0 +1,16 @@
+Check,Measure (2023),Version 1,Version 2 (current),Better is,Note
+BEA employees (Table 6.4D),"Mismatch in industry mix of wage earners, % of workers",4.789,0.864,lower,~60 industries; raw CPS: 11.1
+BEA employees (Table 6.4D),Correlation of industry shares,0.993,1.0,higher,
+BLS payroll jobs (CES),"Mismatch in sector mix of wage earners, % of workers",4.772,2.326,lower,20 sectors; BLS counts jobs and excludes the military; raw CPS: 9.3
+QCEW pay per worker,Correlation of relative pay by industry,0.884,0.979,higher,relative pay = industry average / all-industry average
+QCEW pay per worker,"Average error in relative pay, % (job-weighted)",10.406,5.589,lower,
+QCEW pay per worker,Industries with relative pay within 10% (of 68),43.0,55.0,higher,
+QCEW pay per worker,"Mismatch in worker mix vs QCEW jobs, % of workers",6.161,4.228,lower,
+IRS Schedule C (SOI),"Mismatch in sector mix, mainly self-employed, % of people",9.762,1.603,lower,18 nonfarm sectors; IRS counts returns
+IRS Schedule C (SOI),"Mismatch in Schedule C income by sector, mainly self-employed, %",20.554,1.972,lower,
+IRS Schedule C (SOI),"Mismatch in sector mix, everyone with Schedule C income, % of people",14.152,12.263,lower,"includes wage earners with side businesses, whose industry is their job"
+ACS 2023: who works where,"Share women: average gap by industry, points",,1.659,lower,vs CPS: 2.1
+ACS 2023: who works where,"Share under 25: average gap by industry, points",,2.617,lower,the whole file has fewer under-25 workers (12.3%) than the ACS (14.7%)
+ACS 2023: who works where,"Share 55+: average gap by industry, points",,3.419,lower,the whole file has more 55+ workers (26.6%) than the ACS (23.5%)
+ACS 2023: who works where,"Median-wage index: average error by industry, %",,7.308,lower,vs CPS: 7.6
+ACS 2023: who works where,Industries with median-wage index within 10% (of 69),,50.0,higher,

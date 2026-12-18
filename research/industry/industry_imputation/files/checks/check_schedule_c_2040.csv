@@ -1,0 +1,21 @@
+sector,target_returns_share_pct,file_people_share_uncalibrated_pct,file_people_share_drawn_pct,target_net_income_share_pct,file_income_share_uncalibrated_pct,file_income_share_drawn_pct
+"Agriculture, forestry, hunting, and fishing",1.06517,0.627939,1.13707,0.223237,0.443737,0.212033
+Mining,0.259507,0.0936297,0.238386,0.469518,0.243406,0.480213
+Utilities,0.0931497,0.043709,0.0883701,0.0452956,0.15294,0.0413044
+Construction,10.0664,12.995,10.0803,14.311,14.3428,14.1491
+Manufacturing,1.24734,2.65241,1.24941,0.822363,2.7715,0.919308
+Wholesale trade,1.368,0.773463,1.31645,1.61268,1.33747,1.57034
+Retail trade,6.80282,7.50682,6.68034,2.07351,5.73038,2.12157
+Transportation and warehousing,11.7209,6.65747,11.923,4.16094,6.98141,4.2099
+Information,1.41822,1.80233,1.53533,1.03319,1.53746,1.02916
+Finance and insurance,2.11721,2.31954,2.16846,6.17962,3.99092,6.30183
+Real estate and rental and leasing,4.51619,5.29666,4.31642,6.67011,6.91697,6.38973
+"Professional, scientific, and technical services",11.6905,10.4663,11.5749,25.0577,14.4548,24.649
+"Administrative, waste, and management of companies",9.43936,9.10114,9.49861,5.94726,7.96344,6.09096
+Educational services,2.57721,2.75959,2.92342,1.24696,2.64696,1.24066
+Health care and social assistance,7.37558,8.6029,7.43632,12.9855,9.45466,13.2828
+"Arts, entertainment, and recreation",5.33165,5.86601,5.32347,3.42118,4.43898,3.7311
+Accommodation and food services,2.20662,2.67929,2.05237,0.409712,2.88487,0.516056
+Other services,12.1508,11.2024,11.63,7.87719,8.2543,7.60775
+Farms (held at CPS share),7.55566,7.55566,7.82363,2.85286,2.85286,2.87201
+Government (held at CPS share),0.997705,0.997705,1.00371,2.60016,2.60016,2.58521

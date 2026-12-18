@@ -1,0 +1,8 @@
+Note
+"Version 1: industry drawn from the CPS, calibrated so wages by industry match BEA compensation (one factor per industry)."
+Version 2 (current): wage earners calibrated to BEA employees AND BEA compensation by industry (so average pay per industry is right); people whose main work is self-employment with Schedule C income calibrated to IRS Schedule C returns AND net income by sector.
+Mismatch = share of workers (or income) that would have to change industry to match the benchmark (dissimilarity index).
+Relative pay = industry average (or median) pay divided by the all-industry average (median) of the same source; removes concept differences in levels (QCEW: wages per average job; file: wages per person with any wages).
+"Official counts are jobs (a second job counts again); the file counts people, each in one industry (longest job)."
+ACS 2023: 1.76 million workers; industry is the current or most recent job; income is the 12 months before the interview.
+"BEA and IRS figures are the calibration targets of version 2, so their gaps after calibration only show draw noise; BLS, QCEW, ACS and the CPS demographics are independent checks."

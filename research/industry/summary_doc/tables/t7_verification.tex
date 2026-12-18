@@ -1,0 +1,32 @@
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Verification of the industry variable against outside data, 2023}\label{tab:verif}
+\begin{threeparttable}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{7.6cm}rrl}
+\toprule
+Benchmark & Measure & Version 1 & Version 2 & Better \\
+\midrule
+BEA employees (Table 6.4D) & Mismatch in industry mix of wage earners, \% of workers & 4.8 & 0.9 & lower \\
+BEA employees (Table 6.4D) & Correlation of industry shares & 0.99 & 1.00 & higher \\
+BLS payroll jobs (CES) & Mismatch in sector mix of wage earners, \% of workers & 4.8 & 2.3 & lower \\
+QCEW pay per worker & Correlation of relative pay by industry & 0.88 & 0.98 & higher \\
+QCEW pay per worker & Average error in relative pay, \% (job-weighted) & 10.4 & 5.6 & lower \\
+QCEW pay per worker & Industries with relative pay within 10\% (of 68) & 43 & 55 & higher \\
+QCEW pay per worker & Mismatch in worker mix vs QCEW jobs, \% of workers & 6.2 & 4.2 & lower \\
+IRS Schedule C (SOI) & Mismatch in sector mix, mainly self-employed, \% of people & 9.8 & 1.6 & lower \\
+IRS Schedule C (SOI) & Mismatch in Schedule C income by sector, mainly self-employed, \% & 20.6 & 2.0 & lower \\
+IRS Schedule C (SOI) & Mismatch in sector mix, everyone with Schedule C income, \% of people & 14.2 & 12.3 & lower \\
+ACS 2023: who works where & Share women: average gap by industry, points & -- & 1.7 & lower \\
+ACS 2023: who works where & Share under 25: average gap by industry, points & -- & 2.6 & lower \\
+ACS 2023: who works where & Share 55+: average gap by industry, points & -- & 3.4 & lower \\
+ACS 2023: who works where & Median-wage index: average error by industry, \% & -- & 7.3 & lower \\
+ACS 2023: who works where & Industries with median-wage index within 10\% (of 69) & -- & 50 & higher \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]\footnotesize
+\item Version 1 calibrated wage earners' industries to BEA compensation only. Version 2 (current) calibrates wage earners to BEA employees and compensation, and the mainly self-employed with Schedule C income to IRS Schedule C returns and net income. BEA and IRS are calibration targets of version 2; BLS, QCEW and the ACS are independent checks. Mismatch = share of workers (or income) that would have to change industry to match the benchmark.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}

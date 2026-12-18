@@ -1,0 +1,22 @@
+Sector,Tax file workers (millions),BLS payroll jobs (millions),Tax file share (%),Raw CPS share (%),BEA employees share (%),BLS payroll share (%),Tax file minus BLS (pts),Raw CPS minus BLS (pts),Tax file minus BEA (pts),Calibration moved it closer to BLS?,Tax file vs BLS,Why there is a gap
+Mining and logging,0.6,0.64,0.37,0.37,0.36,0.41,-0.04,-0.04,0.01,Yes,Close (within 0.5 pt),
+Construction,8.76,8.01,5.37,6.56,5.08,5.14,0.23,1.43,0.28,Yes,Close (within 0.5 pt),
+Manufacturing,13.19,12.87,8.08,9.94,8.02,8.26,-0.18,1.68,0.05,Yes,Close (within 0.5 pt),
+Wholesale trade,6.52,6.11,3.99,2.04,3.83,3.92,0.07,-1.88,0.16,Yes,Close (within 0.5 pt),
+Retail trade,13.71,15.55,8.4,10.7,9.89,9.98,-1.58,0.72,-1.49,No,Off (more than 1 pt),Official counts are jobs: second part-time jobs count again. The file gives each person one industry (longest job).
+Transportation and warehousing,7.73,6.59,4.73,4.39,4.17,4.23,0.51,0.17,0.56,No,Near (0.5-1 pt),
+Utilities,0.66,0.58,0.41,0.72,0.36,0.37,0.04,0.35,0.05,Yes,Close (within 0.5 pt),
+Information,3.95,3.01,2.42,1.7,1.87,1.93,0.49,-0.23,0.56,No,Close (within 0.5 pt),
+Finance and insurance,7.91,6.72,4.85,4.8,4.2,4.31,0.54,0.49,0.65,No,Near (0.5-1 pt),
+Real estate and rental and leasing,2.14,2.46,1.31,1.64,1.55,1.58,-0.27,0.06,-0.24,No,Close (within 0.5 pt),
+"Professional, scientific, and technical services",10.9,10.77,6.68,7.93,6.76,6.91,-0.23,1.02,-0.08,Yes,Close (within 0.5 pt),
+Management of companies and enterprises,2.74,2.61,1.68,0.1,1.57,1.67,0.01,-1.57,0.11,Yes,Close (within 0.5 pt),
+Administrative and waste services,10.05,9.39,6.15,4.19,5.89,6.03,0.13,-1.83,0.27,Yes,Close (within 0.5 pt),
+Educational services (private),3.26,3.85,1.99,3.46,2.46,2.47,-0.47,0.99,-0.47,Yes,Close (within 0.5 pt),The CPS reports more education workers; calibration moved some to other industries.
+Health care and social assistance,21.03,21.54,12.88,13.15,13.51,13.82,-0.94,-0.67,-0.63,No,Near (0.5-1 pt),Partly multiple jobs (e.g. home health aides with two employers).
+"Arts, entertainment, and recreation",2.74,2.5,1.68,1.96,1.58,1.61,0.07,0.35,0.1,Yes,Close (within 0.5 pt),
+Accommodation and food services,12.99,14.05,7.95,7.26,8.79,9.02,-1.06,-1.75,-0.83,Yes,Off (more than 1 pt),"As retail: many second and part-time jobs, counted as jobs in the official data."
+Other services,6.91,5.84,4.23,4.34,4.44,3.75,0.49,0.59,-0.21,Yes,Close (within 0.5 pt),
+Federal government,5.39,2.93,3.3,3.28,3.21,1.88,1.42,1.4,0.1,No,Off (more than 1 pt),BLS payroll counts exclude the military; the file (calibrated to BEA pay) and BEA include it.
+State and local government,22.1,19.87,13.53,11.48,12.45,12.75,0.79,-1.27,1.08,Yes,Near (0.5-1 pt),"Calibrated to BEA compensation, which includes generous government benefits, so slightly more workers."
+"ALL SECTORS (excl. farms, forestry, fishing)",163.29,155.87,100.0,100.0,100.0,100.0,4.77,9.26,3.96,13 of 20 sectors,"13 close, 4 near, 3 off",Gap columns in this row: share of workers that would have to change sector to match (dissimilarity index).

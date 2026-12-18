@@ -1,0 +1,169 @@
+measure,sector,quintile,actual,expected,sd,benchmark,benchmark_value,actual_minus_expected,gap,gap_over_sd
+Share of people (%),"Agriculture, forestry, fishing",,1.69793,1.67398,0.0314533,BEA 6.4D employees,0.875824,0.023943,0.822103,26.1373
+Share of people (%),Mining,,0.349953,0.349228,0.0127674,BEA 6.4D employees,0.361726,0.00072507,-0.011773,0.922108
+Share of people (%),Utilities,,0.317882,0.325125,0.0138083,BEA 6.4D employees,0.356771,-0.00724249,-0.038889,2.81634
+Share of people (%),Construction,,5.64329,5.66414,0.0604,BEA 6.4D employees,5.03754,-0.0208526,0.605751,10.029
+Share of people (%),Manufacturing,,7.12039,7.17124,0.0645447,BEA 6.4D employees,7.95364,-0.0508507,-0.833255,12.9097
+Share of people (%),Wholesale trade,,3.47329,3.50694,0.0463306,BEA 6.4D employees,3.8006,-0.033647,-0.327311,7.06467
+Share of people (%),Retail trade,,9.50701,9.47099,0.0779947,BEA 6.4D employees,9.80563,0.0360238,-0.298622,3.82875
+Share of people (%),Transportation and warehousing,,4.98881,5.00485,0.054434,BEA 6.4D employees,4.13074,-0.0160408,0.858068,15.7635
+Share of people (%),Information,,1.87984,1.80194,0.031981,BEA 6.4D employees,1.84951,0.077897,0.0303282,0.94832
+Share of people (%),Finance and insurance,,3.98138,3.90931,0.0434446,BEA 6.4D employees,4.16419,0.0720678,-0.182807,4.20781
+Share of people (%),"Real estate, rental and leasing",,1.92201,1.92242,0.0336172,BEA 6.4D employees,1.5392,-0.000410657,0.382813,11.3874
+Share of people (%),Professional and technical services,,7.19934,7.32261,0.0618302,BEA 6.4D employees,6.70061,-0.123269,0.498732,8.06616
+Share of people (%),Management of companies,,1.39188,1.37442,0.0237869,BEA 6.4D employees,1.56087,0.017464,-0.168993,7.10448
+Share of people (%),Administrative and waste services,,6.32801,6.26163,0.0607417,BEA 6.4D employees,5.83532,0.0663847,0.492695,8.11132
+Share of people (%),Educational services (private),,2.43898,2.46385,0.039622,BEA 6.4D employees,2.44103,-0.0248727,-0.00205298,0.0518141
+Share of people (%),Health care and social assistance,,12.6707,12.6848,0.0862808,BEA 6.4D employees,13.387,-0.0141197,-0.716243,8.30131
+Share of people (%),"Arts, entertainment, recreation",,2.03503,2.02997,0.0380806,BEA 6.4D employees,1.56335,0.00505191,0.471674,12.3862
+Share of people (%),Accommodation and food services,,7.91863,7.93713,0.0624845,BEA 6.4D employees,8.71054,-0.0185038,-0.791918,12.6738
+Share of people (%),Other services,,5.35123,5.33331,0.0579475,BEA 6.4D employees,4.40266,0.0179205,0.948577,16.3696
+Share of people (%),Federal government,,2.8708,2.81484,0.0370941,BEA 6.4D employees,3.17811,0.0559595,-0.307309,8.28456
+Share of people (%),State and local government,,10.9136,10.9772,0.0744438,BEA 6.4D employees,12.3452,-0.0636283,-1.43157,19.2302
+Relative mean wage,"Agriculture, forestry, fishing",,0.559124,0.55184,0.0135159,QCEW,0.62783,0.00728361,-0.068706,5.08335
+Relative mean wage,Mining,,1.75478,1.70983,0.0471339,QCEW,1.70693,0.0449537,0.0478494,1.01518
+Relative mean wage,Utilities,,1.94602,1.95336,0.0523625,QCEW,1.77569,-0.00733545,0.170336,3.25301
+Relative mean wage,Construction,,1.05012,1.04576,0.00898691,QCEW,1.06661,0.00436064,-0.0164927,1.83519
+Relative mean wage,Manufacturing,,1.17648,1.18654,0.00728529,QCEW,1.14131,-0.0100645,0.0351667,4.82708
+Relative mean wage,Wholesale trade,,1.33222,1.32189,0.0119507,QCEW,1.36264,0.0103289,-0.0304175,2.54524
+Relative mean wage,Retail trade,,0.58187,0.580389,0.00431957,QCEW,0.568622,0.00148168,0.0132481,3.06699
+Relative mean wage,Transportation and warehousing,,0.906221,0.904297,0.0123811,QCEW,0.884929,0.00192423,0.0212918,1.7197
+Relative mean wage,Information,,2.05302,2.06277,0.0256731,QCEW,2.14097,-0.00974624,-0.0879413,3.42542
+Relative mean wage,Finance and insurance,,1.79516,1.808,0.0188433,QCEW,1.87614,-0.0128405,-0.0809843,4.29777
+Relative mean wage,"Real estate, rental and leasing",,0.838852,0.848633,0.0130165,QCEW,1.0302,-0.00978124,-0.191344,14.7001
+Relative mean wage,Professional and technical services,,1.59433,1.58469,0.0103427,QCEW,1.67591,0.00963875,-0.081584,7.88811
+Relative mean wage,Management of companies,,2.04465,2.03371,0.0248776,QCEW,2.03126,0.0109457,0.0133958,0.538471
+Relative mean wage,Administrative and waste services,,0.762161,0.761268,0.00713527,QCEW,0.777212,0.000893142,-0.0150505,2.10931
+Relative mean wage,Educational services (private),,0.717165,0.719526,0.00915778,QCEW,0.854282,-0.00236031,-0.137117,14.9727
+Relative mean wage,Health care and social assistance,,0.870126,0.872064,0.00462959,QCEW,0.868363,-0.0019377,0.00176359,0.380939
+Relative mean wage,"Arts, entertainment, recreation",,0.670373,0.682835,0.0207411,QCEW,0.679518,-0.012462,-0.00914532,0.440928
+Relative mean wage,Accommodation and food services,,0.441133,0.439381,0.00305604,QCEW,0.39622,0.00175228,0.044914,14.6968
+Relative mean wage,Other services,,0.640832,0.652125,0.00611743,QCEW,0.700775,-0.0112935,-0.0599431,9.79875
+Relative mean wage,Federal government,,1.4198,1.42331,0.0163841,QCEW,1.35277,-0.00350658,0.0670373,4.09161
+Relative mean wage,State and local government,,1.01948,1.02146,0.00510681,QCEW,0.921445,-0.00197828,0.098036,19.1971
+Women (%),"Agriculture, forestry, fishing",,33.8071,35.1437,0.910365,ACS 2023,26.1523,-1.33669,7.65476,8.40845
+Women (%),Mining,,13.2432,14.734,1.47068,ACS 2023,13.9729,-1.4908,-0.729659,0.496138
+Women (%),Utilities,,24.1256,23.2822,1.59385,ACS 2023,23.63,0.84344,0.495649,0.310976
+Women (%),Construction,,13.2704,13.4231,0.323289,ACS 2023,11.3921,-0.15266,1.87829,5.80995
+Women (%),Manufacturing,,31.0801,30.8038,0.460742,ACS 2023,29.8505,0.276322,1.22962,2.66879
+Women (%),Wholesale trade,,33.2215,33.1772,0.611102,ACS 2023,31.4184,0.0442418,1.80307,2.95053
+Women (%),Retail trade,,48.934,48.8611,0.382432,ACS 2023,48.1797,0.0728584,0.754257,1.97227
+Women (%),Transportation and warehousing,,27.9134,28.62,0.50919,ACS 2023,25.1557,-0.70658,2.75774,5.41593
+Women (%),Information,,39.9683,39.8476,0.802402,ACS 2023,37.7552,0.120724,2.21314,2.75814
+Women (%),Finance and insurance,,52.9049,52.9627,0.540593,ACS 2023,55.0227,-0.0577539,-2.11776,3.91748
+Women (%),"Real estate, rental and leasing",,48.0791,48.3317,0.93252,ACS 2023,48.182,-0.252644,-0.102975,0.110426
+Women (%),Professional and technical services,,45.1647,44.8157,0.452398,ACS 2023,44.6849,0.349055,0.479834,1.06065
+Women (%),Management of companies,,55.8957,54.6086,0.906876,ACS 2023,51.4802,1.28712,4.41549,4.8689
+Women (%),Administrative and waste services,,44.4105,44.5015,0.519313,ACS 2023,41.577,-0.0910043,2.8335,5.45625
+Women (%),Educational services (private),,66.2872,65.5927,0.664216,ACS 2023,65.781,0.694452,0.506169,0.762055
+Women (%),Health care and social assistance,,77.885,77.7036,0.260191,ACS 2023,77.8516,0.181393,0.0333937,0.128343
+Women (%),"Arts, entertainment, recreation",,51.5046,50.8232,0.93756,ACS 2023,45.1713,0.681409,6.33335,6.75514
+Women (%),Accommodation and food services,,54.7391,54.6601,0.39862,ACS 2023,53.7585,0.079042,0.980588,2.45996
+Women (%),Other services,,56.0697,56.5681,0.548304,ACS 2023,54.0608,-0.498459,2.00887,3.66378
+Women (%),Federal government,,39.9698,40.425,0.66124,ACS 2023,38.7758,-0.45527,1.19394,1.80561
+Women (%),State and local government,,59.059,59.1971,0.325424,ACS 2023,59.3646,-0.138097,-0.305582,0.939026
+Own-earnings quintile share (%),"Agriculture, forestry, fishing",Q1,43.2911,43.3984,0.925015,CPS own earnings,33.9411,-0.107289,9.34996,10.1079
+Own-earnings quintile share (%),"Agriculture, forestry, fishing",Q2,22.2429,22.8658,0.817145,CPS own earnings,21.5858,-0.62284,0.657149,0.804201
+Own-earnings quintile share (%),"Agriculture, forestry, fishing",Q3,16.2186,15.5904,0.721276,CPS own earnings,19.3002,0.628153,-3.08165,4.2725
+Own-earnings quintile share (%),"Agriculture, forestry, fishing",Q4,10.8199,11.1562,0.626537,CPS own earnings,14.1909,-0.336352,-3.371,5.38036
+Own-earnings quintile share (%),"Agriculture, forestry, fishing",Q5,7.42752,6.98919,0.462508,CPS own earnings,10.982,0.438328,-3.55446,7.6852
+Own-earnings quintile share (%),Mining,Q1,4.13127,5.14573,0.989885,CPS own earnings,5.24954,-1.01445,-1.11827,1.12969
+Own-earnings quintile share (%),Mining,Q2,5.8816,6.91468,1.12101,CPS own earnings,6.70912,-1.03308,-0.827524,0.738196
+Own-earnings quintile share (%),Mining,Q3,16.5875,15.8795,1.63365,CPS own earnings,15.2361,0.708053,1.35146,0.827265
+Own-earnings quintile share (%),Mining,Q4,30.0979,30.4573,1.86287,CPS own earnings,32.2369,-0.3594,-2.13897,1.14821
+Own-earnings quintile share (%),Mining,Q5,43.3017,41.6028,1.63062,CPS own earnings,40.5684,1.69888,2.7333,1.67623
+Own-earnings quintile share (%),Utilities,Q1,3.17158,2.47415,0.613467,CPS own earnings,3.47119,0.697431,-0.299603,0.488377
+Own-earnings quintile share (%),Utilities,Q2,6.27177,6.02168,1.07567,CPS own earnings,5.71555,0.250093,0.556223,0.517096
+Own-earnings quintile share (%),Utilities,Q3,13.9867,13.7144,1.65259,CPS own earnings,17.8967,0.272376,-3.90992,2.36594
+Own-earnings quintile share (%),Utilities,Q4,26.7146,26.2299,1.78938,CPS own earnings,27.4493,0.484716,-0.734765,0.410625
+Own-earnings quintile share (%),Utilities,Q5,49.8553,51.5599,1.87107,CPS own earnings,45.4673,-1.70462,4.38806,2.34521
+Own-earnings quintile share (%),Construction,Q1,14.5823,15.1547,0.365101,CPS own earnings,15.7007,-0.572393,-1.1184,3.06328
+Own-earnings quintile share (%),Construction,Q2,20.0372,20.6148,0.422567,CPS own earnings,22.1055,-0.577638,-2.06828,4.89456
+Own-earnings quintile share (%),Construction,Q3,22.8656,21.6047,0.425086,CPS own earnings,24.8705,1.2609,-2.00495,4.71657
+Own-earnings quintile share (%),Construction,Q4,22.6256,22.7116,0.382451,CPS own earnings,21.8957,-0.0859855,0.729921,1.90854
+Own-earnings quintile share (%),Construction,Q5,19.8894,19.9142,0.350757,CPS own earnings,15.4276,-0.0248842,4.46171,12.7202
+Own-earnings quintile share (%),Manufacturing,Q1,9.5063,9.31359,0.252593,CPS own earnings,9.7767,0.192708,-0.270405,1.07052
+Own-earnings quintile share (%),Manufacturing,Q2,15.2676,15.2733,0.346934,CPS own earnings,17.957,-0.005765,-2.6894,7.75189
+Own-earnings quintile share (%),Manufacturing,Q3,23.6652,23.7551,0.384385,CPS own earnings,22.5957,-0.0898982,1.06954,2.78248
+Own-earnings quintile share (%),Manufacturing,Q4,25.0622,24.9265,0.359864,CPS own earnings,23.7426,0.135726,1.31961,3.66698
+Own-earnings quintile share (%),Manufacturing,Q5,26.4987,26.7315,0.348346,CPS own earnings,25.9281,-0.232771,0.570646,1.63816
+Own-earnings quintile share (%),Wholesale trade,Q1,9.09139,9.23219,0.379237,CPS own earnings,11.7797,-0.140801,-2.68828,7.08866
+Own-earnings quintile share (%),Wholesale trade,Q2,13.1584,14.0168,0.471098,CPS own earnings,16.1647,-0.858495,-3.00637,6.38163
+Own-earnings quintile share (%),Wholesale trade,Q3,22.1865,22.4178,0.562495,CPS own earnings,21.855,-0.231297,0.331553,0.589433
+Own-earnings quintile share (%),Wholesale trade,Q4,25.1933,25.0436,0.485934,CPS own earnings,26.4445,0.14971,-1.25126,2.57496
+Own-earnings quintile share (%),Wholesale trade,Q5,30.3704,29.2896,0.465897,CPS own earnings,23.7561,1.08088,6.61436,14.197
+Own-earnings quintile share (%),Retail trade,Q1,31.5866,31.6623,0.369748,CPS own earnings,31.5957,-0.0757197,-0.00904033,0.02445
+Own-earnings quintile share (%),Retail trade,Q2,27.5827,27.7314,0.347294,CPS own earnings,27.6493,-0.148707,-0.0665821,0.191717
+Own-earnings quintile share (%),Retail trade,Q3,20.342,20.0792,0.325735,CPS own earnings,18.618,0.262759,1.724,5.29264
+Own-earnings quintile share (%),Retail trade,Q4,12.0302,12.1315,0.235142,CPS own earnings,11.7164,-0.101326,0.313838,1.33467
+Own-earnings quintile share (%),Retail trade,Q5,8.45848,8.39549,0.204697,CPS own earnings,10.4207,0.0629934,-1.96222,9.58595
+Own-earnings quintile share (%),Transportation and warehousing,Q1,22.9693,23.3979,0.470328,CPS own earnings,20.4679,-0.428638,2.50134,5.3183
+Own-earnings quintile share (%),Transportation and warehousing,Q2,25.5782,25.156,0.438493,CPS own earnings,23.6409,0.422147,1.93723,4.41793
+Own-earnings quintile share (%),Transportation and warehousing,Q3,20.5819,20.9669,0.422665,CPS own earnings,22.5403,-0.384939,-1.95844,4.63354
+Own-earnings quintile share (%),Transportation and warehousing,Q4,17.4147,17.2809,0.388808,CPS own earnings,19.9692,0.133875,-2.55445,6.56995
+Own-earnings quintile share (%),Transportation and warehousing,Q5,13.4559,13.1984,0.316545,CPS own earnings,13.3816,0.257554,0.0743042,0.234735
+Own-earnings quintile share (%),Information,Q1,11.2472,11.3115,0.585245,CPS own earnings,12.6998,-0.0643442,-1.45269,2.48219
+Own-earnings quintile share (%),Information,Q2,10.0651,9.54576,0.6079,CPS own earnings,9.85566,0.519296,0.209394,0.344454
+Own-earnings quintile share (%),Information,Q3,13.2445,13.8355,0.710373,CPS own earnings,15.7031,-0.590927,-2.4586,3.461
+Own-earnings quintile share (%),Information,Q4,20.5134,20.3185,0.692062,CPS own earnings,23.6995,0.194933,-3.18609,4.60376
+Own-earnings quintile share (%),Information,Q5,44.9298,44.9888,0.796896,CPS own earnings,38.0418,-0.0589574,6.88799,8.64352
+Own-earnings quintile share (%),Finance and insurance,Q1,5.77827,5.79309,0.303749,CPS own earnings,5.79261,-0.0148231,-0.0143484,0.0472377
+Own-earnings quintile share (%),Finance and insurance,Q2,9.69687,9.43865,0.38355,CPS own earnings,10.3009,0.258219,-0.604016,1.5748
+Own-earnings quintile share (%),Finance and insurance,Q3,18.775,18.8657,0.483823,CPS own earnings,19.0446,-0.0906341,-0.269558,0.557141
+Own-earnings quintile share (%),Finance and insurance,Q4,24.8084,24.8197,0.528301,CPS own earnings,24.6426,-0.0113658,0.165804,0.313845
+Own-earnings quintile share (%),Finance and insurance,Q5,40.9414,41.0828,0.510234,CPS own earnings,40.2193,-0.141396,0.722118,1.41527
+Own-earnings quintile share (%),"Real estate, rental and leasing",Q1,21.2471,20.6473,0.807268,CPS own earnings,16.5701,0.599791,4.67695,5.79355
+Own-earnings quintile share (%),"Real estate, rental and leasing",Q2,20.206,19.739,0.725492,CPS own earnings,18.8563,0.467008,1.34973,1.86043
+Own-earnings quintile share (%),"Real estate, rental and leasing",Q3,21.2406,22.1901,0.721326,CPS own earnings,20.5702,-0.949494,0.67042,0.929427
+Own-earnings quintile share (%),"Real estate, rental and leasing",Q4,19.9529,20.4661,0.705808,CPS own earnings,17.6481,-0.513266,2.30473,3.26538
+Own-earnings quintile share (%),"Real estate, rental and leasing",Q5,17.3534,16.9574,0.558178,CPS own earnings,26.3552,0.395961,-9.00183,16.1272
+Own-earnings quintile share (%),Professional and technical services,Q1,12.0038,12.2007,0.300624,CPS own earnings,10.088,-0.196931,1.91579,6.37271
+Own-earnings quintile share (%),Professional and technical services,Q2,12.1199,12.2161,0.289062,CPS own earnings,9.74964,-0.096216,2.37028,8.19991
+Own-earnings quintile share (%),Professional and technical services,Q3,13.7514,13.9377,0.303418,CPS own earnings,13.3126,-0.18632,0.438789,1.44615
+Own-earnings quintile share (%),Professional and technical services,Q4,21.9247,21.3332,0.351203,CPS own earnings,23.2747,0.591507,-1.35,3.84394
+Own-earnings quintile share (%),Professional and technical services,Q5,40.2002,40.3123,0.377525,CPS own earnings,43.5751,-0.11204,-3.37486,8.93944
+Own-earnings quintile share (%),Management of companies,Q1,4.2026,4.50344,0.426719,CPS own earnings,4.70605,-0.300837,-0.503452,1.17982
+Own-earnings quintile share (%),Management of companies,Q2,8.48545,8.73554,0.608669,CPS own earnings,11.1731,-0.250092,-2.68769,4.41569
+Own-earnings quintile share (%),Management of companies,Q3,13.4489,14.0721,0.739944,CPS own earnings,14.6972,-0.623243,-1.24835,1.68708
+Own-earnings quintile share (%),Management of companies,Q4,21.0755,20.2064,0.793289,CPS own earnings,16.9272,0.869107,4.1483,5.22924
+Own-earnings quintile share (%),Management of companies,Q5,52.7876,52.4825,0.904459,CPS own earnings,52.4964,0.305065,0.291187,0.321946
+Own-earnings quintile share (%),Administrative and waste services,Q1,26.3614,25.9201,0.417843,CPS own earnings,24.7565,0.441335,1.60491,3.84095
+Own-earnings quintile share (%),Administrative and waste services,Q2,26.1394,25.9884,0.456561,CPS own earnings,25.6637,0.150917,0.475633,1.04177
+Own-earnings quintile share (%),Administrative and waste services,Q3,20.4965,20.9853,0.37555,CPS own earnings,23.545,-0.488876,-3.04854,8.11754
+Own-earnings quintile share (%),Administrative and waste services,Q4,14.9462,15.1301,0.340777,CPS own earnings,14.7415,-0.183918,0.204709,0.600712
+Own-earnings quintile share (%),Administrative and waste services,Q5,12.0566,11.976,0.278587,CPS own earnings,11.2933,0.0805426,0.763286,2.73985
+Own-earnings quintile share (%),Educational services (private),Q1,25.5099,25.5518,0.666207,CPS own earnings,23.815,-0.0418241,1.69494,2.54417
+Own-earnings quintile share (%),Educational services (private),Q2,20.2392,20.6869,0.644314,CPS own earnings,18.6182,-0.447713,1.62103,2.5159
+Own-earnings quintile share (%),Educational services (private),Q3,20.2823,19.979,0.677795,CPS own earnings,19.2884,0.303318,0.993923,1.46641
+Own-earnings quintile share (%),Educational services (private),Q4,21.1078,21.0482,0.559246,CPS own earnings,21.7435,0.0596532,-0.635632,1.13659
+Own-earnings quintile share (%),Educational services (private),Q5,12.8606,12.7341,0.476506,CPS own earnings,16.5349,0.126566,-3.67427,7.71085
+Own-earnings quintile share (%),Health care and social assistance,Q1,17.6448,17.9585,0.249274,CPS own earnings,17.6628,-0.313724,-0.0180421,0.0723786
+Own-earnings quintile share (%),Health care and social assistance,Q2,22.1303,21.7818,0.272805,CPS own earnings,22.7899,0.348519,-0.659607,2.41787
+Own-earnings quintile share (%),Health care and social assistance,Q3,22.342,22.0721,0.291929,CPS own earnings,21.2786,0.269971,1.06346,3.64287
+Own-earnings quintile share (%),Health care and social assistance,Q4,20.5417,20.5038,0.244199,CPS own earnings,19.5547,0.0379216,0.986998,4.04178
+Own-earnings quintile share (%),Health care and social assistance,Q5,17.3411,17.6838,0.219431,CPS own earnings,18.7139,-0.342687,-1.37281,6.25621
+Own-earnings quintile share (%),"Arts, entertainment, recreation",Q1,40.0754,39.5327,0.894735,CPS own earnings,41.3873,0.542748,-1.31186,1.4662
+Own-earnings quintile share (%),"Arts, entertainment, recreation",Q2,23.1626,23.3373,0.821143,CPS own earnings,18.4838,-0.174716,4.67882,5.69794
+Own-earnings quintile share (%),"Arts, entertainment, recreation",Q3,17.8823,16.9383,0.761586,CPS own earnings,17.0764,0.944011,0.805927,1.05822
+Own-earnings quintile share (%),"Arts, entertainment, recreation",Q4,10.7393,12.2266,0.578708,CPS own earnings,12.7023,-1.48734,-1.96307,3.39215
+Own-earnings quintile share (%),"Arts, entertainment, recreation",Q5,8.1404,7.96511,0.419886,CPS own earnings,10.3502,0.175296,-2.20982,5.26292
+Own-earnings quintile share (%),Accommodation and food services,Q1,37.02,37.0195,0.391455,CPS own earnings,46.7411,0.000487151,-9.72113,24.8333
+Own-earnings quintile share (%),Accommodation and food services,Q2,30.6022,30.4536,0.396441,CPS own earnings,29.3414,0.148516,1.26074,3.18014
+Own-earnings quintile share (%),Accommodation and food services,Q3,18.0842,18.5552,0.340572,CPS own earnings,12.4685,-0.471052,5.61561,16.4888
+Own-earnings quintile share (%),Accommodation and food services,Q4,10.3782,10.0973,0.227127,CPS own earnings,7.37092,0.28086,3.00723,13.2403
+Own-earnings quintile share (%),Accommodation and food services,Q5,3.91554,3.87435,0.128273,CPS own earnings,4.078,0.0411884,-0.162458,1.2665
+Own-earnings quintile share (%),Other services,Q1,31.1351,30.5178,0.475961,CPS own earnings,29.9994,0.617362,1.13569,2.38609
+Own-earnings quintile share (%),Other services,Q2,27.3733,27.0227,0.480838,CPS own earnings,24.8274,0.35055,2.54585,5.29462
+Own-earnings quintile share (%),Other services,Q3,18.403,18.3838,0.429768,CPS own earnings,19.0419,0.0191894,-0.638943,1.48672
+Own-earnings quintile share (%),Other services,Q4,14.7541,15.4563,0.358271,CPS own earnings,16.592,-0.702171,-1.8379,5.1299
+Own-earnings quintile share (%),Other services,Q5,8.33448,8.61941,0.23893,CPS own earnings,9.53917,-0.28493,-1.2047,5.04205
+Own-earnings quintile share (%),Federal government,Q1,5.54444,5.72254,0.340753,CPS own earnings,5.88176,-0.178098,-0.337319,0.989922
+Own-earnings quintile share (%),Federal government,Q2,7.58616,8.45809,0.458936,CPS own earnings,11.0441,-0.871934,-3.45793,7.53465
+Own-earnings quintile share (%),Federal government,Q3,18.2872,17.6726,0.576599,CPS own earnings,18.6912,0.614669,-0.40401,0.700677
+Own-earnings quintile share (%),Federal government,Q4,30.3248,30.6331,0.578495,CPS own earnings,29.9595,-0.308255,0.36535,0.631552
+Own-earnings quintile share (%),Federal government,Q5,38.2574,37.5137,0.595939,CPS own earnings,34.4235,0.743618,3.8339,6.43339
+Own-earnings quintile share (%),State and local government,Q1,12.8738,12.617,0.237129,CPS own earnings,15.0192,0.25681,-2.1454,9.04741
+Own-earnings quintile share (%),State and local government,Q2,13.9938,13.9406,0.237623,CPS own earnings,16.5135,0.0531428,-2.51974,10.6039
+Own-earnings quintile share (%),State and local government,Q3,22.0213,22.27,0.285573,CPS own earnings,24.2149,-0.248698,-2.1936,7.68139
+Own-earnings quintile share (%),State and local government,Q4,30.0962,29.9037,0.27435,CPS own earnings,27.8822,0.192505,2.21405,8.07014
+Own-earnings quintile share (%),State and local government,Q5,21.0149,21.2686,0.230261,CPS own earnings,16.3702,-0.25376,4.64469,20.1714

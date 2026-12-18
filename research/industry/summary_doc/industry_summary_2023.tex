@@ -1,0 +1,55 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs,longtable,threeparttable,multirow,pdflscape,caption,array}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\LTcapwidth}{\linewidth}
+\renewcommand{\arraystretch}{1.08}
+\title{The Industry Variable in the Tax Data: Summary Statistics, 2023}
+\date{December 2026}
+\author{}
+\begin{document}
+\maketitle
+
+\section*{Overview}
+Every adult (filer or spouse) with wages or self-employment income in the rebuild's 2023 tax file now has an industry:
+one of BEA's 69 summary Input-Output industries with workers. That is 183.3 million people:
+161.2 million wage earners, 20.5 million whose main work is self-employment with
+Schedule C income, and 1.6 million other mainly self-employed people (farm or partnership income).
+Industries are drawn from the CPS ASEC by earnings, age, sex and marital status, then calibrated: wage earners to BEA's
+employee counts and compensation by industry, and the mainly self-employed with Schedule C income to IRS Schedule C
+returns and net income by sector (version 2 of the variable).
+
+The tables show 2023, the latest year with every benchmark, grouped into 21 sectors; the appendix repeats them for all
+69 industries. Table~\ref{tab:groups} gives the totals; Table~\ref{tab:people} the number of people by sector against
+BEA, BLS, the ACS and the CPS; Tables~\ref{tab:earnq} and~\ref{tab:hhq} how each sector's workers spread across income
+quintiles; Table~\ref{tab:pay} pay against QCEW and the ACS; Table~\ref{tab:demog} sex and age against the CPS; and
+Table~\ref{tab:verif} the verification checks.
+
+\paragraph{Income quintiles.} As in the earlier CPS analysis, each table shows the share of a sector's workers in each
+income quintile (each row sums to 100; 20\% everywhere would mean no relationship). The tax file has no households, so
+its quintiles use each person's own earnings (wages plus self-employment income), compared with the CPS on the same
+measure. The earlier analysis used CPS household income; Table~\ref{tab:hhq} redoes it for 2023 for comparison. For
+example, 40.2\% of professional and technical services workers are in the top earnings quintile,
+and 37.0\% of accommodation and food services workers in the bottom one.
+
+\input{tables/t1_groups}
+\input{tables/t2_people_sector}
+\input{tables/t3_earn_quintiles}
+\input{tables/t4_hh_quintiles}
+\input{tables/t5_pay}
+\input{tables/t6_demog}
+\input{tables/t7_verification}
+
+\clearpage
+\appendix
+\section*{Appendix: all 69 industries}
+\input{tables/a1_people_code}
+\clearpage
+\input{tables/a2_quint_code}
+\clearpage
+\input{tables/a3_pay_demog_code}
+
+\end{document}

@@ -1,0 +1,70 @@
+bea_code,bea_name,bea_comp_share_pct,file_wage_share_uncalibrated_pct,file_wage_share_drawn_pct,file_worker_share_drawn_pct,bea_employee_group
+111CA,Farms,0.265338,0.672043,0.280854,0.524124,111CA
+113FF,"Forestry, fishing, and related activities",0.238951,0.132999,0.271382,0.403782,113FF
+211,Oil and gas extraction,0.204728,0.0795766,0.182787,0.055066,211
+212,"Mining, except oil and gas",0.157617,0.145928,0.175761,0.130475,212
+213,Support activities for mining,0.253122,0.339637,0.262483,0.165556,213
+22,Utilities,0.686869,1.16958,0.690084,0.36255,22
+23,Construction,5.24787,6.08921,5.20592,5.01813,23
+321,Wood products,0.223948,0.194737,0.217017,0.264316,321
+327,Nonmetallic mineral products,0.265275,0.235087,0.273763,0.270088,327
+331,Primary metals,0.283296,0.251405,0.284252,0.224057,331
+332,Fabricated metal products,0.86602,0.613285,0.871586,0.883926,332
+333,Machinery,0.821922,0.996547,0.866359,0.740757,333
+334,Computer and electronic products,1.39272,1.16113,1.40538,0.633934,334
+335,"Electrical equipment, appliances, and components",0.31721,0.358196,0.333276,0.272089,335
+3361MV,"Motor vehicles, bodies and trailers, and parts",0.661173,0.903167,0.707838,0.678033,3361MV
+3364OT,Other transportation equipment,0.70147,1.23538,0.73069,0.483813,3364OT
+337,Furniture and related products,0.173847,0.182534,0.168319,0.215493,337
+339,Miscellaneous manufacturing,0.476386,1.21431,0.463171,0.366521,339
+311FT,Food and beverage and tobacco products,1.07573,1.04305,1.05886,1.28515,311FT
+313TT,Textile mills and textile product mills,0.089008,0.0954242,0.0988098,0.141592,313TT
+315AL,Apparel and leather and allied products,0.0559977,0.112981,0.0491843,0.0601412,315AL
+322,Paper products,0.250815,0.237732,0.244345,0.214187,322
+323,Printing and related support activities,0.188554,0.206248,0.189618,0.220111,323
+324,Petroleum and coal products,0.151403,0.210994,0.153412,0.0657338,324
+325,Chemical products,0.923259,1.43204,0.855689,0.516981,325
+326,Plastics and rubber products,0.427392,0.217873,0.415089,0.434804,326
+42,Wholesale trade,4.98479,2.22206,4.97954,3.7839,42
+441,Motor vehicle and parts dealers,1.18173,1.01164,1.20414,1.22674,441
+445,Food and beverage stores,0.936393,0.978679,0.941565,1.98379,445
+452,General merchandise stores,0.829638,1.17387,0.842699,1.94343,452
+4A0,Other retail,2.72849,3.61096,2.7019,4.67444,4A0
+481,Air transportation,0.557811,0.694493,0.553892,0.366751,481
+482,Rail transportation,0.164593,0.14112,0.155411,0.0972069,482
+483,Water transportation,0.0650191,0.0869372,0.0698087,0.0470563,483
+484,Truck transportation,0.945393,1.08276,0.949234,0.977471,484
+485,Transit and ground passenger transportation,0.237068,0.304651,0.248798,0.303058,485
+486,Pipeline transportation,0.0705067,0.0451286,0.0678341,0.0317126,486
+487OS,Other transportation and support activities,1.00261,0.93761,0.986445,1.19863,487OS
+493,Warehousing and storage,0.789144,0.414209,0.757765,1.07223,493
+511,"Publishing industries, except internet (includes software)",1.23568,0.505405,1.18458,0.489046,511
+512,Motion picture and sound recording industries,0.280799,0.368829,0.305513,0.239987,512
+513,Broadcasting and telecommunications,0.86078,1.07841,0.84347,0.563298,513
+514,"Data processing, internet publishing, and other information services",1.43385,0.487937,1.44762,0.542367,514
+521CI,"Federal Reserve banks, credit intermediation, and related activities",2.465,3.3095,2.59534,1.7216,521CI
+523,"Securities, commodity contracts, and investments",2.38101,1.80956,2.35877,0.677275,523
+524,Insurance carriers and related activities,2.60273,2.28182,2.60602,1.80146,524
+ORE,Other real estate,0.977099,1.8233,1.00108,1.15634,Real estate (HS + ORE)
+532RL,Rental and leasing services and lessors of intangible assets,0.353352,0.168511,0.347381,0.374492,532RL
+5411,Legal services,1.24213,1.66524,1.23035,0.736089,5411
+5415,Computer systems design and related services,2.9473,5.00184,3.00566,1.56115,5415
+5412OP,"Miscellaneous professional, scientific, and technical services",6.5045,6.97895,6.27352,4.28838,5412OP
+55,Management of companies and enterprises,3.13324,0.224045,3.04074,1.4855,55
+561,Administrative and support services,4.1249,2.59796,4.19302,5.59257,561
+562,Waste management and remediation services,0.321569,0.298705,0.305705,0.30709,562
+61,Educational services,1.78237,3.28328,1.75397,2.40874,61
+621,Ambulatory health care services,5.40026,5.40422,5.44864,5.17747,621
+622,Hospitals,3.70317,5.01178,3.65655,3.25094,622
+623,Nursing and residential care facilities,1.23664,0.931861,1.24977,2.00475,623
+624,Social assistance,1.30438,1.22466,1.28891,2.85116,624
+711AS,"Performing arts, spectator sports, museums, and related activities",0.580086,0.63138,0.549681,0.44776,711AS
+713,"Amusements, gambling, and recreation industries",0.535663,0.947172,0.506683,1.12825,713
+721,Accommodation,0.721508,0.629824,0.747675,1.18325,721
+722,Food services and drinking places,3.08557,3.00304,3.10711,7.54558,722
+81,"Other services, except government",2.90181,3.02399,2.91165,4.44814,81
+GFGD,Federal general government (defense),2.27199,1.5001,2.27355,1.34004,Federal general government (GFGD + GFGN)
+GFGN,Federal general government (nondefense),1.7112,2.39739,1.68892,1.41022,Federal general government (GFGD + GFGN)
+GFE,Federal government enterprises,0.495296,0.40482,0.496205,0.406977,GFE
+GSLG,State and local general government,11.5818,10.334,11.7177,11.78,GSLG
+GSLE,State and local government enterprises,0.931173,0.43725,0.949232,0.742214,GSLE

@@ -68,6 +68,14 @@ the production pipeline yet. Start at
 what comes next. The plan is [`rebuild/design/plan.md`](rebuild/design/plan.md);
 the latest run is [`rebuild/minimal/LATEST.md`](rebuild/minimal/LATEST.md).
 
+### `industry/` — an industry for every worker in the rebuild's files (December 2026)
+
+Each adult with wages or self-employment income gets a BEA industry drawn from
+the CPS ASEC, calibrated to BEA employees and pay and to IRS Schedule C, and
+checked against BLS, QCEW and the ACS. An add-on that reads the rebuild's
+installed files and writes a side file keyed by record id. Start at
+[`industry/README.md`](industry/README.md).
+
 ## Folder rules
 
 | Folder | Rule |
