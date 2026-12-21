@@ -79,7 +79,7 @@ the latest run is [`rebuild/minimal/LATEST.md`](rebuild/minimal/LATEST.md).
 | `docx_sources/` | Word-native documents that are **not** renders: authored in Word, carrying tracked changes. The Markdown-is-truth rule does not apply to these. |
 | `tools/` | The release renderer, its style reference, and one manifest per release slug. |
 | `releases/` | `YYYY-MM-DD_<slug>.docx`. Committed snapshots for outside review. **Never edited, never a source.** |
-| `archive/` | Nothing here is current. Every entry is justified in [`archive/README.md`](archive/README.md). |
+| `archive/` | Removed 21 December 2026. Documents cited under this path are in git history at `8adc52d`. |
 
 ## Cutting a Word release
 

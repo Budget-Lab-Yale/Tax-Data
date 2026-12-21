@@ -1,8 +1,7 @@
 # How we got here
 
-The full record, with every script, report and decision, is in
-`research/archive/rebuild_2026-10/`, also committed as `b3b3a2f`. Start
-there at `README.md` and `design/plan.md`. This is the short version.
+The experiments before 20 October 2026 were removed from the repository on
+21 December 2026; they remain in git history (`b3b3a2f`).
 
 ## The path
 

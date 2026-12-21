@@ -53,7 +53,9 @@ describes all of it; its last section lists the known limitations.
 
 **Method.**
 - Translation: the fill-in can add holders a survey misses but not remove holders it has too many of; its PUF side
-  reads the 2015 PUF rather than the tax data of each survey year.
+  reads the 2015 PUF rather than the tax data of each survey year. A test of doing the translation once, before
+  training, trained much faster but gave mixed results after reweighting in 2023; its recommended version has not been
+  run. Set aside by John, 21 December 2026 (`explore/2026-12-16/translation_overhaul/MORNING_REVIEW.md`).
 - The survey-year shares are written in each year's `prior.yaml` by hand rather than computed from a rule.
 - State and local taxes are not imputed.
 - The self-employment tax target is met by moving weight to records with large partnership income subject to

@@ -102,8 +102,7 @@ install John approves. No real-PUF files or packages exist for the installed net
 | `ROADMAP.md` | the goal, and the open work between the pipeline and it |
 | `HISTORY.md` | the record of how the pipeline was built, day by day |
 
-The record of every experiment before 20 October 2026 is in `research/archive/rebuild_2026-10/`; work since then is in
-scratch, `/nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/<date>/`.
+Experiment folders are in scratch, `/nfs/roberts/scratch/pi_nrs36/jar335/rebuild/explore/<date>/`.
 
 ## Working rules
 
