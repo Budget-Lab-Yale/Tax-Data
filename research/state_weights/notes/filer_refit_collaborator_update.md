@@ -111,8 +111,8 @@ How it works:
   × age factors), iterating with the income factors that depend on the weights. Years after
   2023 grow from the refit 2023 weights.
 
-Results in a full rebuild (vintage `2026092712_filer_refit`, compared with the previous
-vintage):
+Results in a full rebuild (vintage `2026092712_filer_refit`, since deleted, 2026-12-21, compared
+with the previous vintage):
 
 | | Before | After |
 |---|---|---|

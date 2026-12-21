@@ -177,6 +177,9 @@ prior is low because neither was fit to these targets.)
 
 ### The pipeline vintage (2026-09-27)
 
+(Added 2026-12-21: this vintage's files were deleted to free space. The later
+`2026092720_filer_refit_v2` is kept.)
+
 `2026092712_filer_refit` (Slurm 27674983 at `ca50397`, 3h33m, exit 0 with its
 done marker): the `s33` vintage's code and model caches (loaded,
 `TAXDATA_ESTIMATE_MODELS=0`) plus the refit. The pipeline's
